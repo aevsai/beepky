@@ -1,0 +1,121 @@
+---
+import { Download, X, Moon, Sun } from 'lucide-react';
+import Cookies from './Cookies.astro';
+import './site.css';
+
+interface Props {
+  title?: string;
+  description?: string;
+}
+const installers = [
+  { os: 'macOS', detail: 'Apple silicon · DMG', url: new URL('/download/mac', Astro.site) },
+  { os: 'Windows', detail: 'x64 · EXE · Requires WebView2', url: new URL('/download/windows', Astro.site) },
+  { os: 'Linux', detail: 'Debian / Ubuntu · amd64 · DEB', url: new URL('/download/linux', Astro.site) },
+];
+const title = Astro.props.title ? `${Astro.props.title} — Beepky` : 'Beepky — Markdown and CSV editor for local files';
+const description = Astro.props.description ?? 'Write Markdown in rich text or source, edit CSV tables, and search your folders offline. Try Beepky’s Markdown editor in your browser without an account.';
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const preview = new URL('/og.png', Astro.site);
+const previewAlt = 'Beepky’s Markdown editor showing a travel journal, checklist, and folders beside the words “Markdown, anywhere.”';
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="robots" content="max-image-preview:large" />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" type="image/png" href="/beepky.png" />
+    <link rel="apple-touch-icon" href="/beepky.png" />
+    <meta property="og:site_name" content="Beepky" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={preview} />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={previewAlt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:creator" content="@aevsai" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={preview} />
+    <meta name="twitter:image:alt" content={previewAlt} />
+    {Astro.url.pathname === '/' && <script type="application/ld+json" is:inline set:html={JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: 'Beepky',
+      url: Astro.site,
+      mainEntity: {
+        '@type': 'SoftwareApplication',
+        name: 'Beepky',
+        description,
+        applicationCategory: 'ProductivityApplication',
+        operatingSystem: installers.map(({ os }) => os),
+        image: preview,
+        screenshot: new URL('/screens/folders.webp', Astro.site),
+        license: new URL('/license.txt', Astro.site),
+        downloadUrl: installers.map(({ url }) => url),
+      },
+    })} />}
+    <script is:inline>
+      document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    </script>
+  </head>
+  <body id="top">
+    <header>
+      <nav aria-label="Main">
+        <a class="brand" href="/#top" aria-label="Beepky home"><img src="/beepky.png" alt="" width="52" height="52" />beepky<span>.</span></a>
+        <a href="/#features">Features</a>
+        <a href="/use-cases/">Use cases</a>
+        <a href="/#faq">FAQs</a>
+        <button id="theme" aria-label="Dark mode" title="Toggle dark mode"><Sun className="sun"/><Moon className="moon"/></button>
+        <button class="key compact" aria-haspopup="dialog" aria-controls="downloads">Download <Download size={16} aria-hidden="true"/></button>
+      </nav>
+    </header>
+    <main><slot /></main>
+    <footer>
+      <img src="/beepky.png" width="94" height="94" alt="Beepky" loading="lazy" />
+      <button class="key sunny" aria-haspopup="dialog" aria-controls="downloads">Download Beepky <Download size={20} aria-hidden="true"/></button>
+      <p>For macOS, Windows and Linux.</p>
+      <div class="links">
+        <a href="https://github.com/aevsai/beepky">GitHub</a>
+        <a href="https://twitter.com/aevsai">Twitter</a>
+        <a href="https://aevsai.me">Artem Evsikov</a>
+        <Cookies />
+      </div>
+      <p>© {new Date().getFullYear()} Beepky contributors · <a href="/license.txt">License</a></p>
+    </footer>
+    <dialog id="downloads" aria-labelledby="download-title" closedby="any">
+      <form method="dialog">
+        <h2 id="download-title">Download Beepky</h2>
+        <button aria-label="Close downloads"><X size={20} aria-hidden="true"/></button>
+      </form>
+      {installers.map(({ os, detail, url }) => (
+        <a href={url} data-event="download_clicked">
+          <span>{os}<small>{detail}</small></span>
+          <Download size={20} aria-hidden="true"/>
+        </a>
+      ))}
+      <p>The Mac app is signed and notarized. Windows and Linux builds are experimental and unsigned.</p>
+    </dialog>
+    <script>
+      const downloads = document.querySelector<HTMLDialogElement>('#downloads')!;
+      for (const trigger of document.querySelectorAll('[aria-controls="downloads"]')) {
+        trigger.addEventListener('click', () => downloads.showModal());
+      }
+      const toggle = document.querySelector<HTMLButtonElement>('#theme')!;
+      const root = document.documentElement;
+      function theme(dark: boolean) {
+        root.dataset.theme = dark ? 'dark' : 'light';
+        toggle.setAttribute('aria-pressed',String(dark));
+      }
+      theme(root.dataset.theme === 'dark');
+      toggle.onclick = () => theme(root.dataset.theme !== 'dark');
+    </script>
+  </body>
+</html>

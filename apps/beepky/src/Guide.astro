@@ -1,0 +1,51 @@
+---
+import { ArrowLeft } from 'lucide-react';
+import Site from './Site.astro';
+
+const { title, description, screenshot, alt } = Astro.props.frontmatter;
+---
+<Site title={title} description={description}>
+  <article class="guide">
+    <a class="back" href="/use-cases/"><ArrowLeft size={18} aria-hidden="true"/>All use cases</a>
+    <h1>{title}</h1>
+    <p>{description}</p>
+    <slot />
+    <a class="screenshot" href={`/screens/${screenshot}.webp`} title="Open full-size screenshot">
+      <img src={`/screens/${screenshot}.webp`} alt={alt} />
+    </a>
+  </article>
+</Site>
+<style>
+  .guide {
+    max-width: 720px;
+    margin: clamp(24px, 5vw, 72px) auto 0;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+  }
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    color: var(--quiet);
+  }
+  .back:hover { text-decoration: underline; }
+  h1 {
+    margin: 16px 0;
+    font: 800 clamp(38px, 5vw, 64px)/1.08 var(--round);
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+  p { color: var(--quiet); font-size: clamp(18px, 2vw, 22px); }
+  .guide :global(h2) {
+    margin: 36px 0 8px;
+    font: 740 clamp(22px, 3vw, 28px)/1.2 var(--round);
+    letter-spacing: -0.02em;
+  }
+  .guide :global(blockquote) {
+    margin: 16px 0;
+    padding-inline-start: 18px;
+    border-inline-start: 3px solid var(--orange);
+  }
+  .screenshot { margin-top: 40px; }
+</style>

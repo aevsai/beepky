@@ -36,6 +36,13 @@
 - **Review changes with Git.** [Compare versions](apps/beepky/public/screens/changes.webp), restore an earlier draft, or review GitHub pull requests. Saving a file doesn’t commit or publish it.
 - **Connect an assistant if you want to.** Give an MCP client read access to one folder. Share a draft separately and [review proposed edits](apps/beepky/public/screens/review.webp) before saving.
 
+## Use cases
+
+- **[Documentation as code](https://beepky.app/use-cases/documentation-as-code/).** Open the repository root and switch to **Documentation view** to browse `docs/` by page title. Update a guide on the feature branch so reviewers can check the examples and code in the same pull request.
+- **[Blogs as code](https://beepky.app/use-cases/blogs-as-code/).** Write a post in your site’s Markdown folder, such as `src/content/blog/`. Use **Metadata** to edit the title and date in YAML frontmatter. Commit and push the post through your existing publishing workflow.
+- **[Plan a post with Claude](https://beepky.app/use-cases/claude/).** Use **Install MCP…** to connect Claude Desktop to your research folder. Ask Claude to outline a post and cite the saved notes behind each point. The connection gives read-only access to saved Markdown and CSV files in that folder.
+- **[Update docs with Codex](https://beepky.app/use-cases/codex/).** After changing a command in Codex, connect it to your project with **Install MCP…**. On macOS or Linux, choose **Share draft with MCP…** and ask Codex to update the guide’s examples. [Review the proposal](apps/beepky/public/screens/review.webp) before accepting and saving it.
+
 ## Run locally
 
 Use Node.js 22.23.4 (`.nvmrc`) and pnpm 11.13.1. For the native app, install Rust via rustup and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS: Xcode Command Line Tools on macOS, MSVC Build Tools and WebView2 on Windows, or WebKitGTK 4.1 and GTK development packages on Linux. The toolchain is pinned in `rust-toolchain.toml`.

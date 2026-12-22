@@ -1,0 +1,26 @@
+---
+import { ArrowRight, BookOpen, MessagesSquare, PenLine, Terminal } from 'lucide-react';
+import Site from '../../Site.astro';
+import * as docs from './documentation-as-code.md';
+import * as blogs from './blogs-as-code.md';
+import * as claude from './claude.md';
+import * as codex from './codex.md';
+
+const guides = [[BookOpen, docs], [PenLine, blogs], [MessagesSquare, claude], [Terminal, codex]] as const;
+---
+<Site title="Use cases" description="Write docs and blog posts in Git, plan a post with Claude, or update examples with Codex in Beepky.">
+  <div class="intro"><h1>Use <mark>cases</mark></h1></div>
+  <div class="highlights">
+    {guides.map(([Icon, { frontmatter, url }]) => <article>
+      <a href={`${url}/`}>
+        <h2><span class="feature-icon"><Icon size={26} aria-hidden="true"/></span>{frontmatter.title}<ArrowRight size={22} aria-hidden="true"/></h2>
+        <p>{frontmatter.description}</p>
+      </a>
+    </article>)}
+  </div>
+</Site>
+<style>
+  .highlights { margin-block: 0; }
+  a { display: block; }
+  a:hover h2 { text-decoration: underline; text-underline-offset: 0.15em; }
+</style>

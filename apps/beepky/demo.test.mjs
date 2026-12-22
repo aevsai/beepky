@@ -223,5 +223,19 @@ test("the browser demo keeps sample drafts separate and exports Markdown", async
     assert.match(await consent.innerText(), /Analytics is off/);
     assert.equal(captures.length, 0);
   }
+  const homeGuides = await page.locator('#use-cases a').evaluateAll(nodes => nodes.map(a => a.href));
+  await page.getByRole('link', { name: 'Use cases', exact: true }).click();
+  const guides = page.locator('main article a');
+  assert.equal(await guides.count(), 4);
+  assert.deepEqual(homeGuides, await guides.evaluateAll(nodes => nodes.map(a => a.href)));
+  for (const link of await guides.all()) {
+    const title = await link.locator('h2').textContent();
+    await link.click();
+    assert.equal(await page.locator('h1').textContent(), title);
+    assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'), `https://beepky.app${new URL(page.url()).pathname}`);
+    await page.locator('.screenshot img').evaluate(img => img.decode());
+    assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+    await page.getByRole('link', { name: 'All use cases' }).click();
+  }
   assert.deepEqual(errors, []);
 });

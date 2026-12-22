@@ -16,7 +16,7 @@ if (token && (!/^phc_[a-zA-Z0-9_-]+$/.test(token) || !['us', 'eu'].includes(regi
     <button id="manage" aria-haspopup="dialog">Manage preferences</button>
   </div>
 </aside>}
-<dialog aria-labelledby="cookie-title" id="cookie-settings" data-token={token} data-region={region}>
+<dialog aria-labelledby="cookie-title" id="cookie-settings" data-token={token} data-region={region} data-path={Astro.url.pathname}>
   <form method="dialog">
     <div><strong id="cookie-title">Cookie preferences</strong><button aria-label="Close">×</button></div>
     {token ? <>
@@ -34,7 +34,7 @@ if (token && (!/^phc_[a-zA-Z0-9_-]+$/.test(token) || !['us', 'eu'].includes(regi
 </dialog>
 <script>
   const settings = document.querySelector<HTMLDialogElement>('#cookie-settings')!;
-  const { token, region } = settings.dataset;
+  const { token, region, path } = settings.dataset;
   const preferences = document.querySelector<HTMLButtonElement>('#preferences')!;
   if (!token) {
     preferences.onclick = () => settings.showModal();
@@ -80,7 +80,7 @@ if (token && (!/^phc_[a-zA-Z0-9_-]+$/.test(token) || !['us', 'eu'].includes(regi
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ api_key: token, event, distinct_id: id, timestamp: new Date(now).toISOString(), properties: {
           $session_id: sessionId(now), $process_person_profile: false, $geoip_disable: true, $ip: null,
-          $current_url: 'https://beepky.app/', $host: 'beepky.app', $pathname: '/',
+          $current_url: `https://beepky.app${path}`, $host: 'beepky.app', $pathname: path,
         }}),
       }).catch(() => {});
     }

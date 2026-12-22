@@ -1,19 +1,8 @@
 ---
 import Demo from '../Demo';
-import { ArrowDown, Download, X, Moon, Sun, FolderOpen, FileSpreadsheet, GitBranch, ListTree, SquareDashedMousePointer, FileCode2, Image, Plug } from 'lucide-react';
-import Cookies from '../Cookies.astro';
-import '../site.css';
+import Site from '../Site.astro';
+import { ArrowDown, Download, FolderOpen, FileSpreadsheet, GitBranch, ListTree, SquareDashedMousePointer, FileCode2, Image, Plug } from 'lucide-react';
 
-const installers = [
-  { os: 'macOS', detail: 'Apple silicon · DMG', url: new URL('/download/mac', Astro.site) },
-  { os: 'Windows', detail: 'x64 · EXE · Requires WebView2', url: new URL('/download/windows', Astro.site) },
-  { os: 'Linux', detail: 'Debian / Ubuntu · amd64 · DEB', url: new URL('/download/linux', Astro.site) },
-];
-const title = 'Beepky — Markdown and CSV editor for local files';
-const description = 'Write Markdown in rich text or source, edit CSV tables, and search your folders offline. Try Beepky’s Markdown editor in your browser without an account.';
-const preview = new URL('/og.png', Astro.site);
-const previewAlt = 'Beepky’s Markdown editor showing a travel journal, checklist, and folders beside the words “Markdown, anywhere.”';
-const platforms = 'For macOS, Windows and Linux.';
 const features = [
   [FolderOpen, 'Your own folders', 'Pin a note, pick up a recent file, or search across projects. Nothing to import.', [
     ['folders', 'Locations', 'Pinned notes, folders and recent files alongside a travel journal'],
@@ -60,154 +49,63 @@ const questions = [
   ['Which platforms does Beepky support?', 'Beepky runs on Apple silicon Macs. Experimental builds are available for Windows x64 and Debian-based Linux on amd64. iOS and Android are planned.'],
 ];
 ---
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{title}</title>
-    <meta name="description" content={description} />
-    <meta name="robots" content="max-image-preview:large" />
-    <link rel="canonical" href={Astro.site} />
-    <link rel="icon" type="image/png" href="/beepky.png" />
-    <link rel="apple-touch-icon" href="/beepky.png" />
-    <meta property="og:site_name" content="Beepky" />
-    <meta property="og:title" content={title} />
-    <meta property="og:description" content={description} />
-    <meta property="og:type" content="website" />
-    <meta property="og:url" content={Astro.site} />
-    <meta property="og:image" content={preview} />
-    <meta property="og:image:type" content="image/png" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content={previewAlt} />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:creator" content="@aevsai" />
-    <meta name="twitter:title" content={title} />
-    <meta name="twitter:description" content={description} />
-    <meta name="twitter:image" content={preview} />
-    <meta name="twitter:image:alt" content={previewAlt} />
-    <script type="application/ld+json" is:inline set:html={JSON.stringify({
-      '@context': 'https://schema.org',
-      '@type': 'WebSite',
-      name: 'Beepky',
-      url: Astro.site,
-      mainEntity: {
-        '@type': 'SoftwareApplication',
-        name: 'Beepky',
-        description,
-        applicationCategory: 'ProductivityApplication',
-        operatingSystem: installers.map(({ os }) => os),
-        image: preview,
-        screenshot: new URL('/screens/folders.webp', Astro.site),
-        license: new URL('/license.txt', Astro.site),
-        downloadUrl: installers.map(({ url }) => url),
-      },
-    })} />
-    <script is:inline>
-      document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    </script>
-  </head>
-  <body id="top">
-    <header>
-      <nav aria-label="Main">
-        <a class="brand" href="#top" aria-label="Beepky home"><img src="/beepky.png" alt="" width="52" height="52" />beepky<span>.</span></a>
-        <a href="#features">Features</a>
-        <a href="#faq">FAQs</a>
-        <button id="theme" aria-label="Dark mode" title="Toggle dark mode"><Sun className="sun"/><Moon className="moon"/></button>
-        <button class="key compact" aria-haspopup="dialog" aria-controls="downloads">Download <Download size={16} aria-hidden="true"/></button>
-      </nav>
-    </header>
-    <main>
-      <section class="intro" aria-labelledby="title">
-        <h1 id="title">Markdown,<br/><mark>anywhere.</mark></h1>
-        <p>A little editor for the files you already have.</p>
-        <div class="actions">
-          <button class="key sunny" aria-haspopup="dialog" aria-controls="downloads">Download Beepky <Download size={20} aria-hidden="true"/></button>
-          <a class="key" href="#demo" data-event="demo_clicked">Try Beepky <ArrowDown size={21} strokeWidth={2.6}/></a>
-        </div>
-        <small>{platforms}</small>
-        <noscript><a href="https://github.com/aevsai/beepky/releases">Download installers from GitHub</a></noscript>
-      </section>
-      <section id="demo" aria-label="Interactive Markdown editor">
-        <div class="landscape">
-          <img class="wallpaper" src="/dusk.webp" alt="" width="2400" height="1200" fetchpriority="high" />
-          <Demo client:visible />
-        </div>
-        <p class="hint"><svg width="37" height="31" viewBox="0 0 37 31" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M35 26Q8 25 6 4M2 14 6 3l10 8"/></svg>Go ahead, edit it!</p>
-      </section>
-      <section id="features" aria-label="Beepky features">
-        {features.map(([Icon, title, description, shots])=> <article>
-          <h2><span class="feature-icon"><Icon size={26} aria-hidden="true"/></span>{title}</h2>
-          <p>{description}</p>
-          <div class="views" role="group" aria-label={`${title} screenshots`}>
-            {shots.map(([id, label, alt], i) => <button aria-pressed={i === 0} data-image={`/screens/${id}.webp`} data-alt={alt}>{label}</button>)}
-          </div>
-          <a class="screenshot" href={`/screens/${shots[0][0]}.webp`} title="Open full-size screenshot">
-            <img src={`/screens/${shots[0][0]}.webp`} alt={shots[0][2]} loading="lazy" decoding="async" />
-          </a>
-        </article>)}
-      </section>
-      <section id="faq">
-        <h2>Good to know<span>.</span></h2>
-        {questions.map(([question, answer])=> <details><summary>{question}</summary><p>{answer}</p></details>)}
-      </section>
-    </main>
-    <footer>
-      <img src="/beepky.png" width="94" height="94" alt="Beepky" loading="lazy" />
+<Site>
+  <section class="intro" aria-labelledby="title">
+    <h1 id="title">Markdown,<br/><mark>anywhere.</mark></h1>
+    <p>A little editor for the files you already have.</p>
+    <div class="actions">
       <button class="key sunny" aria-haspopup="dialog" aria-controls="downloads">Download Beepky <Download size={20} aria-hidden="true"/></button>
-      <p>{platforms}</p>
-      <div class="links">
-        <a href="https://github.com/aevsai/beepky">GitHub</a>
-        <a href="https://twitter.com/aevsai">Twitter</a>
-        <a href="https://aevsai.me">Artem Evsikov</a>
-        <Cookies />
+      <a class="key" href="#demo" data-event="demo_clicked">Try Beepky <ArrowDown size={21} strokeWidth={2.6}/></a>
+    </div>
+    <small>For macOS, Windows and Linux.</small>
+    <noscript><a href="https://github.com/aevsai/beepky/releases">Download installers from GitHub</a></noscript>
+  </section>
+  <section id="demo" aria-label="Interactive Markdown editor">
+    <div class="landscape">
+      <img class="wallpaper" src="/dusk.webp" alt="" width="2400" height="1200" fetchpriority="high" />
+      <Demo client:visible />
+    </div>
+    <p class="hint"><svg width="37" height="31" viewBox="0 0 37 31" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M35 26Q8 25 6 4M2 14 6 3l10 8"/></svg>Go ahead, edit it!</p>
+  </section>
+  <section id="use-cases" class="links" aria-label="Use cases">
+    <a href="/use-cases/documentation-as-code/">Documentation as code</a>
+    <a href="/use-cases/blogs-as-code/">Blogs as code</a>
+    <a href="/use-cases/claude/">Plan a post with Claude</a>
+    <a href="/use-cases/codex/">Update docs with Codex</a>
+  </section>
+  <section id="features" class="highlights" aria-label="Beepky features">
+    {features.map(([Icon, title, description, shots])=> <article>
+      <h2><span class="feature-icon"><Icon size={26} aria-hidden="true"/></span>{title}</h2>
+      <p>{description}</p>
+      <div class="views" role="group" aria-label={`${title} screenshots`}>
+        {shots.map(([id, label, alt], i) => <button aria-pressed={i === 0} data-image={`/screens/${id}.webp`} data-alt={alt}>{label}</button>)}
       </div>
-      <p>© {new Date().getFullYear()} Beepky contributors · <a href="/license.txt">License</a></p>
-    </footer>
-    <dialog id="downloads" aria-labelledby="download-title" closedby="any">
-      <form method="dialog">
-        <h2 id="download-title">Download Beepky</h2>
-        <button aria-label="Close downloads"><X size={20} aria-hidden="true"/></button>
-      </form>
-      {installers.map(({ os, detail, url }) => (
-        <a href={url} data-event="download_clicked">
-          <span>{os}<small>{detail}</small></span>
-          <Download size={20} aria-hidden="true"/>
-        </a>
-      ))}
-      <p>The Mac app is signed and notarized. Windows and Linux builds are experimental and unsigned.</p>
-    </dialog>
-    <script>
-      const downloads = document.querySelector<HTMLDialogElement>('#downloads')!;
-      for (const trigger of document.querySelectorAll('[aria-controls="downloads"]')) {
-        trigger.addEventListener('click', () => downloads.showModal());
-      }
-      for (const article of document.querySelectorAll('#features article')) {
-        const link = article.querySelector<HTMLAnchorElement>('.screenshot')!;
-        const image = link.querySelector('img')!;
-        const views = article.querySelectorAll<HTMLButtonElement>('[data-image]');
-        views.forEach(view => view.onclick = () => {
-          views.forEach(other => other.setAttribute('aria-pressed', String(other === view)));
-          image.alt = view.dataset.alt!;
-          link.href = image.src = view.dataset.image!;
-        });
-      }
-      const toggle = document.querySelector<HTMLButtonElement>('#theme')!;
-      const root = document.documentElement;
-      function theme(dark: boolean) {
-        root.dataset.theme = dark ? 'dark' : 'light';
-        toggle.setAttribute('aria-pressed',String(dark));
-      }
-      theme(root.dataset.theme === 'dark');
-      toggle.onclick = () => theme(root.dataset.theme !== 'dark');
-      document.querySelectorAll('a[href="#demo"]').forEach(link => link.addEventListener('click', (event) => {
-        const editor = document.querySelector<HTMLElement>('.rich-editor-surface, .source');
-        if (!editor) return;
-        event.preventDefault();
-        document.getElementById('demo')?.scrollIntoView();
-        editor.focus({ preventScroll: true });
-      }));
-    </script>
-  </body>
-</html>
+      <a class="screenshot" href={`/screens/${shots[0][0]}.webp`} title="Open full-size screenshot">
+        <img src={`/screens/${shots[0][0]}.webp`} alt={shots[0][2]} loading="lazy" decoding="async" />
+      </a>
+    </article>)}
+  </section>
+  <section id="faq">
+    <h2>Good to know<span>.</span></h2>
+    {questions.map(([question, answer])=> <details><summary>{question}</summary><p>{answer}</p></details>)}
+  </section>
+</Site>
+<script>
+  for (const article of document.querySelectorAll('#features article')) {
+    const link = article.querySelector<HTMLAnchorElement>('.screenshot')!;
+    const image = link.querySelector('img')!;
+    const views = article.querySelectorAll<HTMLButtonElement>('[data-image]');
+    views.forEach(view => view.onclick = () => {
+      views.forEach(other => other.setAttribute('aria-pressed', String(other === view)));
+      image.alt = view.dataset.alt!;
+      link.href = image.src = view.dataset.image!;
+    });
+  }
+  document.querySelectorAll('a[href="#demo"]').forEach(link => link.addEventListener('click', (event) => {
+    const editor = document.querySelector<HTMLElement>('.rich-editor-surface, .source');
+    if (!editor) return;
+    event.preventDefault();
+    document.getElementById('demo')?.scrollIntoView();
+    editor.focus({ preventScroll: true });
+  }));
+</script>

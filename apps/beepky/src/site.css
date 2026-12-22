@@ -557,14 +557,14 @@ footer p {
 .files [aria-pressed="true"] {
   background: var(--tint);
 }
-#features {
+.highlights {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 76px 5%;
   margin: clamp(80px, 10vw, 140px) auto;
   text-align: center;
 }
-#features h2 {
+.highlights h2 {
   font: 760 clamp(24px, 2.15vw, 31px)/1.1 var(--round);
   letter-spacing: -0.024em;
   margin: 0 0 16px;
@@ -573,7 +573,7 @@ footer p {
   justify-content: center;
   gap: 14px;
 }
-#features p,
+.highlights p,
 #faq p,
 footer p {
   color: var(--quiet);
@@ -582,7 +582,7 @@ footer p {
   line-height: 1.55;
   text-wrap: pretty;
 }
-#features p {
+.highlights p {
   max-width: 44ch;
   margin: 0 auto;
   text-wrap: balance;
@@ -633,6 +633,9 @@ footer p {
   width: 57%;
 }
 .links { gap: 0 22px; padding: 0 20px; }
+#use-cases { margin-top: 32px; }
+#use-cases a { text-decoration: underline; text-underline-offset: 4px; }
+#use-cases a:hover { color: var(--quiet); }
 .links > :is(a, button) { line-height: 44px; }
 .links > :is(a, button):hover { text-decoration: underline; }
 .feature-icon {
@@ -738,7 +741,7 @@ footer p a {
   .files button:hover {
     background: var(--tint);
   }
-  #features article:hover .feature-icon {
+  .highlights article:hover .feature-icon {
     transform: rotate(0) translateY(-4px);
   }
 }
@@ -746,7 +749,7 @@ footer p a {
   .window {
     width: 82%;
   }
-  #features {
+  .highlights {
     grid-template-columns: minmax(0, 1fr);
     max-width: 640px;
     gap: 64px;
@@ -754,6 +757,11 @@ footer p a {
   .bar button {
     width: 38px;
     height: 38px;
+  }
+}
+@media (max-width: 720px) {
+  .compact {
+    display: none;
   }
 }
 @media (max-width: 640px) {
@@ -780,9 +788,6 @@ footer p a {
   #theme svg {
     width: 19px;
     height: 19px;
-  }
-  .compact {
-    display: none;
   }
   .intro {
     padding: 48px 0 54px;
@@ -843,12 +848,12 @@ footer p a {
   }
   .views { font-size: 14px; }
   .views button { padding: 0 9px; }
-  #features h2 {
+  .highlights h2 {
     font-size: 21px;
     text-wrap: balance;
     margin-bottom: 14px;
   }
-  #features p {
+  .highlights p {
     font-size: 14px;
   }
   #faq h2 {
@@ -861,12 +866,14 @@ footer p a {
     padding: 65px 0 42px;
   }
 }
+@media (max-width: 480px) {
+  .brand {
+    font-size: 0;
+  }
+}
 @media (max-width: 370px) {
   nav {
-    gap: 11px;
-  }
-  .brand {
-    font-size: 22px;
+    gap: 9px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
