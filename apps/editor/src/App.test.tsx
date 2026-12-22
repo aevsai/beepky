@@ -1151,6 +1151,42 @@ test("authorship never guesses repeated lines, review suggestions follow right-s
   expect(apply).toHaveBeenCalledWith("A\r\n$&\r\ntheirs\r\nB\r\n");
 });
 
+test("Ask agent arranges only the chosen open app and restores without changing the draft", async () => {
+  const codex = { pid: 24, name: "Codex" };
+  const other = { pid: 39, name: "Terminal" };
+  let allowed = false;
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files") return [];
+    if (cmd === "agent_apps") return [other, codex];
+    if (cmd === "arrange_agent" && !allowed) throw "Enable Accessibility";
+    if (cmd === "arrange_agent" || cmd === "restore_windows") return;
+    throw Error(cmd);
+  });
+  render(<App />);
+  fireEvent.click(screen.getByText("Source"));
+  const source = screen.getByLabelText("Markdown source");
+  fireEvent.change(source, { target: { value: "private draft" } });
+  expect(invoke).not.toHaveBeenCalledWith("agent_apps");
+  fireEvent.click(screen.getByRole("button", { name: "Ask agent" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Ask agent" }));
+  await dialog.findByText("Codex");
+  const apps = dialog.getByLabelText<HTMLSelectElement>("Open app");
+  expect(apps.value).toBe("24");
+  fireEvent.change(apps, { target: { value: "39" } });
+  fireEvent.click(dialog.getByText("Arrange windows"));
+  expect((await dialog.findByRole("alert")).textContent).toContain(
+    "Accessibility",
+  );
+  expect(invoke).toHaveBeenLastCalledWith("arrange_agent", other);
+  allowed = true;
+  fireEvent.click(dialog.getByText("Arrange windows"));
+  fireEvent.click(await screen.findByText("Restore windows"));
+  await screen.findByRole("button", { name: "Ask agent" });
+  expect(invoke).toHaveBeenCalledWith("restore_windows");
+  expect(screen.getByDisplayValue("private draft")).toBe(source);
+  expect(invoke).not.toHaveBeenCalledWith("share_draft", expect.anything());
+});
+
 test("MCP setup installs only the selected location and client, keeping Untitled private", async () => {
   const roots = [
     { id: "first", path: "/one/Notes" },
@@ -1184,14 +1220,26 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   fireEvent.change(setup.getByLabelText("Location"), {
     target: { value: "second" },
   });
+  expect(setup.queryByRole("checkbox")).toBeNull();
   fireEvent.click(setup.getByText("Codex"));
+  expect(setup.getByRole("checkbox", { checked: true })).toBeTruthy();
   expect(invoke).not.toHaveBeenCalledWith("install_mcp", expect.anything());
   fireEvent.click(setup.getByText("Install in Codex"));
   expect((await setup.findByRole("alert")).textContent).toContain(
     "config.toml",
   );
-  fireEvent.click(setup.getByText("Pi"));
+  fireEvent.click(setup.getByText("Claude Code"));
   expect(setup.queryByRole("alert")).toBeNull();
+  fireEvent.click(setup.getByLabelText("Install Beepky agent skill"));
+  fireEvent.click(setup.getByText("Install in Claude Code"));
+  await setup.findByRole("status");
+  expect(invoke).toHaveBeenCalledWith("install_mcp", {
+    client: "Claude Code",
+    id: "second",
+    skill: false,
+  });
+  fireEvent.click(setup.getByText("Pi"));
+  fireEvent.click(setup.getByLabelText("Install Beepky agent skill"));
   fireEvent.click(setup.getByText("Install in Pi"));
   expect((await setup.findByRole("status")).textContent).toContain(
     "Run /reload",
@@ -1199,8 +1247,10 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   expect(invoke).toHaveBeenCalledWith("install_mcp", {
     client: "Pi",
     id: "second",
+    skill: true,
   });
   fireEvent.click(setup.getByText("Custom"));
+  expect(setup.queryByRole("checkbox")).toBeNull();
   const configuration =
     await setup.findByLabelText<HTMLTextAreaElement>("MCP configuration");
   expect(JSON.parse(configuration.value)).toEqual({
@@ -1225,6 +1275,7 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   expect(invoke).toHaveBeenCalledWith("install_mcp", {
     client: "Custom",
     id: "second",
+    skill: false,
   });
   fireEvent.click(setup.getByLabelText("Close MCP setup"));
   fireEvent.click(screen.getAllByLabelText("Location settings for Notes")[0]);
@@ -1234,6 +1285,7 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   expect(invoke).toHaveBeenCalledWith("install_mcp", {
     client: "Claude Desktop",
     id: "first",
+    skill: false,
   });
   expect(invoke).not.toHaveBeenCalledWith("share_draft", expect.anything());
 });

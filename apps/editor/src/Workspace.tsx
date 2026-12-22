@@ -1013,7 +1013,9 @@ export function McpDialog({
   const location =
     locations.find((root) => root.id === selected) ?? locations[0];
   const [client, setClient] = useState("Claude Desktop");
+  const [skill, setSkill] = useState(true);
   const custom = client === "Custom";
+  const supportsSkill = !custom && client !== "Claude Desktop";
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -1032,6 +1034,7 @@ export function McpDialog({
       const created = await invoke<boolean | null>("install_mcp", {
         id: location.id,
         client,
+        skill: supportsSkill && skill,
       });
       if (created === null) return;
       const next =
@@ -1086,19 +1089,21 @@ export function McpDialog({
             </select>
           </label>
           <div role="group" aria-label="Assistant">
-            {["Claude Desktop", "Codex", "Pi", "Custom"].map((name) => (
-              <button
-                key={name}
-                disabled={busy}
-                aria-pressed={client === name}
-                onClick={() => {
-                  setClient(name);
-                  reset();
-                }}
-              >
-                {name}
-              </button>
-            ))}
+            {["Claude Desktop", "Claude Code", "Codex", "Pi", "Custom"].map(
+              (name) => (
+                <button
+                  key={name}
+                  disabled={busy}
+                  aria-pressed={client === name}
+                  onClick={() => {
+                    setClient(name);
+                    reset();
+                  }}
+                >
+                  {name}
+                </button>
+              ),
+            )}
           </div>
           <p>
             {custom ? "Your client" : client} can read saved Markdown and CSV
@@ -1110,6 +1115,28 @@ export function McpDialog({
               It can also read the open file’s unsaved edits in this folder and
               propose changes. Only you can accept and save them.
             </p>
+          )}
+          {supportsSkill && (
+            <>
+              <label>
+                Install Beepky agent skill
+                <input
+                  type="checkbox"
+                  aria-describedby="skill-description"
+                  checked={skill}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setSkill(event.target.checked);
+                    reset();
+                  }}
+                />
+              </label>
+              <p id="skill-description">
+                Adds instructions for working with Beepky to{" "}
+                {client === "Claude Code" ? "Claude Code" : "Codex and Pi"}.
+                This doesn’t grant access to more files.
+              </p>
+            </>
           )}
           {custom && (
             <p>
@@ -1232,7 +1259,9 @@ function ManualMcp({ id, client }: { id: string; client: string }) {
                 ? "Merge into ~/.pi/agent/mcp.json and run /reload."
                 : client === "Codex"
                   ? "Add to ~/.codex/config.toml and restart Codex."
-                  : "Merge into claude_desktop_config.json and restart Claude Desktop."}
+                  : client === "Claude Code"
+                    ? "Merge into ~/.claude.json and restart Claude Code."
+                    : "Merge into claude_desktop_config.json and restart Claude Desktop."}
             </p>
           )}
           <textarea

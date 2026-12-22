@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+pub mod agent;
 #[cfg(unix)]
 pub mod draft;
 pub mod git;
@@ -18,6 +20,15 @@ struct Frame {
 }
 
 impl Frame {
+    fn capture(window: &WebviewWindow) -> tauri::Result<Self> {
+        Ok(Self {
+            position: window.outer_position()?,
+            size: window.inner_size()?,
+            maximized: window.is_maximized()?,
+            on_top: window.is_always_on_top()?,
+        })
+    }
+
     fn restore(&self, window: &WebviewWindow) -> tauri::Result<()> {
         window.set_always_on_top(self.on_top)?;
         window.set_size(self.size)?;
@@ -46,12 +57,7 @@ impl SmallWindow {
             *saved = None;
             return Ok(false);
         }
-        let frame = Frame {
-            position: window.outer_position()?,
-            size: window.inner_size()?,
-            maximized: window.is_maximized()?,
-            on_top: window.is_always_on_top()?,
-        };
+        let frame = Frame::capture(window)?;
         let size = LogicalSize::new(420.0, 440.0);
         let mut position = frame.position;
         position.x += (frame.size.width as i32

@@ -1,9 +1,45 @@
-//! Install only this executable and an existing folder grant into a known or explicitly selected config.
+//! Add a location-scoped MCP connection and optionally install Beepky’s instruction-only skill.
 use beepky_folders::{FolderStore, open_absolute, update_text_file};
 use serde_json::{Value, json, value::RawValue};
 #[cfg(unix)]
 use std::os::unix::fs::DirBuilderExt;
-use std::{collections::BTreeMap, fs, io, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+const SKILL: &str = include_str!("../../../../../skills/beepky/SKILL.md");
+
+// Only pass fixed, application-owned relative paths here, never a path from IPC.
+fn install_path(home: &Path, relative: &str) -> io::Result<PathBuf> {
+    let mut folder = home.to_owned();
+    for component in Path::new(relative).parent().unwrap() {
+        folder.push(component);
+        #[cfg(unix)]
+        let created = fs::DirBuilder::new().mode(0o700).create(&folder);
+        #[cfg(windows)]
+        let created = fs::create_dir(&folder);
+        if let Err(e) = created
+            && e.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(e);
+        }
+        open_absolute(&folder, true)?;
+    }
+    Ok(home.join(relative))
+}
+
+fn install_skill(home: &Path, relative: &str) -> io::Result<bool> {
+    let path = install_path(home, relative)?;
+    update_text_file(&path, |source| match source {
+        None => Ok(Some(SKILL.to_owned())),
+        Some(SKILL) => Ok(None),
+        Some(_) => Err(io::Error::other(
+            "A different skill already exists. It was not overwritten.",
+        )),
+    })
+}
 
 pub fn install(
     store: &FolderStore,
@@ -11,6 +47,7 @@ pub fn install(
     id: &str,
     client: &str,
     selected: Option<&Path>,
+    skill: bool,
 ) -> io::Result<bool> {
     store.root_path(id)?;
     if uuid::Uuid::parse_str(id)
@@ -27,10 +64,21 @@ pub fn install(
         "Claude Desktop" => Some("AppData/Roaming/Claude/claude_desktop_config.json"),
         #[cfg(target_os = "linux")]
         "Claude Desktop" => Some(".config/Claude/claude_desktop_config.json"),
+        "Claude Code" => Some(".claude.json"),
         "Codex" => Some(".codex/config.toml"),
         "Pi" => Some(".pi/agent/mcp.json"),
         "Custom" => None,
         _ => return Err(io::Error::other("Unsupported MCP client")),
+    };
+    let skill_path = match (skill, client) {
+        (false, _) => None,
+        (true, "Claude Code") => Some(".claude/skills/beepky/SKILL.md"),
+        (true, "Codex" | "Pi") => Some(".agents/skills/beepky/SKILL.md"),
+        _ => {
+            return Err(io::Error::other(
+                "This client does not support skill installation.",
+            ));
+        }
     };
     let command = std::env::current_exe()?;
     let command = command
@@ -38,28 +86,14 @@ pub fn install(
         .ok_or_else(|| io::Error::other("Expected a UTF-8 application path"))?;
     let key = format!("documents-{}", &id[..8]);
     let path = if let Some(relative) = relative {
-        let mut folder = home.to_owned();
-        for component in Path::new(relative).parent().unwrap() {
-            folder.push(component);
-            #[cfg(unix)]
-            let created = fs::DirBuilder::new().mode(0o700).create(&folder);
-            #[cfg(windows)]
-            let created = fs::create_dir(&folder);
-            if let Err(e) = created
-                && e.kind() != io::ErrorKind::AlreadyExists
-            {
-                return Err(e);
-            }
-            open_absolute(&folder, true)?;
-        }
-        home.join(relative)
+        install_path(home, relative)?
     } else {
         selected
             .ok_or_else(|| io::Error::other("Choose an MCP configuration file."))?
             .to_owned()
     };
     let custom = relative.is_none();
-    update_text_file(&path, |source| {
+    let connected = update_text_file(&path, |source| {
         if custom && source.is_none() {
             return Err(io::Error::other(
                 "The selected configuration no longer exists.",
@@ -72,7 +106,17 @@ pub fn install(
                 "Choose a .json or .toml MCP configuration.",
             )),
         }
-    })
+    })?;
+    let Some(relative) = skill_path else {
+        return Ok(connected);
+    };
+    // Adding the skill must also work for clients that already have this connection.
+    let installed = install_skill(home, relative).map_err(|error| {
+        io::Error::other(format!(
+            "MCP is configured, but the skill could not be installed at ~/{relative}. {error}"
+        ))
+    })?;
+    Ok(connected || installed)
 }
 
 fn conflict() -> io::Error {
@@ -191,7 +235,7 @@ async fn install_is_scoped_additive_and_idempotent() -> io::Result<()> {
         .unwrap();
     let id = grant["id"].as_str().unwrap();
     let key = format!("documents-{}", &id[..8]);
-    let custom = |path: &Path| install(&store, &home, id, "Custom", Some(path));
+    let custom = |path: &Path| install(&store, &home, id, "Custom", Some(path), false);
     for (name, original, incompatible) in [
         (
             "client.json",
@@ -216,12 +260,11 @@ async fn install_is_scoped_additive_and_idempotent() -> io::Result<()> {
         let updated = fs::read_to_string(path)?;
         assert!(updated.contains(id) && updated.contains("other"));
     }
-    let install = |store: &FolderStore, home: &Path, id: &str, client: &str| {
-        install(store, home, id, client, None)
-    };
+    let setup = |id, client, skill| install(&store, &home, id, client, None, skill);
     let file = store.remember_file(root.join("one.md")).await?;
-    assert!(install(&store, &home, file["id"].as_str().unwrap(), "Pi").is_err());
-    assert!(install(&store, &home, id, "../not-a-client").is_err());
+    assert!(setup(file["id"].as_str().unwrap(), "Pi", true).is_err());
+    assert!(setup(id, "../not-a-client", false).is_err());
+    assert!(setup(id, "Claude Desktop", true).is_err());
     assert!(!home.join(".pi").exists());
     let command = std::env::current_exe()?;
     let expected = json!({"command":command,"args":["--mcp",id]});
@@ -235,6 +278,11 @@ async fn install_is_scoped_additive_and_idempotent() -> io::Result<()> {
             },
             r#"{"preferences": {"theme":"dark"}, "mcpServers": {"existing": {"command":"example"}}}"#,
         ),
+        (
+            "Claude Code",
+            ".claude.json",
+            r#"{"projects":{},"theme":"dark"}"#,
+        ),
         ("Pi", ".pi/agent/mcp.json", ""),
         (
             "Codex",
@@ -247,10 +295,30 @@ async fn install_is_scoped_additive_and_idempotent() -> io::Result<()> {
             fs::create_dir_all(path.parent().unwrap())?;
             fs::write(&path, original)?;
         }
-        assert!(install(&store, &home, id, client)?);
+        assert!(setup(id, client, false)?);
         let installed = fs::read_to_string(&path)?;
         let inode = path.metadata()?.ino();
-        assert!(!install(&store, &home, id, client)?);
+        assert!(!setup(id, client, false)?);
+        if client != "Claude Desktop" {
+            let skill = home.join(if client == "Claude Code" {
+                ".claude/skills/beepky/SKILL.md"
+            } else {
+                ".agents/skills/beepky/SKILL.md"
+            });
+            assert!(!skill.exists());
+            assert!(setup(id, client, true)?);
+            assert_eq!(fs::read_to_string(&skill)?, SKILL);
+            assert!(!setup(id, client, true)?);
+            fs::write(&skill, "personal instructions")?;
+            assert!(
+                setup(id, client, true)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("not overwritten")
+            );
+            assert_eq!(fs::read_to_string(&skill)?, "personal instructions");
+            fs::remove_file(skill)?;
+        }
         assert_eq!(path.metadata()?.ino(), inode);
         if client == "Codex" {
             assert!(installed.starts_with(original));
@@ -261,6 +329,10 @@ async fn install_is_scoped_additive_and_idempotent() -> io::Result<()> {
         } else {
             let config: Value = serde_json::from_str(&installed)?;
             assert_eq!(config["mcpServers"][&key], expected);
+            if client == "Claude Code" {
+                assert_eq!(config["theme"], "dark");
+                assert_eq!(config["projects"], json!({}));
+            }
             if client == "Claude Desktop" {
                 assert!(installed.contains(r#""preferences": {"theme":"dark"}"#));
                 assert_eq!(config["mcpServers"]["existing"]["command"], "example");
@@ -269,14 +341,14 @@ async fn install_is_scoped_additive_and_idempotent() -> io::Result<()> {
         let conflict = installed.replace(id, "another-grant");
         for invalid in [conflict.as_str(), "{ invalid config"] {
             fs::write(&path, invalid)?;
-            assert!(install(&store, &home, id, client).is_err());
+            assert!(setup(id, client, client != "Claude Desktop").is_err());
             assert_eq!(fs::read_to_string(&path)?, invalid);
         }
         fs::remove_file(&path)?;
         let target = home.join("unrelated");
         fs::write(&target, original)?;
         symlink(&target, &path)?;
-        assert!(install(&store, &home, id, client).is_err());
+        assert!(setup(id, client, false).is_err());
         assert_eq!(fs::read_to_string(target)?, original);
     }
     let path = home.join("settings");

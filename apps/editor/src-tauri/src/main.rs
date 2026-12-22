@@ -149,6 +149,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .invoke_handler(tauri::generate_handler![
             commands::toggle_small_window,
             #[cfg(target_os = "macos")]
+            platform::agent::agent_apps,
+            #[cfg(target_os = "macos")]
+            platform::agent::arrange_agent,
+            #[cfg(target_os = "macos")]
+            platform::agent::restore_windows,
+            #[cfg(target_os = "macos")]
             commands::markdown_default,
             commands::open_folder,
             commands::open_file,
@@ -176,6 +182,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .run(|app, event| {
             // Cmd+Q bypasses the window's close request. Both must consult the live draft.
             match event {
+                #[cfg(target_os = "macos")]
+                RunEvent::Exit => platform::agent::restore_chat(),
                 RunEvent::WindowEvent {
                     event: WindowEvent::CloseRequested { api, .. },
                     ..

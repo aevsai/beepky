@@ -692,6 +692,21 @@
 .md-assistant {
   margin-top: 12px;
 }
+.md-settings.md-agent {
+  width: min(390px, 92vw);
+}
+.md-agent select {
+  flex: 1;
+  min-width: 0;
+}
+@container (max-width: 720px) {
+  .md-ask-agent span {
+    display: none;
+  }
+}
+.md-actions:has(.md-incoming-file) .md-ask-agent span {
+  display: none;
+}
 .md-mcp {
   margin: auto;
 }
@@ -761,7 +776,7 @@
   gap: 12px;
   overflow-wrap: anywhere;
 }
-.md-inspector input,
+.md-inspector input:not([type="checkbox"]),
 .md-inspector textarea,
 .md-mcp textarea,
 .md-git pre {
@@ -773,7 +788,7 @@
   font: inherit;
   min-width: 0;
 }
-.md-inspector input {
+.md-inspector input:not([type="checkbox"]) {
   width: 64%;
   flex: none;
 }

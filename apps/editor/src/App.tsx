@@ -20,7 +20,9 @@ import {
   Plug,
   FolderOpen,
   Maximize2,
+  MessageSquare,
   Minimize2,
+  PanelsLeftRight,
   PanelLeft,
   Pin,
   PinOff,
@@ -33,6 +35,7 @@ import {
 } from "lucide-react";
 import { FileImageLoader } from "@beepky/ui/rich-editor";
 import { isCsv } from "@beepky/ui/csv";
+import { AskAgent } from "./AskAgent";
 import { DocumentEditor } from "./DocumentEditor";
 import { SearchDialog } from "./SearchDialog";
 import { GitDialog, type GitRequest } from "./GitDialog";
@@ -95,7 +98,9 @@ export function App() {
   useEffect(() => navigationShortcuts(workspaceElement.current!), []);
   const { locations, pins, recent } = workspace;
   const [small, setSmall] = useState(false);
-  const [smallSidebar, setSmallSidebar] = useState(false);
+  const [askAgent, setAskAgent] = useState(false);
+  const [agent, setAgent] = useState<string>();
+  const [compactSidebar, setCompactSidebar] = useState(false);
   const [viewport, setViewport] = useState(window.innerWidth);
   useEffect(() => {
     const resize = () => setViewport(window.innerWidth);
@@ -104,16 +109,22 @@ export function App() {
   }, []);
   const [browsing, setBrowsing] = useState(false);
   function showSidebar(visible: boolean) {
-    if (small) setSmallSidebar(visible);
+    if (small || agent) setCompactSidebar(visible);
     else {
       setBrowsing(visible);
       update({ sidebar: visible });
     }
   }
+  async function restoreWindows() {
+    await invoke("restore_windows");
+    setAgent(undefined);
+  }
   function toggleWindow() {
     void run(async () => {
+      setAskAgent(false);
+      if (agent) await restoreWindows();
       const compact = await invoke<boolean>("toggle_small_window");
-      setSmallSidebar(false);
+      setCompactSidebar(false);
       setSmall(compact);
     });
   }
@@ -293,9 +304,10 @@ export function App() {
   const maxRail = Math.min(420, Math.max(180, Math.floor(viewport / 2) - 190));
   const rail = Math.max(180, Math.min(workspace.sidebarWidth, maxRail));
   const both = viewport >= 720 + 2 * (rail + 224);
-  const sidebar = small
-    ? smallSidebar
-    : workspace.sidebar && (!book || both || browsing);
+  const sidebar =
+    small || agent
+      ? compactSidebar
+      : workspace.sidebar && (!book || both || browsing);
 
   // Native menu events can arrive before a disabled button has re-rendered.
   async function run(action: () => Promise<void>, writing = false) {
@@ -891,6 +903,20 @@ export function App() {
                       <ArrowDownCircle /> <span>Newer version</span>
                     </button>
                   )}
+                {mac && !small && (
+                  <button
+                    className="md-ask-agent"
+                    aria-label={agent ? "Restore windows" : "Ask agent"}
+                    aria-haspopup={agent ? undefined : "dialog"}
+                    title={agent ? `Restore Beepky and ${agent}` : "Ask agent"}
+                    onClick={() =>
+                      agent ? void run(restoreWindows) : setAskAgent(true)
+                    }
+                  >
+                    {agent ? <PanelsLeftRight /> : <MessageSquare />}
+                    <span>{agent ? "Restore windows" : "Ask agent"}</span>
+                  </button>
+                )}
                 <span
                   className="md-save-status"
                   aria-live="polite"
@@ -1035,6 +1061,16 @@ export function App() {
           add={() => {
             setSearch(undefined);
             void run(addLocation);
+          }}
+        />
+      )}
+      {askAgent && (
+        <AskAgent
+          close={() => setAskAgent(false)}
+          arranged={(name) => {
+            setCompactSidebar(false);
+            setAgent(name);
+            setAskAgent(false);
           }}
         />
       )}
