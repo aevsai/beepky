@@ -2610,8 +2610,14 @@ test("sidebar disclosures survive navigation, hiding, parent collapse and restar
   const tree = () => within(screen.getByLabelText("Locations"));
   await tree().findByTitle("/two/guides");
   fireEvent.click(tree().getByTitle("/two"));
-  fireEvent.click(await tree().findByTitle("/one/guides"));
-  fireEvent.click(await tree().findByTitle("/one/guides/a.md"));
+  const guides = await tree().findByTitle("/one/guides");
+  const row = within(guides.parentElement!);
+  const chevron = row.getByLabelText("Expand guides");
+  fireEvent.click(guides);
+  const page = await tree().findByTitle("/one/guides/a.md");
+  expect(row.getByLabelText("Collapse guides")).toBe(chevron);
+  expect(guides.querySelector(".lucide-chevron-right")).toBeNull();
+  fireEvent.click(page);
   await screen.findByText("Reading guides/a.md");
   fireEvent.click(tree().getByTitle("/one/guides"));
   fireEvent.click(tree().getByTitle("/one/guides/b.md"));

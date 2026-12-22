@@ -838,7 +838,7 @@ function Branch({
   const readme = useMemo(() => listing && folderReadme(listing), [listing]);
   const selected = readme && nav.current === fullPath({ root, path: readme });
   const leaf = readme && listing?.entries.length === 1 && !listing.truncated;
-  const split = resume || readme || !listing;
+  const nameToggles = listing && !resume && !readme;
   // A newly discovered book starts collapsed in Locations, independently of its pages.
   const scope = !nav.books ? "pages" : book || saved ? "book" : "folder";
   const key = `${root.id}/${scope}/${path}`;
@@ -900,7 +900,7 @@ function Branch({
   }
   function activate() {
     if (resume) return resume(root, saved);
-    if (expanded && listing && !readme) return toggle();
+    if (expanded && nameToggles) return toggle();
     setExpanded(key, true);
     if (expanded && readme) nav.open({ root, path: readme, listing });
     else {
@@ -931,7 +931,7 @@ function Branch({
           data-nav-item=""
           aria-current={book ? "location" : selected ? "page" : undefined}
           title={folder}
-          aria-expanded={split ? undefined : expanded}
+          aria-expanded={nameToggles ? expanded : undefined}
           onClick={activate}
         >
           {!icon &&
@@ -941,7 +941,6 @@ function Branch({
               !nav.docs && (expanded ? <FolderOpen /> : <Folder />)
             ))}
           <span>{path && nav.docs ? pageLabel(label) : label}</span>
-          {!split && <ChevronRight />}
         </button>
         {nav.history && (tree || !path) && (
           <button
@@ -953,7 +952,7 @@ function Branch({
             {changes || <History />}
           </button>
         )}
-        {split && !leaf && (
+        {!leaf && (
           <button
             aria-label={`${expanded ? "Collapse" : "Expand"} ${label}`}
             aria-expanded={expanded}
