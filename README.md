@@ -52,4 +52,8 @@ Use a disposable folder for manual testing. Git operations are opt-in: trust the
 
 ## Licensing
 
-The Rust workspace declares MIT. A project-wide license for the remaining original code and artwork has not yet been selected. Third-party components retain their own licenses; see [notices](THIRD_PARTY.md).
+Copyright © 2026 Beepky contributors.
+
+Beepky is **source-available** under the [Apache License 2.0 with Commons Clause 1.0](LICENSE). You can use it at home or at work, customize it, and share it with the required notices. You can sell what you write. The license does not permit selling a product or service whose value comes entirely or substantially from Beepky’s functionality, such as a rebranded copy or paid hosted version.
+
+Earlier license grants are unaffected. Third-party components retain [their own licenses](THIRD_PARTY.md).

@@ -669,6 +669,10 @@ footer {
 footer p {
   font-size: 14px;
 }
+footer p a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 @media (hover: hover) {
   .brand:hover img {
     transform: rotate(-10deg);

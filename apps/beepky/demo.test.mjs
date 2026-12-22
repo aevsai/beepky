@@ -62,6 +62,12 @@ test("the browser demo keeps sample drafts separate and exports Markdown", async
   assert.equal(captures.length, 0);
   const links = await page.locator('footer .links a').evaluateAll(nodes => nodes.map(a => a.href));
   assert.deepEqual(links, ['https://github.com/aevsai/beepky', 'https://twitter.com/aevsai', 'https://aevsai.me/']);
+  const footer = page.locator('footer');
+  assert.ok((await footer.innerText()).includes(`© ${new Date().getFullYear()} Beepky contributors`));
+  const license = await footer.getByRole('link', { name: 'License' }).getAttribute('href');
+  const terms = await page.request.get(new URL(license, page.url()).href);
+  assert.equal(terms.status(), 200);
+  assert.equal(await terms.text(), await readFile(new URL('../../LICENSE', import.meta.url), 'utf8'));
   const installer = process.env.PUBLIC_BEEPKY_DMG_URL;
   const downloads = page.locator('a[data-event="download_clicked"]');
   assert.equal(await downloads.count(), installer ? 3 : 0);

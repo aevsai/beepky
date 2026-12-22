@@ -1,6 +1,7 @@
 {
   "name": "beepky",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "packageManager": "pnpm@11.13.1",
   "scripts": {
     "dev:editor": "pnpm --filter @beepky/editor dev",

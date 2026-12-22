@@ -43,7 +43,10 @@
   "bundle": {
     "active": true,
     "targets": ["app"],
-    "resources": ["pi-editor.ts"],
+    "resources": {
+      "pi-editor.ts": "pi-editor.ts",
+      "../../../LICENSE": "LICENSE"
+    },
     "fileAssociations": [
       {
         "ext": ["md", "markdown"],
