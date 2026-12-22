@@ -1,0 +1,94 @@
+---
+const token = import.meta.env.PUBLIC_POSTHOG_PROJECT_TOKEN;
+const region = import.meta.env.PUBLIC_POSTHOG_REGION;
+if (token && (!/^phc_[a-zA-Z0-9_-]+$/.test(token) || !['us', 'eu'].includes(region))) {
+  throw new Error('Use a PostHog project token and region us or eu');
+}
+---
+<button id="preferences" aria-controls="cookies" aria-expanded="false">Cookie settings</button>
+<aside id="cookies" aria-label="Cookie settings" data-token={token} data-region={region} hidden>
+  {token ? <>
+    <strong>Allow analytics cookies?</strong>
+    <p>With your permission, PostHog counts visits and clicks on the demo and download buttons. We never send your writing or record your screen.</p>
+    <p>One cookie remembers your choice for 180 days. If you accept, it also holds a random visitor ID. Change your mind anytime in Cookie settings.</p>
+    <div><button id="decline">Decline</button><button id="accept">Accept</button></div>
+  </> : <>
+    <strong>Cookie settings</strong>
+    <p>Analytics is off. This site isn’t using analytics cookies.</p>
+    <button id="dismiss">Close</button>
+  </>}
+</aside>
+<script>
+  const panel = document.querySelector<HTMLElement>('#cookies')!;
+  const preferences = document.querySelector<HTMLButtonElement>('#preferences')!;
+  const { token, region } = panel.dataset;
+  function show(open: boolean) {
+    panel.hidden = !open;
+    preferences.setAttribute('aria-expanded', String(open));
+  }
+  preferences.onclick = () => show(panel.hidden);
+  panel.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      show(false);
+      preferences.focus();
+    }
+  });
+  if (!token) {
+    document.querySelector<HTMLButtonElement>('#dismiss')!.onclick = () => show(false);
+  } else {
+    const key = '__Host-beepky-analytics=';
+    function choice() {
+      const value = document.cookie.split('; ').find(c => c.startsWith(key))?.slice(key.length);
+      return value && (value === 'off' || /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value)) ? value : null;
+    }
+    function capture(event: string) {
+      // Check consent on every click, including changes made in another tab.
+      const id = choice();
+      if (!id || id === 'off') return;
+      void fetch(`https://${region}.i.posthog.com/i/v0/e/`, {
+        method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ api_key: token, event, distinct_id: id, properties: {
+          $process_person_profile: false, $geoip_disable: true, $ip: null,
+          $current_url: 'https://beepky.app/', $host: 'beepky.app', $pathname: '/',
+        }}),
+      }).catch(() => {});
+    }
+    function choose(accept: boolean) {
+      const previous = choice();
+      const active = previous && previous !== 'off';
+      const value = accept ? (active ? previous : crypto.randomUUID()) : 'off';
+      document.cookie = `${key}${value}; Path=/; Max-Age=15552000; SameSite=Lax; Secure`;
+      if (accept && !active) capture('$pageview');
+      show(false);
+    }
+    document.querySelector<HTMLButtonElement>('#decline')!.onclick = () => choose(false);
+    document.querySelector<HTMLButtonElement>('#accept')!.onclick = () => choose(true);
+    show(!choice());
+    capture('$pageview');
+    document.querySelectorAll<HTMLAnchorElement>('a[data-event]').forEach(link =>
+      link.addEventListener('click', () => capture(link.dataset.event!)));
+  }
+</script>
+<style>
+  aside {
+    position: fixed;
+    z-index: 6;
+    bottom: 16px;
+    right: 16px;
+    width: min(390px, 100% - 32px);
+    max-height: calc(100dvh - 32px);
+    overflow: auto;
+    text-align: left;
+    padding: 20px;
+    font-size: 16px;
+    background: var(--paper);
+    border: 1px solid var(--edge);
+    border-radius: 20px;
+    box-shadow: 0 10px 40px #23191322;
+  }
+  aside p { text-align: left; margin: 8px 0 14px; text-wrap: pretty; }
+  aside div { display: flex; gap: 10px; }
+  aside button { background: var(--tint); flex: 1; border-radius: 12px; min-height: 44px; padding: 0 16px; }
+  aside button:hover { background: var(--edge); }
+</style>

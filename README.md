@@ -26,6 +26,8 @@ pnpm build:beepky                  # static website in apps/beepky/dist
 
 The website shows no installer link unless `PUBLIC_BEEPKY_DMG_URL` points to a public HTTPS download at build time. The demo’s download button only exports a local Markdown file.
 
+Optional website analytics: set `PUBLIC_POSTHOG_PROJECT_TOKEN` (Beepky’s public `phc_…` token, never a personal key) and `PUBLIC_POSTHOG_REGION` (`us` or `eu`) at build time. Without a token, analytics stays off. After opt-in, the site sends only page views and demo/download clicks to PostHog. Cookie settings lets visitors withdraw consent. No editor content or session replay is collected.
+
 ## Website deployment
 
 Cloudflare Workers Static Assets serves `apps/beepky/dist` at `beepky.app`. For Workers Builds, connect `aevsai/beepky`, select `main`, and keep the repository root as the working directory. Use `pnpm build:beepky` for the build command (the default `pnpm build` builds the desktop app) and `npx wrangler@4.99.0 deploy` for the deploy command. No signing credentials or app secrets are needed. Keep production deployments restricted to `main`.

@@ -1,6 +1,7 @@
 ---
 import Demo from '../Demo';
-import { ArrowDown, ArrowUp, ArrowUpRight, Moon, Sun, FolderOpen, FileSpreadsheet, GitBranch, ListTree, SquareDashedMousePointer, FileCode2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpRight, Moon, Sun, FolderOpen, FileSpreadsheet, GitBranch, ListTree, SquareDashedMousePointer, FileCode2, Image, Plug } from 'lucide-react';
+import Cookies from '../Cookies.astro';
 import '../site.css';
 
 const download = import.meta.env.PUBLIC_BEEPKY_DMG_URL;
@@ -11,12 +12,41 @@ const platforms = download
   : 'Planned for macOS, Windows, Linux, iOS, and Android.';
 const description = `Try Beepky’s Markdown editor in your browser. Switch between rich text and source, then download your file. ${platforms}`;
 const features = [
-  [FolderOpen, 'Your own folders', 'Open a single file or keep several projects side by side. Nothing to import.'],
-  [FileCode2, 'Two ways to write', 'Select text to format it, or switch to Source to see every character.'],
-  [ListTree, 'Folders into books', 'Browse a collection of notes by page title. Jump to any heading from the outline.'],
-  [FileSpreadsheet, 'Editable tables', 'Add a row to a Markdown table or open a CSV and work directly in the grid.'],
-  [GitBranch, 'History with Git', 'See who changed a paragraph, compare versions, and bring an earlier draft back.'],
-  [SquareDashedMousePointer, 'A little window', 'Keep a note above other apps while you read, research, or take a call.'],
+  [FolderOpen, 'Your own folders', 'Pin a note, pick up a recent file, or search across projects. Nothing to import.', [
+    ['folders', 'Locations', 'Pinned notes, folders and recent files alongside a travel journal'],
+    ['search', 'Search', 'Search results with highlighted matches and a location picker'],
+    ['find', 'Find', 'A match for harbour highlighted in the open note'],
+  ]],
+  [ListTree, 'Folders into books', 'Browse notes by page title on the left. Jump to any heading from the outline on the right.', [
+    ['book', 'Book and outline', 'An island guide with chapter navigation and a page outline'],
+    ['metadata', 'Metadata', 'Editing the title, author and other YAML fields without leaving the note'],
+  ]],
+  [FileCode2, 'Two ways to write', 'Select text to format it, or switch to Source to see every character.', [
+    ['format', 'Rich text', 'A floating formatting toolbar above a selected passage'],
+    ['source', 'Markdown', 'The same journal entry as plain Markdown with a checklist and wiki link'],
+  ]],
+  [Image, 'More than words', 'Add a photo, link notes together, or draw a diagram with a Mermaid code block.', [
+    ['media', 'Images and links', 'A sunset photo with a caption, wiki link and footnote'],
+    ['code', 'Diagrams and code', 'A Mermaid route diagram above a highlighted Python function'],
+  ]],
+  [FileSpreadsheet, 'Editable tables', 'Insert rows and columns in a Markdown table or edit a CSV in a grid of plain text.', [
+    ['table', 'Markdown table', 'Ferry times in a Markdown table with row and column controls'],
+    ['csv', 'CSV grid', 'A seven-day itinerary open as an editable CSV grid'],
+  ]],
+  [GitBranch, 'History with Git', 'Compare versions, restore an earlier draft and review team changes before you publish.', [
+    ['changes', 'Compare', 'Word changes between two versions and the Restore as draft button'],
+    ['history', 'History', 'Earlier versions with author names and dates'],
+    ['team', 'Team', 'A shared branch with one incoming change'],
+    ['github', 'GitHub', 'Open pull requests for a shared writing project'],
+  ]],
+  [SquareDashedMousePointer, 'A little window', 'Keep a note above other apps while you read. Choose your own colors, type size and page width.', [
+    ['small', 'Floating note', 'A compact packing checklist in a small editor window'],
+    ['settings', 'Appearance', 'Beepky settings showing the Nord dark palette and writing preferences'],
+  ]],
+  [Plug, 'An optional assistant', 'Connect an MCP client to one folder. Share a draft separately and review edits before accepting them.', [
+    ['mcp', 'Connect', 'Location permissions and setup options for Claude Desktop, Codex, Pi and custom clients'],
+    ['review', 'Review edits', 'A suggested rewrite with Preview, Discard and Accept controls'],
+  ]],
 ] as const;
 const questions = [
   ['Where are my notes stored?', 'In the files you open on your device. Beepky works with ordinary .md, .markdown, and .csv files, so you can keep using your file manager and other editors.'],
@@ -54,7 +84,7 @@ const questions = [
         <a href="#features">Features</a>
         <a href="#faq">FAQs</a>
         <button id="theme" aria-label="Dark mode" title="Toggle dark mode"><Sun className="sun"/><Moon className="moon"/></button>
-        {download && <a class="key compact" href={download}>Download for Mac <ArrowDown size={16}/></a>}
+        {download ? <a class="key compact" href={download} data-event="download_clicked">Download for Mac <ArrowDown size={16}/></a> : <a class="key compact" href="https://github.com/aevsai/beepky">GitHub <ArrowUpRight size={16}/></a>}
       </nav>
     </header>
     <main>
@@ -62,8 +92,8 @@ const questions = [
         <h1 id="title">Markdown,<br/><mark>anywhere.</mark></h1>
         <p>A little editor for the files you already have.</p>
         <div class="actions">
-          {download && <a class="key" href={download}>Download for Mac <ArrowDown size={20}/></a>}
-          <a class:list={['key', { sunny: !download }]} href="#demo">Try Beepky <ArrowDown size={21} strokeWidth={2.6}/></a>
+          {download && <a class="key sunny" href={download} data-event="download_clicked">Download for Mac <ArrowDown size={20}/></a>}
+          <a class:list={['key', { sunny: !download }]} href="#demo" data-event="demo_clicked">Try Beepky <ArrowDown size={21} strokeWidth={2.6}/></a>
         </div>
         <small>{platforms}</small>
       </section>
@@ -75,9 +105,15 @@ const questions = [
         <p class="hint"><svg width="37" height="31" viewBox="0 0 37 31" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M35 26Q8 25 6 4M2 14 6 3l10 8"/></svg>Go ahead, edit it!</p>
       </section>
       <section id="features" aria-label="Beepky features">
-        {features.map(([Icon, title, description])=> <article>
-          <div class="feature-icon"><Icon size={48} strokeWidth={2.1} aria-hidden="true"/></div>
-          <h2>{title}</h2><p>{description}</p>
+        {features.map(([Icon, title, description, shots])=> <article>
+          <h2><span class="feature-icon"><Icon size={26} aria-hidden="true"/></span>{title}</h2>
+          <p>{description}</p>
+          <div class="views" role="group" aria-label={`${title} screenshots`}>
+            {shots.map(([id, label, alt], i) => <button aria-pressed={i === 0} data-image={`/screens/${id}.webp`} data-alt={alt}>{label}</button>)}
+          </div>
+          <a class="screenshot" href={`/screens/${shots[0][0]}.webp`} title="Open full-size screenshot">
+            <img src={`/screens/${shots[0][0]}.webp`} alt={shots[0][2]} loading="lazy" decoding="async" />
+          </a>
         </article>)}
       </section>
       <section id="faq">
@@ -87,10 +123,26 @@ const questions = [
     </main>
     <footer>
       <img src="/beepky.png" width="94" height="94" alt="Beepky" loading="lazy" />
-      {download ? <a class="key sunny" href={download}>Download for Mac <ArrowUpRight size={20}/></a> : <a class="key sunny" href="#demo">Back to the editor <ArrowUp size={20}/></a>}
+      {download ? <a class="key sunny" href={download} data-event="download_clicked">Download for Mac <ArrowUpRight size={20}/></a> : <a class="key sunny" href="#demo">Back to the editor <ArrowUp size={20}/></a>}
       <p>{platforms}</p>
+      <div class="links">
+        <a href="https://github.com/aevsai/beepky">GitHub</a>
+        <a href="https://twitter.com/aevsai">Twitter</a>
+        <a href="https://aevsai.me">Artem Evsikov</a>
+        <Cookies />
+      </div>
     </footer>
     <script>
+      for (const article of document.querySelectorAll('#features article')) {
+        const link = article.querySelector<HTMLAnchorElement>('.screenshot')!;
+        const image = link.querySelector('img')!;
+        const views = article.querySelectorAll<HTMLButtonElement>('[data-image]');
+        views.forEach(view => view.onclick = () => {
+          views.forEach(other => other.setAttribute('aria-pressed', String(other === view)));
+          image.alt = view.dataset.alt!;
+          link.href = image.src = view.dataset.image!;
+        });
+      }
       const toggle = document.querySelector<HTMLButtonElement>('#theme')!;
       const root = document.documentElement;
       function theme(dark: boolean) {
