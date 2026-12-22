@@ -55,6 +55,8 @@ async fn team_history_sync_and_reviewed_merge() {
     )
     .await
     .unwrap();
+    fs::write(remote.join("other.md"), "original").unwrap();
+    git(&remote, &["add", "--", "other.md"]).await.unwrap();
     commit(&remote, "First\r\nBody\r\n").await;
     act(Action::Fetch).await.unwrap();
     git(&repo, &["merge", "--ff-only", "origin/main"])
@@ -66,6 +68,7 @@ async fn team_history_sync_and_reviewed_merge() {
     act(Action::Fetch).await.unwrap();
     let incoming = act(Action::Overview).await.unwrap();
     assert_eq!(incoming["behind"], 1);
+    assert_eq!(incoming["incomingFiles"], serde_json::json!([path]));
     assert_eq!(incoming["incoming"][0]["author"], "Anna");
     assert!(
         act(Action::Update {
@@ -134,11 +137,14 @@ async fn team_history_sync_and_reviewed_merge() {
     assert_eq!(rows[0]["hash"], hash);
     assert_eq!(rows[1]["subject"], "First");
     commit(&remote, "Theirs\n").await;
+    fs::write(repo.join("other.md"), "only here").unwrap();
+    git(&repo, &["add", "--", "other.md"]).await.unwrap();
     commit(&repo, "Mine\n").await;
     act(Action::Fetch).await.unwrap();
     let divergent = act(Action::Overview).await.unwrap();
     assert_eq!(divergent["ahead"], 1);
     assert_eq!(divergent["behind"], 1);
+    assert_eq!(divergent["incomingFiles"], serde_json::json!([path]));
     act(Action::Update {
         expected: expected(&divergent),
     })
@@ -186,6 +192,7 @@ async fn team_history_sync_and_reviewed_merge() {
     finish().await.unwrap();
     let done = act(Action::Overview).await.unwrap();
     assert_eq!(done["merge"], "");
+    assert_eq!(done["incomingFiles"], serde_json::json!([]));
     act(Action::Branch {
         expected: expected(&done),
         name: "docs/new".into(),

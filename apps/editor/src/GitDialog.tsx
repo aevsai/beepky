@@ -18,6 +18,9 @@ import {
   date,
   git,
   selectedLines,
+  SyncControls,
+  syncStatus,
+  type SyncAction,
   type Team,
   type Commit,
   type Profiles,
@@ -29,6 +32,7 @@ export type GitRequest = {
   root?: Location;
   path: string;
   folder?: boolean;
+  sync?: "review" | SyncAction;
   selection?: string;
 };
 type Current = Target & { version: string; content: string; draft: string };
@@ -178,9 +182,18 @@ export function GitDialog({
   const id = root?.id ?? "";
   const current = !folder && file?.path === path ? file : undefined;
   const [pane, setPane] = useState<Pane>(
-    selection !== undefined ? "Authors" : folder ? "Activity" : "Versions",
+    request.sync
+      ? "Team"
+      : selection !== undefined
+        ? "Authors"
+        : folder
+          ? "Activity"
+          : "Versions",
   );
-  const [data, setData] = useState<Project>();
+  const action = request.sync === "review" ? undefined : request.sync;
+  const [data, setData] = useState<Project | undefined>(
+    action ? team?.project : undefined,
+  );
   const [review, setReview] = useState<Review>();
   const [history, setHistory] = useState<Commit[]>([]);
   const [version, setVersion] = useState<Version>();
@@ -261,8 +274,32 @@ export function GitDialog({
       }),
     );
   }
+  function sync(kind: SyncAction) {
+    if (!data || !root) return;
+    if (kind === "fetch") return mutate(kind, "");
+    const count = kind === "update" ? data.behind : data.ahead;
+    const commits = `${count} ${count === 1 ? "commit" : "commits"}`;
+    const location = basename(root.path);
+    if (kind === "update") {
+      if (locked || data.dirty) return;
+      mutate(
+        kind,
+        `Pull ${commits} into ${location} on ${data.branch}? ${data.ahead ? "A merge will be prepared for review." : "Files on disk will be updated."}`,
+      );
+    } else {
+      mutate(
+        kind,
+        `Push ${data.tip ? commits : "this branch and its history"} from ${location} to origin/${data.branch}? This sends all committed files, not just documents.`,
+      );
+    }
+  }
+  // A location shortcut uses the snapshot the user saw, even if HEAD moved.
+  const started = useRef(false);
   const init = useEffectEvent(() => {
-    if (team) void run(() => load());
+    if (!team || started.current) return;
+    started.current = true;
+    if (action) sync(action);
+    else void run(() => load());
   });
   useEffect(() => {
     dialog.current?.showModal();
@@ -688,56 +725,14 @@ export function GitDialog({
               ) : pane === "Team" ? (
                 <>
                   <h3>
-                    {basename(root.path)} · {data.branch}
+                    {basename(root.path)} · {data.branch} · {syncStatus(data)}
                   </h3>
                   <p>
                     Updates and publishing apply to the entire branch, including
                     files outside the editor. Counts use the last fetched
                     origin/{data.branch}.
                   </p>
-                  <div className="md-version-actions">
-                    <button
-                      disabled={!data.origin}
-                      onClick={() => mutate("fetch", "")}
-                    >
-                      Check for updates
-                    </button>
-                    <button
-                      disabled={
-                        !data.supported ||
-                        !data.head ||
-                        !data.behind ||
-                        data.busy ||
-                        locked ||
-                        data.dirty
-                      }
-                      onClick={() =>
-                        mutate(
-                          "update",
-                          `Apply ${data.behind} incoming commits to ${data.branch} across this repository? ${data.ahead ? "A merge will be prepared for review." : "Files on disk will be updated."}`,
-                        )
-                      }
-                    >
-                      Get latest changes
-                    </button>
-                    <button
-                      disabled={
-                        !data.supported ||
-                        !data.head ||
-                        !!data.behind ||
-                        data.busy ||
-                        (!!data.tip && !data.ahead)
-                      }
-                      onClick={() =>
-                        mutate(
-                          "publish",
-                          `Publish ${data.tip ? `${data.ahead} commits` : "this branch and its history"} to origin/${data.branch}? This sends all committed files, not just documents.`,
-                        )
-                      }
-                    >
-                      Publish changes
-                    </button>
-                  </div>
+                  <SyncControls project={data} locked={locked} act={sync} />
                   {!data.origin ? (
                     <p>
                       No origin remote. Add one in Git to share this branch.

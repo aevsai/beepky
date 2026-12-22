@@ -1,3 +1,4 @@
+#[cfg(unix)]
 pub mod draft;
 pub mod git;
 pub mod mcp_install;
@@ -72,20 +73,29 @@ impl SmallWindow {
     }
 }
 
-// Finder can open a document before the webview subscribes to menu events.
-#[derive(Default)]
+// File associations can open documents before the webview subscribes.
 pub struct Incoming(Mutex<Vec<PathBuf>>);
 
 impl Incoming {
+    pub fn new(args: impl Iterator<Item = std::ffi::OsString>) -> Self {
+        let files = args
+            .filter(|arg| {
+                !cfg!(target_os = "macos") && beepky_folders::is_editor_file(&arg.to_string_lossy())
+            })
+            .filter_map(|arg| std::path::absolute(arg).ok())
+            .collect();
+        Self(Mutex::new(files))
+    }
+
     pub fn take(&self) -> Result<Vec<PathBuf>, String> {
         Ok(std::mem::take(
             &mut *self.0.lock().map_err(|e| e.to_string())?,
         ))
     }
 
-    pub fn enqueue(&self, event: &RunEvent) -> bool {
+    pub fn enqueue(&self, _event: &RunEvent) -> bool {
         #[cfg(target_os = "macos")]
-        if let RunEvent::Opened { urls } = event {
+        if let RunEvent::Opened { urls } = _event {
             match self.0.lock() {
                 Ok(mut files) => {
                     files.extend(urls.iter().filter_map(|url| url.to_file_path().ok()))

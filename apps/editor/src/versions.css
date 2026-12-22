@@ -1,3 +1,59 @@
+.md-sync-row {
+  display: flex;
+  align-items: center;
+  padding-inline: 8px;
+  margin-block: -2px 4px;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--type-meta-size);
+  color: var(--muted-foreground);
+}
+.md-sync-row .md-version-actions {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 0;
+}
+.md-app .md-locations .md-sync-row button {
+  padding-inline: 4px;
+  gap: 2px;
+  height: 26px;
+  margin: 0;
+}
+.md-app .md-locations .md-sync-row .md-version-actions button {
+  width: auto;
+  min-width: 24px;
+  justify-content: center;
+}
+.md-app .md-locations .md-sync-row svg {
+  height: 13px;
+  width: 13px;
+}
+.md-app .md-sync-row [data-pending="true"],
+.md-app .md-actions .md-incoming-file {
+  background: var(--selected);
+  color: var(--selected-foreground);
+  font-size: var(--type-meta-size);
+}
+.md-location-sync p {
+  margin-block: 6px;
+  color: var(--muted-foreground);
+  font-size: var(--type-meta-size);
+}
+.md-icon-settings .md-location-sync button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-height: 30px;
+  text-align: left;
+  background: var(--surface-1);
+}
+.md-actions:has(.md-save) .md-incoming-file span {
+  display: none;
+}
+@media (max-width: 900px) {
+  .md-incoming-file span {
+    display: none;
+  }
+}
 .md-app .md-git {
   width: min(760px, 94vw);
   max-height: 92dvh;

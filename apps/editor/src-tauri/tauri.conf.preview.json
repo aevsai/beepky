@@ -3,6 +3,6 @@
   "version": "0.1.0-preview",
   "identifier": "app.beepky.editor.preview",
   "bundle": {
-    "icon": ["icons/preview/icon.icns", "icons/preview/icon.png"]
+    "icon": ["icons/preview/icon.icns", "icons/preview/icon.png", "icons/preview/icon.ico"]
   }
 }

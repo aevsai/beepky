@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm vite --port 1438 --strictPort",
     "devUrl": "http://localhost:1438",
-    "beforeBuildCommand": "pnpm build && node scripts/quick-look.mjs",
+    "beforeBuildCommand": "pnpm build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -57,6 +57,7 @@
         "ext": ["md", "markdown"],
         "role": "Editor",
         "name": "Markdown document",
+        "mimeType": "text/markdown",
         "contentTypes": ["net.daringfireball.markdown"],
         "rank": "Default"
       },
@@ -64,9 +65,10 @@
         "ext": ["csv"],
         "role": "Editor",
         "name": "Comma-separated values",
+        "mimeType": "text/csv",
         "rank": "Alternate"
       }
     ],
-    "icon": ["icons/icon.icns", "icons/icon.png"]
+    "icon": ["icons/icon.icns", "icons/icon.png", "icons/icon.ico"]
   }
 }

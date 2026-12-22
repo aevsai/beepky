@@ -8,7 +8,7 @@
     "dev:beepky": "pnpm --filter @beepky/site dev",
     "build:beepky": "pnpm --filter @beepky/site build",
     "dev:editor:preview": "pnpm --filter @beepky/editor tauri dev --config src-tauri/tauri.conf.preview.json",
-    "build:editor": "pnpm --filter @beepky/editor tauri build --bundles app --no-sign",
+    "build:editor": "pnpm --filter @beepky/editor tauri build --no-sign",
     "build:editor:preview": "pnpm build:editor --config src-tauri/tauri.conf.preview.json",
     "install:editor:local": "pnpm release:local editor main install",
     "install:editor:local:preview": "pnpm release:local editor preview install",

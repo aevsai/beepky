@@ -13,6 +13,7 @@ import previewIcon from "../src-tauri/icons/preview/icon.png";
 import { listen } from "@tauri-apps/api/event";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import {
+  ArrowDownCircle,
   Cloud,
   FileSearch,
   GitBranch,
@@ -39,6 +40,7 @@ import {
   git as projectGit,
   teamTree,
   type Team,
+  type SyncAction,
   type Profiles,
   type Project,
 } from "./Versions";
@@ -47,9 +49,11 @@ import { navigationShortcuts } from "./navigation-shortcuts";
 import {
   basename,
   Breadcrumbs,
+  canShareDraft,
   fullPath,
   inICloudDrive,
   locationIcon,
+  mac,
   McpDialog,
   PageNavigation,
   Settings,
@@ -117,15 +121,26 @@ export function App() {
   const icon = version.endsWith("-preview") ? previewIcon : mainIcon;
   const [mcp, setMcp] = useState(false);
   const [git, setGit] = useState<GitRequest>();
-  const [team, setTeam] = useState<Team>();
+  // Trust and fetched branch state belong to the location, never to a loose file.
+  const [teams, setTeams] = useState<Team[]>([]);
+  const team = teams[0];
+  function setTeam(id: string, update: React.SetStateAction<Team | undefined>) {
+    setTeams((all) => {
+      const current = all.find((item) => item.id === id);
+      const next = typeof update === "function" ? update(current) : update;
+      if (current === next) return all;
+      const rest = all.filter((item) => item.id !== id);
+      return next ? [next, ...rest] : rest;
+    });
+  }
   const photoLocation = team?.photos ? team.id : undefined;
   const publishedTip = team?.project.tip;
   useEffect(() => {
     if (!photoLocation) return;
     let active = true;
     function publish(profiles: Profiles, photoError?: string) {
-      if (active)
-        setTeam((current) =>
+      if (active && photoLocation)
+        setTeam(photoLocation, (current) =>
           current?.photos &&
           current.id === photoLocation &&
           current.project.tip === publishedTip
@@ -146,6 +161,10 @@ export function App() {
   }, [photoLocation, publishedTip]);
   function activity(target: Target) {
     if (!pending.current) setGit({ ...target, folder: true });
+  }
+  function sync(root: Location, action?: SyncAction) {
+    if (!pending.current)
+      setGit({ root, path: "", folder: true, sync: action ?? "review" });
   }
   const outlineButton = useRef<HTMLButtonElement>(null);
   const [reveal, setReveal] = useState<Target>();
@@ -224,6 +243,7 @@ export function App() {
 
   const id = projectFile?.root.id;
   const documentPath = projectFile?.path;
+  const project = teams.find((item) => item.id === id)?.project;
   const changedPath = dirty && team?.id === id ? documentPath : undefined;
   const tree = useMemo(
     () => team && teamTree(team, changedPath),
@@ -444,7 +464,7 @@ export function App() {
     )
       return;
     await invoke("disconnect_folder", { id: root.id });
-    if (team?.id === root.id) setTeam(undefined);
+    setTeam(root.id, undefined);
     if (live?.id === root.id) sharing.stop();
     if (active) show();
     update({
@@ -516,22 +536,20 @@ export function App() {
     }
     if (!file || as || workspace.docs || book)
       setRevision((value) => value + 1);
-    if (
-      team &&
-      fullPath(target).startsWith(
-        `${locations.find((item) => item.id === team.id)?.path}/`,
-      )
-    ) {
-      void projectGit<Project>(team.id, { kind: "overview" })
+    for (const item of teams) {
+      const location = locations.find((root) => root.id === item.id);
+      if (!location || !fullPath(target).startsWith(`${location.path}/`))
+        continue;
+      void projectGit<Project>(item.id, { kind: "overview" })
         .then((project) =>
-          setTeam((active) =>
-            active?.project === team.project ? { ...active, project } : active,
+          setTeam(item.id, (active) =>
+            active?.project === item.project ? { ...active, project } : active,
           ),
         )
         .catch((cause) => {
           console.error("Version refresh failed", cause);
-          setTeam((active) =>
-            active?.project === team.project ? undefined : active,
+          setTeam(item.id, (active) =>
+            active?.project === item.project ? undefined : active,
           );
         });
     }
@@ -709,6 +727,9 @@ export function App() {
         {sidebar && (
           <Sidebar
             cloudRevision={cloudRevision}
+            teams={teams}
+            sync={sync}
+            locked={dirty || !!live || saving}
             workspace={workspace}
             update={update}
             nav={{
@@ -719,7 +740,7 @@ export function App() {
               team: tree,
               history: activity,
               toggleChanges: () =>
-                setTeam((old) => old && { ...old, only: !old.only }),
+                setTeam(team.id, (old) => old && { ...old, only: !old.only }),
               book,
               books: workspace.books,
               resume: (root, bookmark) =>
@@ -831,6 +852,20 @@ export function App() {
             }
             saveActions={
               <>
+                {projectFile &&
+                  project &&
+                  !project.merge &&
+                  project.incomingFiles.includes(projectFile.path) && (
+                    <button
+                      className="md-incoming-file"
+                      aria-label="Newer version available"
+                      title={`Newer version of ${name} on origin/${project.branch} · Review updates`}
+                      aria-haspopup="dialog"
+                      onClick={() => sync(projectFile.root)}
+                    >
+                      <ArrowDownCircle /> <span>Newer version</span>
+                    </button>
+                  )}
                 <span
                   className="md-save-status"
                   aria-live="polite"
@@ -872,7 +907,7 @@ export function App() {
                 <button onClick={() => setMcp(true)}>
                   <Plug /> Install MCP…
                 </button>
-                {!live && (
+                {canShareDraft && !live && (
                   <button onClick={sharing.choose}>
                     <Share />
                     Share draft with MCP…
@@ -905,13 +940,15 @@ export function App() {
                   <Save />
                   Save as…
                 </button>
-                <button
-                  title="Save a copy and keep editing it in iCloud Drive"
-                  onClick={() => void run(() => save("save-icloud"), true)}
-                >
-                  <Cloud />
-                  Save to iCloud Drive…
-                </button>
+                {mac && (
+                  <button
+                    title="Save a copy and keep editing it in iCloud Drive"
+                    onClick={() => void run(() => save("save-icloud"), true)}
+                  >
+                    <Cloud />
+                    Save to iCloud Drive…
+                  </button>
+                )}
                 {file && (
                   <>
                     <button
@@ -996,8 +1033,8 @@ export function App() {
       {git && (
         <GitDialog
           request={git}
-          team={team?.id === git.root?.id ? team : undefined}
-          setTeam={setTeam}
+          team={teams.find((item) => item.id === git.root?.id)}
+          setTeam={(update) => git.root && setTeam(git.root.id, update)}
           file={
             projectFile && file && id === git.root?.id
               ? {

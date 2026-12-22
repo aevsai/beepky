@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { diffLines, diffWordsWithSpace } from "diff";
+import { ArrowDown, ArrowUp, RefreshCw } from "lucide-react";
 import { RichEditor } from "@beepky/ui/rich-editor";
 import { csvTable, isCsv } from "@beepky/ui/csv";
 import { richSource, scripts } from "./DocumentEditor";
@@ -34,6 +35,7 @@ export type Project = {
     conflict: boolean;
   }[];
   activity: Commit[];
+  incomingFiles: string[];
   incoming: Commit[];
   outgoing: Commit[];
   ahead: number;
@@ -50,6 +52,89 @@ export type Team = {
 export function git<T>(id: string, action: Record<string, unknown>) {
   return invoke<T>("project_git", { id, action });
 }
+export type SyncAction = "fetch" | "update" | "publish";
+
+export function syncStatus(project: Project) {
+  const { ahead, behind, branch, tip, head, busy, supported, origin } = project;
+  if (busy)
+    return project.merge ? "Merge in progress" : "Git operation in progress";
+  if (!origin) return "No origin remote";
+  if (!supported) return "No matching upstream";
+  if (!head) return "No local commits";
+  if (!tip) return `No fetched origin/${branch}`;
+  return (
+    [
+      behind && `↓ ${behind} incoming`,
+      ahead && `↑ ${ahead} outgoing`,
+      project.dirty && "Uncommitted changes",
+    ]
+      .filter(Boolean)
+      .join(" · ") || "Up to date"
+  );
+}
+
+export function SyncControls({
+  project: data,
+  compact,
+  locked,
+  act,
+}: {
+  project: Project;
+  compact?: boolean;
+  locked: boolean;
+  act: (action: SyncAction) => void;
+}) {
+  const unavailable = !data.supported || !data.head || data.busy;
+  return (
+    <div
+      className="md-version-actions"
+      role="group"
+      aria-label={`Sync ${data.branch}`}
+    >
+      <button
+        title="Check for updates"
+        aria-label={compact ? "Check for updates" : undefined}
+        disabled={!data.origin}
+        onClick={() => act("fetch")}
+      >
+        <RefreshCw /> {!compact && "Check for updates"}
+      </button>
+      <button
+        title={
+          locked || data.dirty
+            ? "Save drafts, end sharing and commit or move local changes before pulling"
+            : `Pull from origin/${data.branch}`
+        }
+        aria-label={compact ? `Pull · ${data.behind} incoming` : undefined}
+        data-pending={data.behind > 0}
+        disabled={unavailable || !data.behind || locked || data.dirty}
+        onClick={() => act("update")}
+      >
+        <ArrowDown /> {compact ? data.behind : "Pull"}
+      </button>
+      <button
+        title={
+          data.behind
+            ? "Pull incoming changes before pushing"
+            : `Push committed changes to origin/${data.branch}`
+        }
+        aria-label={
+          compact
+            ? `Push · ${data.tip ? `${data.ahead} outgoing` : "no matching branch fetched"}`
+            : undefined
+        }
+        data-pending={
+          data.ahead > 0 || (!data.tip && !!data.head && data.supported)
+        }
+        disabled={unavailable || !!data.behind || (!!data.tip && !data.ahead)}
+        onClick={() => act("publish")}
+      >
+        <ArrowUp /> {compact ? (data.tip ? data.ahead : "–") : "Push"}
+      </button>
+    </div>
+  );
+}
+
 export function date(time: string) {
   return new Date(Number(time) * 1000).toLocaleString(undefined, {
     dateStyle: "medium",

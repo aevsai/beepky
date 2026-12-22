@@ -1,5 +1,4 @@
 //! Local folder operations. Each application supplies its own private grant directory.
-#![cfg(unix)]
 
 mod platform;
 pub use platform::{FolderStore, absolute_path, open_absolute, update_text_file};

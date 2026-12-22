@@ -1,7 +1,9 @@
 //! Install only this executable and an existing folder grant into a known or explicitly selected config.
 use beepky_folders::{FolderStore, open_absolute, update_text_file};
 use serde_json::{Value, json, value::RawValue};
-use std::{collections::BTreeMap, fs, io, os::unix::fs::DirBuilderExt, path::Path};
+#[cfg(unix)]
+use std::os::unix::fs::DirBuilderExt;
+use std::{collections::BTreeMap, fs, io, path::Path};
 
 pub fn install(
     store: &FolderStore,
@@ -19,7 +21,12 @@ pub fn install(
         return Err(io::Error::other("Invalid location ID"));
     }
     let relative = match client {
+        #[cfg(target_os = "macos")]
         "Claude Desktop" => Some("Library/Application Support/Claude/claude_desktop_config.json"),
+        #[cfg(windows)]
+        "Claude Desktop" => Some("AppData/Roaming/Claude/claude_desktop_config.json"),
+        #[cfg(target_os = "linux")]
+        "Claude Desktop" => Some(".config/Claude/claude_desktop_config.json"),
         "Codex" => Some(".codex/config.toml"),
         "Pi" => Some(".pi/agent/mcp.json"),
         "Custom" => None,
@@ -34,7 +41,11 @@ pub fn install(
         let mut folder = home.to_owned();
         for component in Path::new(relative).parent().unwrap() {
             folder.push(component);
-            if let Err(e) = fs::DirBuilder::new().mode(0o700).create(&folder)
+            #[cfg(unix)]
+            let created = fs::DirBuilder::new().mode(0o700).create(&folder);
+            #[cfg(windows)]
+            let created = fs::create_dir(&folder);
+            if let Err(e) = created
                 && e.kind() != io::ErrorKind::AlreadyExists
             {
                 return Err(e);
@@ -165,6 +176,7 @@ fn add_toml(
     Ok(Some(next))
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn install_is_scoped_additive_and_idempotent() -> io::Result<()> {
     use std::os::unix::fs::{MetadataExt, symlink};
@@ -216,7 +228,11 @@ async fn install_is_scoped_additive_and_idempotent() -> io::Result<()> {
     for (client, path, original) in [
         (
             "Claude Desktop",
-            "Library/Application Support/Claude/claude_desktop_config.json",
+            if cfg!(target_os = "macos") {
+                "Library/Application Support/Claude/claude_desktop_config.json"
+            } else {
+                ".config/Claude/claude_desktop_config.json"
+            },
             r#"{"preferences": {"theme":"dark"}, "mcpServers": {"existing": {"command":"example"}}}"#,
         ),
         ("Pi", ".pi/agent/mcp.json", ""),

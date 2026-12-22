@@ -1,6 +1,8 @@
 [package]
 name = "markdown-editor"
 version = "1.0.0"
+authors = ["Beepky contributors"]
+description = "Local Markdown and CSV editor"
 edition.workspace = true
 license-file.workspace = true
 

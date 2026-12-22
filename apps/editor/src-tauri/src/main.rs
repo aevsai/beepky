@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod commands;
 mod platform;
 
@@ -7,8 +9,8 @@ use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let context = tauri::generate_context!();
-    let mut args = std::env::args_os().skip(1);
-    if args.next().is_some_and(|arg| arg == "--mcp") {
+    let mut args = std::env::args_os().skip(1).peekable();
+    if args.next_if(|arg| arg == "--mcp").is_some() {
         let id = args
             .next()
             .and_then(|arg| arg.into_string().ok())
@@ -20,16 +22,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         return commands::mcp::serve(store, id);
     }
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .manage(platform::draft::DraftBridge::default())
-        .manage(platform::Incoming::default())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    #[cfg(unix)]
+    let builder = builder.manage(platform::draft::DraftBridge::default());
+    builder
+        .manage(platform::Incoming::new(args))
         .manage(platform::SmallWindow::default())
         .setup(|app| {
             app.manage(FolderStore::new(
                 app.path().app_data_dir()?.join(".folder-grants"),
             ));
             let menu = Menu::default(app.handle())?;
+            #[cfg(target_os = "linux")]
+            menu.prepend(&tauri::menu::Submenu::new(app, "File", true)?)?;
+            #[cfg(not(target_os = "macos"))]
+            menu.insert(&tauri::menu::Submenu::new(app, "View", true)?, 2)?;
             for item in menu.items()? {
                 let MenuItemKind::Submenu(submenu) = item else {
                     continue;
@@ -44,6 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         &action("open", "Open File…", "CmdOrCtrl+O")?,
                         &action("files", "Find File…", "CmdOrCtrl+P")?,
                         &action("add-location", "Add Location…", "CmdOrCtrl+Shift+O")?,
+                        #[cfg(target_os = "macos")]
                         &MenuItem::with_id(
                             app,
                             "add-icloud",
@@ -54,6 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         &PredefinedMenuItem::separator(app)?,
                         &action("save", "Save", "CmdOrCtrl+S")?,
                         &action("save-as", "Save As…", "CmdOrCtrl+Shift+S")?,
+                        #[cfg(target_os = "macos")]
                         &MenuItem::with_id(
                             app,
                             "save-icloud",
@@ -63,7 +72,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         )?,
                         &PredefinedMenuItem::separator(app)?,
                     ])?;
+                    #[cfg(target_os = "linux")]
+                    submenu.append(&action("quit", "Quit", "Ctrl+Q")?)?;
                 } else if title == "Edit" {
+                    #[cfg(not(target_os = "macos"))]
+                    submenu.append(&action("settings", "Settings…", "Ctrl+Comma")?)?;
                     submenu.append_items(&[
                         &PredefinedMenuItem::separator(app)?,
                         &action("find", "Find in Document", "CmdOrCtrl+F")?,
@@ -87,6 +100,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if matches!(
                 id,
                 "new"
+                    | "quit"
                     | "new-csv"
                     | "open"
                     | "save"
@@ -121,8 +135,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             commands::read_image,
             commands::mcp::mcp_config,
             commands::mcp::install_mcp,
+            #[cfg(unix)]
             commands::mcp::share_draft,
+            #[cfg(unix)]
             commands::mcp::stop_sharing,
+            #[cfg(unix)]
             commands::mcp::draft_reply,
             commands::file_git,
             commands::project_git,
@@ -142,7 +159,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 } => api.prevent_exit(),
                 _ if app.state::<platform::Incoming>().enqueue(&event) => {
                     if let Err(error) = app.emit("editor-action", "incoming") {
-                        eprintln!("Could not signal Finder open: {error}");
+                        eprintln!("Could not signal file open: {error}");
                     }
                     return;
                 }

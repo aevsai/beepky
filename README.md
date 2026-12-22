@@ -26,7 +26,7 @@
 
 **In your browser:** [Open a sample note](https://beepky.app/#demo), check off a task, then switch to Markdown source to see what changed. Download the `.md` file to keep your edits. Reloading resets the demo.
 
-**On your Mac:** [Build the desktop app](#run-locally) for **macOS on Apple silicon**. Windows, Linux, iOS, and Android are planned but not yet supported.
+**On desktop:** [Build the app](#run-locally) for macOS on Apple silicon, Windows, or Debian-based Linux. Windows and Linux builds are experimental.
 
 ## Inside the desktop app
 
@@ -38,7 +38,7 @@
 
 ## Run locally
 
-Use Node.js 22.23.4 (`.nvmrc`) and pnpm 11.13.1. For the native app, install Xcode Command Line Tools and Rust via rustup. The toolchain is pinned in `rust-toolchain.toml`.
+Use Node.js 22.23.4 (`.nvmrc`) and pnpm 11.13.1. For the native app, install Rust via rustup and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS: Xcode Command Line Tools on macOS, MSVC Build Tools and WebView2 on Windows, or WebKitGTK 4.1 and GTK development packages on Linux. The toolchain is pinned in `rust-toolchain.toml`.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -50,11 +50,13 @@ Run `pnpm dev:editor:preview` instead of `pnpm dev` for a separate app with its 
 
 ### Build
 
-For signing and packaging, see the [release guide](apps/editor/RELEASE.md).
+Run `pnpm build:editor` on the target OS. Unsigned builds go in `target/release/bundle/`: `macos/*.app`, `nsis/*-setup.exe` or `deb/*.deb`. The [signed release process](apps/editor/RELEASE.md) is macOS-only.
+
+Quick Look and iCloud Drive integration require macOS. Windows supports local drive folders and saved-file MCP access, but not live draft sharing, junctions or other reparse points.
 
 ```sh
-pnpm build:editor --debug          # unsigned target/debug/bundle/macos/Beepky.app
-pnpm build:editor:preview --debug  # unsigned Beepky Preview.app
+pnpm build:editor --debug          # unsigned build in target/debug/bundle/
+pnpm build:editor:preview --debug  # separate Beepky Preview build
 pnpm build:beepky                  # static website in apps/beepky/dist
 ```
 

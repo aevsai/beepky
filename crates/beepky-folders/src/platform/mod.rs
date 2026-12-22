@@ -1,15 +1,23 @@
-//! Every descendant lookup is relative to an open directory.
+//! Every descendant lookup is scoped to a pinned directory.
+#[cfg(unix)]
+mod path;
+#[cfg(windows)]
+#[path = "windows.rs"]
 mod path;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
+#[cfg(windows)]
+use path::{Directory, child, descend, identity, names, open_dir, status, write_at};
 pub use path::{absolute_path, open_absolute};
+#[cfg(unix)]
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, openat, statat, unlinkat};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::{
     fs::File,
-    io::{self, Read, Write},
-    os::unix::fs::MetadataExt,
+    io::{self, Read},
     path::PathBuf,
 };
 use uuid::Uuid;
@@ -17,6 +25,7 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct FolderStore(PathBuf);
 const MAX: usize = 512 * 1024;
+#[cfg(unix)]
 const READ: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC)
     .union(OFlags::NOFOLLOW)
@@ -46,25 +55,25 @@ impl FolderStore {
         if !path.symlink_metadata()?.is_dir() {
             return Ok(None);
         }
-        let root = open_absolute(&path, true)?;
-        let meta = root.metadata()?;
+        let root = open_dir(&path)?;
+        let (device, inode) = identity(&root)?;
         if path.parent().is_none() || path.starts_with(&self.0) {
             return Err(io::Error::other("Choose a document folder"));
         }
         let grant = Grant {
             path,
-            device: meta.dev(),
-            inode: meta.ino(),
+            device,
+            inode,
             only,
         };
         std::fs::create_dir_all(&self.0)?;
         if let Some(id) = self.matching_grants(&grant)?.first() {
-            return Ok(Some(json!({"id":id,"path":grant.path})));
+            return Ok(Some(json!({"id":id,"path":display_path(&grant.path)})));
         }
         let id = Uuid::new_v4().to_string();
         let file = File::create_new(self.0.join(&id))?;
         serde_json::to_writer(file, &grant)?;
-        Ok(Some(json!({"id":id,"path":grant.path})))
+        Ok(Some(json!({"id":id,"path":display_path(&grant.path)})))
     }
 
     fn matching_grants(&self, target: &Grant) -> io::Result<Vec<String>> {
@@ -106,6 +115,42 @@ impl FolderStore {
     }
 }
 
+#[cfg(unix)]
+type Directory = File;
+
+#[cfg(unix)]
+fn open_dir(path: &std::path::Path) -> io::Result<Directory> {
+    open_absolute(path, true)
+}
+
+#[cfg(unix)]
+fn identity(dir: &Directory) -> io::Result<(u64, u64)> {
+    let meta = dir.metadata()?;
+    Ok((meta.dev(), meta.ino()))
+}
+
+#[cfg(unix)]
+fn descend(dir: &Directory, name: &str) -> io::Result<Directory> {
+    child(dir, name, true)
+}
+
+#[cfg(unix)]
+fn names(dir: &Directory) -> io::Result<impl Iterator<Item = io::Result<String>>> {
+    Ok(Dir::read_from(dir)?
+        .map(|entry| Ok(entry?.file_name().to_str().unwrap_or_default().to_owned())))
+}
+
+#[cfg(unix)]
+fn status(dir: &Directory, name: &str) -> io::Result<Option<(bool, u64)>> {
+    let stat = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
+    Ok(match FileType::from_raw_mode(stat.st_mode) {
+        FileType::Directory => Some((true, 0)),
+        FileType::RegularFile if stat.st_nlink == 1 => Some((false, stat.st_size as u64)),
+        _ => None,
+    })
+}
+
+#[cfg(unix)]
 fn child(dir: &File, name: &str, directory: bool) -> io::Result<File> {
     let flags = if directory {
         READ | OFlags::DIRECTORY
@@ -143,15 +188,14 @@ fn text(file: File, max: usize) -> io::Result<String> {
 }
 
 struct Folder {
-    dir: File,
+    dir: Directory,
     path: PathBuf,
     rules: Vec<Gitignore>,
 }
 impl Folder {
-    fn open_root(grant: &Grant) -> io::Result<File> {
-        let dir = open_absolute(&grant.path, true)?;
-        let meta = dir.metadata()?;
-        if (meta.dev(), meta.ino()) != (grant.device, grant.inode) {
+    fn open_root(grant: &Grant) -> io::Result<Directory> {
+        let dir = open_dir(&grant.path)?;
+        if identity(&dir)? != (grant.device, grant.inode) {
             return Err(io::Error::other("Folder changed. Open it again."));
         }
         Ok(dir)
@@ -159,7 +203,7 @@ impl Folder {
     fn open(grant: Grant) -> io::Result<Self> {
         Self::new(Self::open_root(&grant)?, PathBuf::new(), vec![])
     }
-    fn new(dir: File, path: PathBuf, mut rules: Vec<Gitignore>) -> io::Result<Self> {
+    fn new(dir: Directory, path: PathBuf, mut rules: Vec<Gitignore>) -> io::Result<Self> {
         match child(&dir, ".gitignore", false) {
             Ok(file) => {
                 let mut builder = GitignoreBuilder::new(&path);
@@ -179,6 +223,7 @@ impl Folder {
             || name.starts_with('.')
             || name.contains(['/', '\\'])
             || name.chars().any(char::is_control)
+            || (cfg!(windows) && (name.contains(':') || name.ends_with(['.', ' '])))
             || matches!(
                 name.to_ascii_lowercase().as_str(),
                 "node_modules"
@@ -212,7 +257,7 @@ impl Folder {
             return Err(io::Error::other("Invalid or ignored directory"));
         }
         Self::new(
-            child(&self.dir, name, true)?,
+            descend(&self.dir, name)?,
             self.path.join(name),
             self.rules.clone(),
         )
@@ -254,7 +299,7 @@ impl Folder {
         } else {
             250
         };
-        for entry in Dir::read_from(&self.dir)? {
+        for entry in names(&self.dir)? {
             // Leave room for direct entries. An incomplete probe cannot prove emptiness.
             if probe && scan.remaining <= limit {
                 scan.truncated = true;
@@ -266,23 +311,19 @@ impl Folder {
             }
             scan.remaining -= 1;
             let entry = entry?;
-            let Ok(name) = entry.file_name().to_str() else {
-                continue;
-            };
-            if name.starts_with('.') {
+            let name = entry.as_str();
+            if name.is_empty() || name.starts_with('.') {
                 continue;
             }
-            let Ok(stat) = statat(&self.dir, name, AtFlags::SYMLINK_NOFOLLOW) else {
+            let Ok(stat) = status(&self.dir, name) else {
                 if probe {
                     scan.truncated = true;
                     return Ok(Some(self.path.clone()));
                 }
                 continue;
             };
-            let directory = match FileType::from_raw_mode(stat.st_mode) {
-                FileType::Directory => true,
-                FileType::RegularFile if stat.st_nlink == 1 => false,
-                _ => continue,
+            let Some((directory, size)) = stat else {
+                continue;
             };
             if !self.allowed(name, directory) {
                 continue;
@@ -340,14 +381,14 @@ impl Folder {
                         continue;
                     }
                 } else if names_only {
-                    if !path.to_string_lossy().to_lowercase().contains(&scan.query) {
+                    if !display_path(&path).to_lowercase().contains(&scan.query) {
                         continue;
                     }
-                } else if stat.st_size >= 0 && stat.st_size as usize <= MAX {
-                    if stat.st_size as usize > scan.bytes {
+                } else if size <= MAX as u64 {
+                    if size as usize > scan.bytes {
                         scan.truncated = true;
                     } else {
-                        scan.bytes -= stat.st_size as usize;
+                        scan.bytes -= size as usize;
                         if let Ok(body) = child(&self.dir, name, false).and_then(|f| text(f, MAX)) {
                             snippet = body.lines().find_map(|line| {
                                 let line = if editor { line.trim() } else { line };
@@ -373,16 +414,16 @@ impl Folder {
                     continue;
                 }
             }
-            let mut entry = json!({"path":path,"directory":directory,"snippet":snippet});
+            let mut entry =
+                json!({"path":display_path(&path),"directory":directory,"snippet":snippet});
             if let Some(target) = compact {
-                entry["compactPath"] = json!(target);
+                entry["compactPath"] = json!(display_path(&target));
             }
             // Path matches only need a prefix for their label in documentation view.
             if titles
                 && !directory
                 && (scan.query.is_empty() || names_only)
-                && stat.st_size >= 0
-                && stat.st_size as usize <= MAX
+                && size <= MAX as u64
                 && let Ok(file) = child(&self.dir, name, false)
             {
                 title = page_title(file);
@@ -425,7 +466,7 @@ pub fn update_text_file(
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| io::Error::other("Invalid file name"))?;
-    let dir = open_absolute(path.parent().unwrap(), true)?;
+    let dir = open_dir(path.parent().unwrap())?;
     let original = match child(&dir, name, false) {
         Ok(file) => Some(text(file, MAX)?),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -442,8 +483,18 @@ pub fn update_text_file(
     Ok(true)
 }
 
+fn display_path(path: &std::path::Path) -> String {
+    let path = path.to_string_lossy();
+    #[cfg(windows)]
+    return path.trim_start_matches(r"\\?\").replace('\\', "/");
+    #[cfg(unix)]
+    path.into_owned()
+}
+
+#[cfg(unix)]
 fn write_at(dir: &File, name: &str, body: &str, expected: Option<&str>) -> io::Result<()> {
     use rustix::fs::{RenameFlags, renameat_with};
+    use std::io::Write;
     let temp = format!(".beepky-{}", Uuid::new_v4());
     let mut file = File::from(openat(
         dir,
@@ -733,8 +784,9 @@ impl FolderStore {
                     format!("{}.md", original.trim())
                 };
                 if dir.allowed(&sibling, false) && child(&dir.dir, &sibling, false).is_ok() {
-                    scan.results
-                        .push(json!({"path": dir.path.join(sibling), "directory":false}));
+                    scan.results.push(
+                        json!({"path": display_path(&dir.path.join(sibling)), "directory":false}),
+                    );
                 } else {
                     for folder in folders.iter().rev() {
                         folder.scan(&mut scan, false)?;

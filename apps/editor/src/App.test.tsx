@@ -839,6 +839,7 @@ test("Git history is opt-in, compares versions, filters the tree and restores on
     merge: "",
     ahead: 0,
     behind: 0,
+    incomingFiles: [],
     incoming: [],
     outgoing: [],
     activity: [commit],
@@ -972,6 +973,104 @@ test("Git history is opt-in, compares versions, filters the tree and restores on
   expect(screen.queryByAltText("octocat")).toBeNull();
   fireEvent.click(screen.getByLabelText("Show GitHub photos"));
   await sidebar.findByAltText("octocat");
+});
+
+test("location sync is opt-in, scoped to the repository and refreshes the open file after pulling", async () => {
+  const root = { id: "film", path: "/Film" };
+  const other = { id: "other", path: "/Other" };
+  const path = "Scene.md";
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ locations: [root, other], sidebar: true }),
+  );
+  let fetched = false,
+    pulled = false,
+    pushed = false;
+  vi.mocked(confirm).mockResolvedValue(true);
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    const { id, action, read } = (args ?? {}) as {
+      id: string;
+      action: { kind: string };
+      read: boolean;
+    };
+    if (cmd === "incoming_files") return [{ root, path }];
+    if (cmd === "folder_files")
+      return read
+        ? {
+            content: pulled ? "# Latest" : "# Draft",
+            version: pulled ? "2" : "1",
+          }
+        : { entries: [{ path, directory: false }] };
+    if (cmd === "project_git") {
+      if (action.kind === "fetch") fetched = true;
+      if (action.kind === "update") pulled = true;
+      if (action.kind === "publish") pushed = true;
+      if (action.kind !== "overview") return "Done";
+      const behind = id === root.id && fetched && !pulled;
+      return {
+        branch: "main",
+        head: "local",
+        tip: "remote",
+        origin: true,
+        supported: true,
+        merge: "",
+        busy: false,
+        dirty: false,
+        changes: [],
+        activity: [],
+        incoming: [],
+        outgoing: [],
+        ahead: id === other.id && !pushed ? 1 : 0,
+        behind: behind ? 2 : 0,
+        incomingFiles: behind ? [path] : [],
+      };
+    }
+    throw Error(cmd);
+  });
+  render(<App />);
+  await screen.findByRole("heading", { name: "Draft" });
+  const sidebar = within(screen.getByLabelText("Locations"));
+  const close = () =>
+    fireEvent.click(screen.getByLabelText("Close version history"));
+  async function enable(name: string) {
+    fireEvent.click(sidebar.getByLabelText(`Location settings for ${name}`));
+    fireEvent.click(screen.getByText("Set up Git sync…"));
+    fireEvent.click(screen.getByText("View local history"));
+    await screen.findByText("Hide Git activity");
+    close();
+  }
+  await enable("Film");
+  expect(fetched).toBe(false);
+  fireEvent.click(sidebar.getByLabelText("Check for updates"));
+  await sidebar.findByLabelText("Pull · 2 incoming");
+  close();
+  await enable("Other");
+  fireEvent.click(sidebar.getByLabelText("Location settings for Other"));
+  fireEvent.click(screen.getByText("Push"));
+  await sidebar.findByLabelText("Git sync for Other: Up to date");
+  expect(invoke).toHaveBeenCalledWith("project_git", {
+    id: other.id,
+    action: expect.objectContaining({ kind: "publish" }),
+  });
+  close();
+  const newer = screen.getByLabelText("Newer version available");
+  expect(newer.closest("header")).toBeTruthy();
+  fireEvent.click(newer);
+  await screen.findByText("2 incoming commits");
+  close();
+  fireEvent.click(sidebar.getByLabelText("Pull · 2 incoming"));
+  await screen.findByRole("heading", { name: "Latest" });
+  await waitFor(() =>
+    expect(screen.queryByLabelText("Newer version available")).toBeNull(),
+  );
+  expect(invoke).toHaveBeenCalledWith("project_git", {
+    id: root.id,
+    action: {
+      kind: "update",
+      expected: { branch: "main", head: "local", tip: "remote", merge: "" },
+    },
+  });
+  expect(confirm).toHaveBeenCalledTimes(2);
 });
 
 test("authorship never guesses repeated lines, review suggestions follow right-side line numbers, and conflict choices preserve surrounding bytes", () => {

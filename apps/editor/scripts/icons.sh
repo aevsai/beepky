@@ -17,5 +17,5 @@ for variant in main preview; do
   fi
   pnpm tauri icon "$work/icon.svg" -o "$work/$variant"
   mkdir -p "$dir"
-  cp "$work/$variant"/icon.{png,icns} "$dir/"
+  cp "$work/$variant"/icon.{png,icns,ico} "$dir/"
 done

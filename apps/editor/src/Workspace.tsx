@@ -14,7 +14,15 @@ import {
 } from "@beepky/ui/location-icon";
 import { invoke } from "@tauri-apps/api/core";
 import { isCsv } from "@beepky/ui/csv";
-import { FileBadge, type TeamTree } from "./Versions";
+import {
+  FileBadge,
+  SyncControls,
+  syncStatus,
+  type Project,
+  type SyncAction,
+  type Team,
+  type TeamTree,
+} from "./Versions";
 import {
   BookOpen,
   ChevronRight,
@@ -26,6 +34,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  GitBranch,
   ImagePlus,
   ListFilter,
   History,
@@ -35,6 +44,9 @@ import {
   X,
 } from "lucide-react";
 
+const platform = import.meta.env.TAURI_ENV_PLATFORM ?? "darwin";
+export const mac = platform === "darwin";
+export const canShareDraft = platform !== "windows";
 export type Location = { id: string; path: string };
 export type Target = { root: Location; path: string };
 type Bookmark = { id: string; path: string; page: string };
@@ -153,7 +165,7 @@ export function Settings({
   }
   useEffect(() => {
     dialog.current?.showModal();
-    void markdownDefault(false);
+    if (mac) void markdownDefault(false);
   }, []);
   function select(
     key: "light" | "dark" | "size" | "width",
@@ -238,23 +250,27 @@ export function Settings({
         {select("size", "Text size", ["Small", "Standard", "Large"])}
         {select("width", "Page width", ["Narrow", "Standard", "Wide"])}
       </div>
-      <h3>Finder</h3>
-      <div className="md-options">
-        <div className="md-default-app" aria-live="polite">
-          Markdown files (.md)
-          <button
-            disabled={isDefault !== false}
-            onClick={() => markdownDefault(true)}
-          >
-            {isDefault ? "Default app" : "Set as default"}
-          </button>
-        </div>
-        {defaultError && <p role="alert">{defaultError}</p>}
-        <p>
-          Press Space to preview Markdown. To choose Beepky, open Quick Look
-          extensions in System Settings.
-        </p>
-      </div>
+      {mac && (
+        <>
+          <h3>Finder</h3>
+          <div className="md-options">
+            <div className="md-default-app" aria-live="polite">
+              Markdown files (.md)
+              <button
+                disabled={isDefault !== false}
+                onClick={() => markdownDefault(true)}
+              >
+                {isDefault ? "Default app" : "Set as default"}
+              </button>
+            </div>
+            {defaultError && <p role="alert">{defaultError}</p>}
+            <p>
+              Press Space to preview Markdown. To choose Beepky, open Quick Look
+              extensions in System Settings.
+            </p>
+          </div>
+        </>
+      )}
       {version && <small className="md-version-label">Beepky {version}</small>}
     </dialog>
   );
@@ -725,8 +741,10 @@ function Branch({
   compactPath,
   nav,
   settings,
+  syncRow,
   icon,
 }: Target & {
+  syncRow?: ReactNode;
   compactPath?: string;
   icon?: ReactNode;
   nav: Navigation;
@@ -882,6 +900,7 @@ function Branch({
           </button>
         )}
       </div>
+      {syncRow}
       <div className="md-children" inert={!expanded} aria-hidden={!expanded}>
         <div>
           {visible &&
@@ -1013,10 +1032,12 @@ export function McpDialog({
             files throughout this folder and send them to its provider.
             Disconnect the location to revoke access.
           </p>
-          <p>
-            Unsaved edits stay private until you choose{" "}
-            <strong>Share draft with MCP</strong>.
-          </p>
+          {canShareDraft && (
+            <p>
+              Unsaved edits stay private until you choose{" "}
+              <strong>Share draft with MCP</strong>.
+            </p>
+          )}
           {custom && (
             <p>
               Choose an existing JSON file with <code>mcpServers</code> or a
@@ -1171,11 +1192,17 @@ function ManualMcp({ id, client }: { id: string; client: string }) {
 
 function LocationSettings({
   location,
+  project,
+  sync,
+  locked,
   save,
   remove,
   close,
 }: {
   location: Workspace["locations"][number];
+  project?: Project;
+  sync: (action?: SyncAction) => void;
+  locked: boolean;
   save: (icon?: string) => void;
   remove: () => void;
   close: () => void;
@@ -1241,6 +1268,32 @@ function LocationSettings({
       </button>
       {location.icon && <button onClick={() => save()}>Reset icon</button>}
       {error && <p role="alert">{error}</p>}
+      <section className="md-location-sync">
+        <h3>Git sync</h3>
+        {project ? (
+          <>
+            <button
+              onClick={() => sync()}
+              title="Review branch and working changes"
+            >
+              <GitBranch /> {project.branch} · {syncStatus(project)}{" "}
+              <ChevronRight />
+            </button>
+            <p>Based on the last fetch. Push sends all committed files.</p>
+            <SyncControls project={project} locked={locked} act={sync} />
+            {(locked || project.dirty) && (
+              <p>
+                Save drafts, end sharing and commit or move local changes before
+                pulling.
+              </p>
+            )}
+          </>
+        ) : (
+          <button onClick={() => sync()} aria-haspopup="dialog">
+            <GitBranch /> Set up Git sync…
+          </button>
+        )}
+      </section>
       <div className="md-assistant">
         <button onClick={() => setMcp(true)}>
           <Plug />
@@ -1355,6 +1408,9 @@ function SavedPageTitle({
 
 export function Sidebar({
   cloudRevision,
+  teams,
+  sync,
+  locked,
   workspace,
   update,
   nav,
@@ -1363,6 +1419,9 @@ export function Sidebar({
   pick,
 }: {
   cloudRevision: number;
+  teams: Team[];
+  sync: (root: Location, action?: SyncAction) => void;
+  locked: boolean;
   workspace: Workspace;
   update: Update;
   nav: Navigation;
@@ -1420,6 +1479,12 @@ export function Sidebar({
       {editing && (
         <LocationSettings
           location={editing}
+          project={teams.find((team) => team.id === editing.id)?.project}
+          locked={locked}
+          sync={(action) => {
+            setEditing(undefined);
+            sync(editing, action);
+          }}
           remove={() => {
             setEditing(undefined);
             remove(editing);
@@ -1488,13 +1553,15 @@ export function Sidebar({
                 <BookOpen />
               </button>
             )}
-            <button
-              aria-label="Add iCloud Drive folder"
-              title="Add iCloud Drive folder…"
-              onClick={() => add(true)}
-            >
-              <Cloud />
-            </button>
+            {mac && (
+              <button
+                aria-label="Add iCloud Drive folder"
+                title="Add iCloud Drive folder…"
+                onClick={() => add(true)}
+              >
+                <Cloud />
+              </button>
+            )}
             {workspace.locations.length > 0 && (
               <button
                 aria-label="Add location"
@@ -1512,26 +1579,49 @@ export function Sidebar({
               Add location…
             </button>
           )}
-          {workspace.locations.map((root) => (
-            <Branch
-              key={root.id}
-              root={{ id: root.id, path: root.path }}
-              path=""
-              icon={
-                <button
-                  className="md-location-icon"
-                  aria-haspopup="dialog"
-                  aria-label={`Change icon for ${basename(root.path)}`}
-                  title="Change icon or logo"
-                  onClick={() => setEditing(root)}
-                >
-                  {locationIcon(root, workspace.books, nav.book)}
-                </button>
-              }
-              nav={inICloudDrive(root.path) ? cloudNav : nav}
-              settings={() => setEditing(root)}
-            />
-          ))}
+          {workspace.locations.map((root) => {
+            const project = teams.find((team) => team.id === root.id)?.project;
+            return (
+              <Branch
+                key={root.id}
+                root={{ id: root.id, path: root.path }}
+                path=""
+                icon={
+                  <button
+                    className="md-location-icon"
+                    aria-haspopup="dialog"
+                    aria-label={`Change icon for ${basename(root.path)}`}
+                    title="Change icon or logo"
+                    onClick={() => setEditing(root)}
+                  >
+                    {locationIcon(root, workspace.books, nav.book)}
+                  </button>
+                }
+                nav={inICloudDrive(root.path) ? cloudNav : nav}
+                settings={() => setEditing(root)}
+                syncRow={
+                  project?.origin && (
+                    <div className="md-sync-row">
+                      <button
+                        aria-label={`Git sync for ${basename(root.path)}: ${syncStatus(project)}`}
+                        title={`${project.branch} · ${syncStatus(project)} since last fetch · Review changes`}
+                        aria-haspopup="dialog"
+                        onClick={() => sync(root)}
+                      >
+                        <GitBranch /> <span>{project.branch}</span>
+                      </button>
+                      <SyncControls
+                        compact
+                        project={project}
+                        locked={locked}
+                        act={(action) => sync(root, action)}
+                      />
+                    </div>
+                  )
+                }
+              />
+            );
+          })}
         </div>
         {group(
           "Recent",

@@ -1,5 +1,7 @@
 use super::*;
-use std::{fs, os::unix::fs::symlink};
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
 
 #[tokio::test]
 async fn disconnect_revokes_duplicate_grants_without_touching_originals() {
@@ -55,6 +57,7 @@ async fn wiki_pages_prefer_siblings_then_the_nearest_matching_subtree() -> io::R
     fs::write(docs.join("wiki/.gitignore"), "ignored/\n")?;
     fs::create_dir(docs.join("wiki/ignored"))?;
     fs::write(docs.join("wiki/ignored/data-flow-b2b.md"), "ignored")?;
+    #[cfg(unix)]
     symlink(docs.join(target), docs.join("wiki/data-flow-b2b.md"))?;
     let store = FolderStore::new(root.join("grants"));
     let grant = store.register(docs.to_str().unwrap())?.unwrap();
@@ -105,6 +108,7 @@ async fn loose_file_never_authorizes_its_parent_or_siblings() -> io::Result<()> 
     fs::write(docs.join("images/photo.PNG"), [0, 255, 1])?;
     fs::write(docs.join(".gitignore"), "ignored.png\n")?;
     fs::write(docs.join("ignored.png"), "private")?;
+    #[cfg(unix)]
     symlink("images/photo.PNG", docs.join("link.png"))?;
     File::create(docs.join("large.jpg"))?.set_len(10 * 1024 * 1024 + 1)?;
     assert_eq!(
@@ -235,6 +239,12 @@ async fn save_reopens_exact_bytes_and_rejects_external_changes() -> io::Result<(
     permissions.set_readonly(true);
     fs::set_permissions(&file, permissions)?;
     assert!(save("unwanted".into(), &current).await.is_err());
+    #[cfg(windows)]
+    {
+        let mut permissions = fs::metadata(&file)?.permissions();
+        permissions.set_readonly(false);
+        fs::set_permissions(&file, permissions)?;
+    }
     fs::remove_file(&file)?;
     assert!(save("unwanted".into(), &current).await.is_err());
     assert!(!file.exists());
@@ -272,9 +282,12 @@ fn folder_scope_ignores_links_and_saves_only_reviewed_versions() -> io::Result<(
     ] {
         fs::write(root.join(path), "Needle")?;
     }
-    symlink(root.join("docs"), root.join("alias"))?;
-    symlink(root.join("docs/visible.md"), root.join("link.md"))?;
-    let open = || Folder::new(File::open(&root)?, PathBuf::new(), vec![]);
+    #[cfg(unix)]
+    {
+        symlink(root.join("docs"), root.join("alias"))?;
+        symlink(root.join("docs/visible.md"), root.join("link.md"))?;
+    }
+    let open = || Folder::new(open_dir(&root)?, PathBuf::new(), vec![]);
     let mut scan = Scan {
         kind: Listing::All,
         query: "needle".into(),
@@ -352,6 +365,7 @@ fn folder_scope_ignores_links_and_saves_only_reviewed_versions() -> io::Result<(
     fs::write(root.join("assets/.gitignore"), "ignored.md")?;
     fs::write(root.join("assets/ignored.md"), "ignored")?;
     fs::write(root.join("assets/.hidden.md"), "hidden")?;
+    #[cfg(unix)]
     symlink(root.join("docs"), root.join("assets/link"))?;
     for (hide_empty, titles, expected) in [(true, false, 2), (true, true, 2), (false, false, 4)] {
         scan.kind = Listing::Editor { titles, hide_empty };
@@ -409,6 +423,19 @@ fn folder_scope_ignores_links_and_saves_only_reviewed_versions() -> io::Result<(
             "{path}"
         );
     }
+    #[cfg(windows)]
+    for path in [
+        r"C:/other.md",
+        "docs./visible.md",
+        "docs/visible.md:stream.md",
+        "DOCS~1/out.md",
+        r"docs\visible.md",
+    ] {
+        assert!(open()?.save(path, "bad", None).is_err(), "{path}");
+    }
+    fs::hard_link(root.join("docs/visible.md"), root.join("linked.md"))?;
+    assert!(open()?.read("linked.md").is_err());
+    fs::remove_file(root.join("linked.md"))?;
     let csv = "# Name,Total\r\nFerry,42\r\n";
     open()?.save("empty/list.CSV", csv, None)?;
     assert_eq!(open()?.read("empty/list.CSV")?["content"], csv);

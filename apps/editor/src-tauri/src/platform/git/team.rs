@@ -275,6 +275,30 @@ async fn state(root: &Path) -> Result<Value, String> {
     )
 }
 
+// Compare trees, not the capped activity log: a change may be reverted,
+// deleted or older than the 80 most recent incoming commits.
+async fn new_versions(root: &Path, base: &str, tip: &str) -> Result<Vec<String>, String> {
+    let paths = git(
+        root,
+        &[
+            "diff",
+            "--no-renames",
+            "--name-only",
+            "--diff-filter=AM",
+            "-z",
+            base,
+            tip,
+            "--",
+        ],
+    )
+    .await?;
+    Ok(paths
+        .split_terminator('\0')
+        .filter(|path| document(path))
+        .map(str::to_owned)
+        .collect())
+}
+
 async fn overview(root: &Path) -> Result<Value, String> {
     let mut info = state(root).await?;
     let head = info["head"].as_str().unwrap_or_default();
@@ -285,6 +309,7 @@ async fn overview(root: &Path) -> Result<Value, String> {
         history(root, head, "").await?
     };
     let (mut incoming, mut outgoing) = (vec![], vec![]);
+    let mut incoming_files = vec![];
     let (mut ahead, mut behind) = (0usize, 0usize);
     if !head.is_empty() && !tip.is_empty() && head != tip {
         let counts = git(
@@ -311,6 +336,20 @@ async fn overview(root: &Path) -> Result<Value, String> {
         }
         if behind > 0 {
             incoming = history(root, &format!("{head}..{tip}"), "").await?;
+            incoming_files = new_versions(root, head, tip).await?;
+            if ahead > 0 {
+                // Exclude paths changed only on our branch. Unrelated histories
+                // have no common version to compare against.
+                if let Ok(base) = git(root, &["merge-base", head, tip]).await {
+                    let remote: std::collections::HashSet<_> = new_versions(root, base.trim(), tip)
+                        .await?
+                        .into_iter()
+                        .collect();
+                    incoming_files.retain(|path| remote.contains(path));
+                } else {
+                    incoming_files.clear();
+                }
+            }
         }
     }
     if info["merge"] != ""
@@ -323,6 +362,7 @@ async fn overview(root: &Path) -> Result<Value, String> {
         info["tree"] = json!(git(root, &["write-tree"]).await?.trim());
     }
     info["activity"] = json!(activity);
+    info["incomingFiles"] = json!(incoming_files);
     info["incoming"] = json!(incoming);
     info["outgoing"] = json!(outgoing);
     info["ahead"] = json!(ahead);

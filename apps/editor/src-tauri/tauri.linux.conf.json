@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "targets": ["deb"],
+    "linux": { "deb": { "desktopTemplate": "Beepky.desktop" } }
+  }
+}

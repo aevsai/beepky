@@ -136,16 +136,22 @@
 
 .rich-editor-surface table,
 .rich-editor-surface .editor-table {
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--border);
   width: 100%;
   margin: 0.2em 0;
   overflow: hidden;
   border-radius: var(--radius-sm, 6px);
-  clip-path: inset(0 round var(--radius-sm, 6px));
+}
+.rich-editor-surface tr + tr > :is(th, td) {
+  border-top: 1px solid var(--border);
+}
+.rich-editor-surface :is(th, td):not(:first-child) {
+  border-inline-start: 1px solid var(--border);
 }
 .rich-editor-surface th,
 .rich-editor-surface td {
-  border: 1px solid var(--border);
   padding: 0.4em 0.6em;
   text-align: left;
 }

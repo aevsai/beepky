@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 #[path = "../src/platform/draft.rs"]
 mod draft;
 use beepky_folders::FolderStore;

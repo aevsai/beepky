@@ -30,7 +30,10 @@ fn repository(store: &FolderStore, id: &str) -> Result<std::path::PathBuf, Strin
 // Only a directly added repository root is eligible. Never discover a parent
 // repository, interpret pathspec magic, start a pager or prompt for credentials.
 async fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+    #[cfg(unix)]
     let mut cmd = Command::new("/usr/bin/git");
+    #[cfg(windows)]
+    let mut cmd = Command::new(r"C:\Program Files\Git\cmd\git.exe");
     for (key, _) in std::env::vars_os() {
         if key.as_encoded_bytes().starts_with(b"GIT_") {
             cmd.env_remove(key);
@@ -55,6 +58,8 @@ async fn git(root: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 async fn run(mut cmd: Command, label: &str, input: Option<String>) -> Result<String, String> {
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
     let mut child = cmd
         .stdin(if input.is_some() {
             Stdio::piped()

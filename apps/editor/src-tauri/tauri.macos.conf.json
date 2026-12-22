@@ -1,0 +1,5 @@
+{
+  "build": {
+    "beforeBuildCommand": "pnpm build && node scripts/quick-look.mjs"
+  }
+}
