@@ -882,12 +882,6 @@
 .md-brand span {
   color: #ed870e;
 }
-.md-version-label {
-  display: block;
-  margin-top: 14px;
-  text-align: center;
-  color: var(--muted-foreground);
-}
 .md-settings h3 {
   font: inherit;
   font-weight: 600;

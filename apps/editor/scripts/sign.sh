@@ -60,5 +60,11 @@ fi
 base="$assets/${name// /-}_${version}_aarch64"
 cp "$dmg" "$base.dmg"
 tar -czf "$base.app.tar.gz" -C "$bundle/macos" "$name.app"
-pnpm tauri signer sign "$base.app.tar.gz" >/dev/null
-test -s "$base.app.tar.gz.sig"
+updates=("$base.app.tar.gz")
+if [[ $name == Beepky ]]; then
+  updates+=("$assets/Beepky_${version}_x64-setup.exe" "$assets/Beepky_${version}_amd64.deb")
+fi
+for file in "${updates[@]}"; do
+  pnpm tauri signer sign "$file" >/dev/null
+  test -s "$file.sig"
+done

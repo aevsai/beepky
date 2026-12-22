@@ -125,14 +125,16 @@ function main() {
   const version = bump ? nextVersion(current) : current;
   const tag = `editor-v${version}`;
   const base = `${name.replaceAll(" ", "-")}_${version}_aarch64`;
-  const files = [".dmg", ".app.tar.gz", ".app.tar.gz.sig"].map(
-    (ext) => base + ext,
-  );
+  const updates = [`${base}.app.tar.gz`];
   if (!preview)
-    files.push(
+    updates.push(
       `Beepky_${version}_x64-setup.exe`,
       `Beepky_${version}_amd64.deb`,
     );
+  const files = [
+    `${base}.dmg`,
+    ...updates.flatMap((file) => [file, `${file}.sig`]),
+  ];
   const dir = resolve("target/beepky");
   const assets = `${dir}/${tag}`;
   const changes = new Map();

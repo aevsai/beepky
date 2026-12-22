@@ -21,6 +21,12 @@
 
 The editor accepts UTF-8 `.md`, `.markdown` and `.csv` files up to 512 KiB. Comma-separated files open as a plain-text grid, with quoted fields, doubled quotes and multiline values. Formulas are not evaluated. Uneven rows, invalid quotes and files over 10,000 cells open as complete editable Source, never as a partial grid. CSV files appear in Locations and search without counting toward the four Markdown pages needed to discover a book. Location scans skip hidden, ignored and linked entries and report partial results (up to 1,000 entries per directory, 250 matches per location for search). A single-file grant cannot list or search its parent. Disconnecting a location never deletes files.
 
+## App updates
+
+Choose **File actions (⋯) → Settings → Updates**. By default Beepky checks at launch and hourly. Choose **Manual** to stop automatic checks or **Download automatically** to prepare signed updates in the background. You can also use **Beepky → Check for Updates…** on macOS or **Help → Check for Updates…** on Windows and Linux. The sidebar’s Git refresh checks your repository, not the app.
+
+Select **Update available** to download, then **Install and restart** when you’re ready. Save edits and stop draft sharing first. Downloads stay in memory until you quit. **Production preview** includes staged Main builds on this device. Switching back to **Stable** waits for a newer public version. The separate Beepky Preview app only receives Preview builds.
+
 ## Markdown in Finder
 
 Install and open the bundled app on macOS 12 or later. These settings are independent:

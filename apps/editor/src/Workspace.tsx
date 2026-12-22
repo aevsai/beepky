@@ -13,6 +13,7 @@ import {
   locationLogo,
 } from "@beepky/ui/location-icon";
 import { invoke } from "@tauri-apps/api/core";
+import type { useUpdater } from "./useUpdater";
 import { isCsv } from "@beepky/ui/csv";
 import {
   FileBadge,
@@ -71,6 +72,8 @@ export const defaultWorkspace = {
   dark: "dark",
   size: "Standard",
   width: "Standard",
+  updates: "Check automatically",
+  stream: "Stable",
 };
 type Workspace = typeof defaultWorkspace;
 type Update = (values: Partial<Workspace>) => void;
@@ -140,12 +143,18 @@ export function useWorkspace() {
 export function Settings({
   icon,
   version,
+  updater,
+  installLocked,
+  install,
   workspace,
   update,
   close,
 }: {
   icon: string;
   version: string;
+  updater: ReturnType<typeof useUpdater>;
+  installLocked: boolean;
+  install: () => void;
   workspace: Workspace;
   update: Update;
   close: () => void;
@@ -168,7 +177,7 @@ export function Settings({
     if (mac) void markdownDefault(false);
   }, []);
   function select(
-    key: "light" | "dark" | "size" | "width",
+    key: "light" | "dark" | "size" | "width" | "updates" | "stream",
     label: string,
     options: string[],
   ) {
@@ -176,6 +185,7 @@ export function Settings({
       <label>
         {label}
         <select
+          disabled={(key === "updates" || key === "stream") && updater.busy}
           value={workspace[key]}
           onChange={(event) => update({ [key]: event.target.value })}
         >
@@ -199,7 +209,9 @@ export function Settings({
       <header>
         <h2 id="md-settings-title" className="md-brand">
           <img src={icon} width="38" height="38" alt="" />
-          <b>beepky<span>.</span></b>
+          <b>
+            beepky<span>.</span>
+          </b>
           Settings
         </h2>
         <button
@@ -210,6 +222,65 @@ export function Settings({
           <X />
         </button>
       </header>
+      {version && (
+        <>
+          <h3>Updates</h3>
+          <div className="md-options">
+            <div className="md-default-app">
+              <span>Beepky {version}</span>
+              {updater.ready ? (
+                <button
+                  disabled={updater.busy || installLocked}
+                  onClick={install}
+                >
+                  Install and restart
+                </button>
+              ) : updater.offer ? (
+                <button
+                  disabled={updater.busy}
+                  onClick={() => updater.perform("download")}
+                >
+                  Download update
+                </button>
+              ) : (
+                <button
+                  disabled={!updater.enabled || updater.busy}
+                  onClick={() => updater.perform("check")}
+                >
+                  Check for updates
+                </button>
+              )}
+            </div>
+            <p role="status">
+              {!updater.enabled
+                ? "Open the installed app to check for updates."
+                : updater.status}
+            </p>
+            {updater.ready && installLocked && (
+              <p>Save your changes and end draft sharing before restarting.</p>
+            )}
+            {select("updates", "App updates", [
+              "Manual",
+              "Check automatically",
+              "Download automatically",
+            ])}
+            {!updater.preview &&
+              select("stream", "Release stream", [
+                "Stable",
+                "Production preview",
+              ])}
+            {workspace.updates !== "Manual" && (
+              <p>Checks at launch and hourly. You choose when to install.</p>
+            )}
+            {!updater.preview && workspace.stream === "Production preview" && (
+              <p>
+                Includes builds before public release. Switching back to Stable
+                won’t downgrade Beepky.
+              </p>
+            )}
+          </div>
+        </>
+      )}
       <h3>Appearance</h3>
       <div className="md-schemes">
         {["Auto", "Light", "Dark"].map((scheme) => (
@@ -271,7 +342,6 @@ export function Settings({
           </div>
         </>
       )}
-      {version && <small className="md-version-label">Beepky {version}</small>}
     </dialog>
   );
 }
@@ -1407,6 +1477,7 @@ function SavedPageTitle({
 }
 
 export function Sidebar({
+  appUpdate,
   cloudRevision,
   teams,
   sync,
@@ -1418,6 +1489,7 @@ export function Sidebar({
   remove,
   pick,
 }: {
+  appUpdate: ReactNode;
   cloudRevision: number;
   teams: Team[];
   sync: (root: Location, action?: SyncAction) => void;
@@ -1631,6 +1703,7 @@ export function Sidebar({
               !workspace.pins.some((pin) => fullPath(pin) === fullPath(item)),
           ),
         )}
+        {appUpdate}
       </nav>
     </>
   );

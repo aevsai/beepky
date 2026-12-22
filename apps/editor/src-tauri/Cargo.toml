@@ -20,6 +20,8 @@ tokio.workspace = true
 uuid.workspace = true
 tauri = { version = "2.11.5", features = [] }
 tauri-plugin-dialog = "2"
+# 2.13+ requires a Tauri runtime that bypasses our patched Tao.
+tauri-plugin-updater = "~2.12.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"

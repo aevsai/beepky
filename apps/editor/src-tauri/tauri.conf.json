@@ -9,6 +9,12 @@
     "beforeBuildCommand": "pnpm build",
     "frontendDist": "../dist"
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY2MkZCQ0QzNjJENTc4QkMKUldTOGVOVmkwN3d2OXMzcDc0TkxJd2VHekNkMS82T0U1YnBaMzBta0FRb1RpN0UzUzdTeXNWdHgK",
+      "endpoints": ["https://beepky.app/api/releases/update/{{target}}/{{arch}}/{{current_version}}"]
+    }
+  },
   "app": {
     "windows": [
       {
@@ -34,7 +40,11 @@
             "core:event:allow-unlisten",
             "core:window:allow-start-dragging",
             "core:window:allow-toggle-maximize",
-            "dialog:allow-message"
+            "dialog:allow-message",
+            "core:resources:allow-close",
+            "updater:allow-check",
+            "updater:allow-download",
+            "updater:allow-install"
           ]
         }
       ]

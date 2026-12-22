@@ -14,6 +14,7 @@
     "@beepky/ui": "workspace:*",
     "@tauri-apps/api": "^2.11.1",
     "@tauri-apps/plugin-dialog": "^2.7.1",
+    "@tauri-apps/plugin-updater": "~2.12.0",
     "@tiptap/extension-code-block-lowlight": "^3.13.0",
     "diff": "8.0.4",
     "lowlight": "^3.3.0",

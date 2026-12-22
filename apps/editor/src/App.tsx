@@ -46,6 +46,7 @@ import {
 } from "./Versions";
 import { ShareDialog, useSharedDraft } from "./SharedDraft";
 import { navigationShortcuts } from "./navigation-shortcuts";
+import { useUpdater } from "./useUpdater";
 import {
   basename,
   Breadcrumbs,
@@ -118,7 +119,9 @@ export function App() {
   }
   const [settings, setSettings] = useState(false);
   const [version, setVersion] = useState("");
-  const icon = version.endsWith("-preview") ? previewIcon : mainIcon;
+  const updater = useUpdater(version, workspace.updates, workspace.stream);
+  const icon = updater.preview ? previewIcon : mainIcon;
+  const updateLabel = updater.ready ? "Restart to update" : "Update available";
   const [mcp, setMcp] = useState(false);
   const [git, setGit] = useState<GitRequest>();
   // Trust and fetched branch state belong to the location, never to a loose file.
@@ -601,7 +604,8 @@ export function App() {
     if (action === "open") pick();
     if (action === "add-location" || action === "add-icloud")
       void run(() => addLocation(action === "add-icloud"));
-    if (action === "settings") setSettings(true);
+    if (action === "settings" || action === "check-updates") setSettings(true);
+    if (action === "check-updates") void updater.perform("check");
     if (action === "small-window") toggleWindow();
     if (action === "sidebar") showSidebar(!sidebar);
     if (action === "outline") outlineButton.current?.click();
@@ -660,6 +664,16 @@ export function App() {
     });
   }
   const toggle = sidebar ? "Hide locations" : "Show locations";
+  const updateButton = updater.offer && (
+    <button
+      aria-label={updateLabel}
+      title={`${updateLabel} · Beepky ${updater.offer.version}`}
+      aria-haspopup="dialog"
+      onClick={() => setSettings(true)}
+    >
+      <ArrowDownCircle /> {(sidebar || viewport < 760) && updateLabel}
+    </button>
+  );
   return (
     <main
       className="md-app"
@@ -684,6 +698,7 @@ export function App() {
           >
             <PanelLeft />
           </button>
+          {!sidebar && viewport >= 760 && updateButton}
           {small ? (
             <button
               aria-label="Return to full window"
@@ -726,6 +741,7 @@ export function App() {
         )}
         {sidebar && (
           <Sidebar
+            appUpdate={updateButton}
             cloudRevision={cloudRevision}
             teams={teams}
             sync={sync}
@@ -970,6 +986,7 @@ export function App() {
                   </>
                 )}
                 <hr />
+                {!sidebar && viewport < 760 && updateButton}
                 <button
                   aria-label="Settings"
                   title="Settings (⌘,)"
@@ -1091,6 +1108,9 @@ export function App() {
         <Settings
           icon={icon}
           version={version}
+          updater={updater}
+          installLocked={dirty || !!live || saving || busy || !!git}
+          install={() => void run(() => updater.perform("install"))}
           workspace={workspace}
           update={update}
           close={() => setSettings(false)}

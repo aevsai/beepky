@@ -15,6 +15,8 @@ import {
 } from "@beepky/ui/editor-markdown-conformance";
 import { invoke } from "@tauri-apps/api/core";
 import { confirm } from "@tauri-apps/plugin-dialog";
+import { getVersion } from "@tauri-apps/api/app";
+import { check, type Update } from "@tauri-apps/plugin-updater";
 import { DocumentEditor } from "./DocumentEditor";
 import { App } from "./App";
 import { ConflictReview } from "./GitDialog";
@@ -22,7 +24,8 @@ import { selectedLines, teamTree } from "./Versions";
 import { patchLines } from "./GitHub";
 
 let menu: (event: { payload: string }) => void;
-vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "1.0.0-preview" }));
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: vi.fn() }));
+vi.mock("@tauri-apps/plugin-updater", () => ({ check: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
   isTauri: () => true,
@@ -53,6 +56,8 @@ beforeEach(() => {
   HTMLElement.prototype.scrollIntoView = vi.fn();
   vi.mocked(invoke).mockReset();
   vi.mocked(confirm).mockReset();
+  vi.mocked(getVersion).mockReset().mockResolvedValue("1.0.0-preview");
+  vi.mocked(check).mockReset().mockResolvedValue(null);
   localStorage.clear();
   // jsdom does not implement modal dialogs.
   HTMLDialogElement.prototype.showModal = function () {
@@ -1340,6 +1345,92 @@ test("MCP streams revision-checked changes into review without overwriting the d
     }),
   );
   expect(localStorage.getItem("workspace")).not.toContain("Final");
+});
+
+test("app updates respect the local stream and never restart over an unsaved draft", async () => {
+  vi.mocked(getVersion).mockResolvedValue("1.0.0");
+  vi.mocked(invoke).mockImplementation(async (cmd) =>
+    cmd === "incoming_files" ? [] : true,
+  );
+  localStorage.setItem("workspace", JSON.stringify({ updates: "Manual" }));
+  const release = {
+    version: "1.1.0",
+    download: vi.fn(),
+    install: vi.fn(),
+    close: vi.fn().mockResolvedValue(undefined),
+  };
+  render(<App />);
+  await screen.findByAltText("Beepky");
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "draft" },
+  });
+  expect(check).not.toHaveBeenCalled();
+  act(() => menu({ payload: "check-updates" }));
+  await screen.findByText("Beepky is up to date.");
+  expect(check).toHaveBeenCalledWith(
+    expect.objectContaining({
+      headers: { "X-Beepky-Update-Stream": "stable" },
+    }),
+  );
+  fireEvent.change(screen.getByLabelText("Release stream"), {
+    target: { value: "Production preview" },
+  });
+  vi.mocked(check).mockResolvedValueOnce(release as unknown as Update);
+  fireEvent.change(screen.getByLabelText("App updates"), {
+    target: { value: "Download automatically" },
+  });
+  await screen.findByText("Beepky 1.1.0 is ready to install.");
+  expect(check).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      headers: { "X-Beepky-Update-Stream": "production-preview" },
+    }),
+  );
+  expect(release.download).toHaveBeenCalledOnce();
+  const install = screen.getByText("Install and restart");
+  expect(install.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(install);
+  expect(release.install).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Release stream"), {
+    target: { value: "Stable" },
+  });
+  await screen.findByText("Beepky is up to date.");
+  expect(release.close).toHaveBeenCalledOnce();
+  expect(screen.queryByText("Install and restart")).toBeNull();
+  expect(JSON.parse(localStorage.getItem("workspace")!)).toMatchObject({
+    updates: "Download automatically",
+    stream: "Stable",
+  });
+});
+
+test("Preview checks its own stream, downloads on request and restarts only after install", async () => {
+  const release = {
+    version: "1.1.0-preview",
+    download: vi.fn(),
+    install: vi.fn(),
+    close: vi.fn().mockResolvedValue(undefined),
+  };
+  vi.mocked(check).mockResolvedValue(release as unknown as Update);
+  vi.mocked(invoke).mockImplementation(async (cmd) =>
+    cmd === "incoming_files" ? [] : true,
+  );
+  render(<App />);
+  fireEvent.click(await screen.findByLabelText("Update available"));
+  expect(check).toHaveBeenCalledWith(
+    expect.objectContaining({
+      headers: { "X-Beepky-Update-Stream": "preview" },
+    }),
+  );
+  expect(screen.queryByLabelText("Release stream")).toBeNull();
+  expect(release.download).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Download update"));
+  const install = await screen.findByText("Install and restart");
+  expect(release.install).not.toHaveBeenCalled();
+  fireEvent.click(install);
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("quit", { restart: true }),
+  );
+  expect(release.install).toHaveBeenCalledOnce();
 });
 
 test("Settings checks the Markdown default without changing it until requested", async () => {

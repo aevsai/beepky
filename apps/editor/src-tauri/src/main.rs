@@ -32,6 +32,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             app.manage(FolderStore::new(
                 app.path().app_data_dir()?.join(".folder-grants"),
             ));
+            // Never let the updater replace an unbundled development binary's directory.
+            #[cfg(target_os = "macos")]
+            let bundled = std::env::current_exe()?
+                .parent()
+                .is_some_and(|path| path.ends_with("Contents/MacOS"));
+            #[cfg(not(target_os = "macos"))]
+            let bundled = tauri::utils::platform::bundle_type().is_some();
+            if bundled {
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
             let menu = Menu::default(app.handle())?;
             #[cfg(target_os = "linux")]
             menu.prepend(&tauri::menu::Submenu::new(app, "File", true)?)?;
@@ -44,6 +55,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let action =
                     |id, title, shortcut| MenuItem::with_id(app, id, title, true, Some(shortcut));
                 let title = submenu.text()?;
+                if (cfg!(target_os = "macos") && title == app.package_info().name)
+                    || (!cfg!(target_os = "macos") && title == "Help")
+                {
+                    submenu.insert(
+                        &MenuItem::with_id(
+                            app,
+                            "check-updates",
+                            "Check for Updates…",
+                            bundled,
+                            None::<&str>,
+                        )?,
+                        1,
+                    )?;
+                }
                 if title == "File" {
                     submenu.prepend_items(&[
                         &action("new", "New Document", "CmdOrCtrl+N")?,
@@ -112,6 +137,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     | "outline"
                     | "small-window"
                     | "settings"
+                    | "check-updates"
                     | "find"
                     | "files"
                     | "search"

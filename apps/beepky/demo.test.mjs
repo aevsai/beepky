@@ -32,6 +32,34 @@ test('downloads follow the newest stable Main release with an uploaded installer
   assert.equal(await target('linux'), releases);
 });
 
+test('updater requires signed newer builds, separates Preview and only opts Main into staged builds by header', async (t) => {
+  const targets = { 'darwin/aarch64': 'aarch64.app.tar.gz', 'windows/x86_64': 'x64-setup.exe', 'linux/x86_64': 'amd64.deb' };
+  const release = (version, flags = {}) => ({
+    tag_name: `editor-v${version}`, ...flags,
+    assets: Object.values(targets).flatMap(suffix => ['', '.sig'].map(ext => ({
+      name: `${version.endsWith('-preview') ? 'Beepky-Preview' : 'Beepky'}_${version}_${suffix}${ext}`, state: 'uploaded',
+    }))),
+  });
+  const missing = release('2.0.0');
+  missing.assets = missing.assets.filter(asset => !asset.name.endsWith('.sig'));
+  const releases = [release('1.0.2'), missing, release('1.0.10'), release('3.0.0', { draft: true }), release('1.1.0', { prerelease: true }), release('4.0.0-preview', { prerelease: true })];
+  t.mock.method(globalThis, 'fetch', async url => url.endsWith('.sig') ? new Response('signature\n') : Response.json(releases));
+  const get = (platform, version, stream = 'stable') => worker.fetch(new Request(`https://beepky.app/api/releases/update/${platform}/${version}`, {
+    headers: { 'X-Beepky-Update-Stream': stream },
+  }));
+  for (const [platform, suffix] of Object.entries(targets)) {
+    assert.deepEqual(await (await get(platform, '1.0.2')).json(), {
+      version: '1.0.10', signature: 'signature',
+      url: `https://github.com/aevsai/beepky/releases/download/editor-v1.0.10/Beepky_1.0.10_${suffix}`,
+    });
+    assert.equal((await get(platform, '1.1.0')).status, 204);
+    assert.equal((await (await get(platform, '1.0.10', 'production-preview')).json()).version, '1.1.0');
+  }
+  const preview = await (await get('darwin/aarch64', '0.1.0-preview', 'production-preview')).json();
+  assert.match(preview.url, /Beepky-Preview_4\.0\.0-preview_aarch64\.app\.tar\.gz$/);
+  assert.equal((await get('darwin/x86_64', '1.0.0')).status, 404);
+});
+
 test("the browser demo keeps sample drafts separate and exports Markdown", async (t) => {
   const server = await preview({ server: { host: "127.0.0.1", port: 0 } });
   t.after(() => server.stop());

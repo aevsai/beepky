@@ -93,7 +93,9 @@ test("Beepky release streams are independent; only complete, tagged assets can b
   fake(
     "infisical",
     `const [name,version,,assets]=process.argv.slice(8); const base=name.replaceAll(' ','-')+'_'+version+'_aarch64';
-    for(const ext of ['.dmg','.app.tar.gz','.app.tar.gz.sig']) require('fs').writeFileSync(assets+'/'+base+ext,base+ext);`,
+    const fs=require('fs');
+    for(const ext of ['.dmg','.app.tar.gz']) fs.writeFileSync(assets+'/'+base+ext,base+ext);
+    for(const file of fs.readdirSync(assets)) if(!file.endsWith('.dmg')) fs.writeFileSync(assets+'/'+file+'.sig','signature');`,
   );
   fake(
     "gh",
@@ -163,7 +165,11 @@ test("Beepky release streams are independent; only complete, tagged assets can b
   release("main stage", false);
   release("main retry");
   const uploaded = state()[tag].assets;
-  assert.equal(uploaded.length, 5);
+  assert.equal(uploaded.length, 7);
+  for (const { name } of uploaded.filter((asset) =>
+    /\.(gz|exe|deb)$/.test(asset.name),
+  ))
+    assert.ok(uploaded.some((asset) => asset.name === `${name}.sig`));
   assert.ok(uploaded.some(({ name }) => name.endsWith("_x64-setup.exe")));
   assert.ok(uploaded.some(({ name }) => name.endsWith("_amd64.deb")));
   const changed = state();

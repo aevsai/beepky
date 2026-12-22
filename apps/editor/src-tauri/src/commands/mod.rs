@@ -324,8 +324,12 @@ pub async fn file_git(
 }
 
 #[tauri::command]
-pub fn quit(app: AppHandle) {
-    app.exit(0);
+pub fn quit(app: AppHandle, restart: Option<bool>) {
+    if restart == Some(true) {
+        app.request_restart();
+    } else {
+        app.exit(0);
+    }
 }
 
 #[test]
