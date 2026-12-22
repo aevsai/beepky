@@ -65,7 +65,7 @@ fn document(path: &str) -> Result<(), String> {
     if beepky_folders::is_editor_file(path) {
         Ok(())
     } else {
-        Err("Choose a .md, .markdown or .csv file.".into())
+        Err("Choose a .md, .markdown, .mdx or .csv file.".into())
     }
 }
 
@@ -126,7 +126,7 @@ async fn file_target(store: &FolderStore, file: PathBuf) -> Result<Value, String
     let path = file
         .file_name()
         .and_then(|s| s.to_str())
-        .ok_or("Choose a Markdown or CSV file.")?
+        .ok_or("Choose a Markdown, MDX or CSV file.")?
         .to_owned();
     document(&path)?;
     let root = store.remember_file(file).await.map_err(|e| e.to_string())?;
@@ -154,7 +154,7 @@ pub async fn open_file(
     let Some(file) = app
         .dialog()
         .file()
-        .add_filter("Markdown and CSV", &["md", "markdown", "csv"])
+        .add_filter("Markdown, MDX and CSV", &["md", "markdown", "mdx", "csv"])
         .blocking_pick_file()
     else {
         return Ok(None);
@@ -173,13 +173,19 @@ pub async fn save_destination(
     beside: Option<String>,
     icloud: Option<bool>,
 ) -> Result<Option<Value>, String> {
-    let csv = name.to_ascii_lowercase().ends_with(".csv");
-    let picker = app.dialog().file().set_file_name(name);
-    let mut picker = if csv {
-        picker.add_filter("CSV", &["csv"])
+    let lower = name.to_ascii_lowercase();
+    let (label, extensions): (_, &[&str]) = if lower.ends_with(".csv") {
+        ("CSV", &["csv"])
+    } else if lower.ends_with(".mdx") {
+        ("MDX", &["mdx"])
     } else {
-        picker.add_filter("Markdown", &["md", "markdown"])
+        ("Markdown and MDX", &["md", "markdown", "mdx"])
     };
+    let mut picker = app
+        .dialog()
+        .file()
+        .set_file_name(name)
+        .add_filter(label, extensions);
     let drive = icloud.unwrap_or_default().then(icloud_drive).transpose()?;
     if let Some(dir) = &drive {
         picker = picker.set_directory(dir).set_title("Save to iCloud Drive");
@@ -198,13 +204,12 @@ pub async fn save_destination(
     };
     let mut file = file.into_path().map_err(|e| e.to_string())?;
     if file.extension().is_none() {
-        file.set_extension(if csv { "csv" } else { "md" });
+        file.set_extension(extensions[0]);
     }
     check_destination(&file, drive.as_deref())?;
-    if file
+    if !file
         .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("csv"))
-        != csv
+        .is_some_and(|ext| extensions.iter().any(|kind| ext.eq_ignore_ascii_case(kind)))
     {
         return Err("Save using the original file format.".into());
     }

@@ -164,7 +164,7 @@ function preview(html: string, raw: string) {
         key,
         title,
         ...(tag === "a" &&
-          /^(?:#|[^:\\/?#][^:\\?#]*\.(?:md|markdown)(?:[?#]|$))/i.test(
+          /^(?:#|[^:\\/?#][^:\\?#]*\.(?:md|markdown|mdx)(?:[?#]|$))/i.test(
             href,
           ) && { href }),
         ...(tag === "details" &&

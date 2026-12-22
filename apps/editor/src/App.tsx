@@ -36,7 +36,7 @@ import {
 import { FileImageLoader } from "@beepky/ui/rich-editor";
 import { isCsv } from "@beepky/ui/csv";
 import { AskAgent } from "./AskAgent";
-import { DocumentEditor } from "./DocumentEditor";
+import { DocumentEditor, isMdx } from "./DocumentEditor";
 import { SearchDialog } from "./SearchDialog";
 import { GitDialog, type GitRequest } from "./GitDialog";
 import {
@@ -256,7 +256,7 @@ export function App() {
   const sharing = useSharedDraft(
     draft,
     name,
-    projectFile,
+    isMdx(name) ? undefined : projectFile,
     dirty,
     pending,
     setError,
@@ -410,10 +410,10 @@ export function App() {
     const path = decodeURIComponent(relative.split("?")[0]);
     if (
       /^(?:[a-z][a-z\d+.-]*:|\/)/i.test(path) ||
-      !/\.(md|markdown|csv)$/i.test(path)
+      !/\.(md|markdown|mdx|csv)$/i.test(path)
     )
       throw Error(
-        "Only relative Markdown, CSV and heading links can be opened here.",
+        "Only relative Markdown, MDX, CSV and heading links can be opened here.",
       );
     if (!projectFile)
       throw Error(
@@ -958,7 +958,7 @@ export function App() {
                 <button onClick={() => setMcp(true)}>
                   <Plug /> Install MCP…
                 </button>
-                {canShareDraft && (id || !file) && (
+                {canShareDraft && !isMdx(name) && (id || !file) && (
                   <button onClick={sharing.toggle}>
                     <Share />
                     {live
@@ -1120,8 +1120,14 @@ export function App() {
           }}
           restore={async (text, copyPath) => {
             if (!(await canLeave())) return;
-            if (copyPath) show(undefined, isCsv(copyPath));
-            else {
+            if (copyPath) {
+              show(undefined, isCsv(copyPath));
+              if (isMdx(copyPath) && git.root)
+                setOrigin({
+                  beside: { root: git.root, path: copyPath },
+                  name: "Untitled.mdx",
+                });
+            } else {
               sharing.reset();
               setSession((value) => value + 1);
               setGit(undefined);

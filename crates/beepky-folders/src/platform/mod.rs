@@ -300,8 +300,18 @@ impl Folder {
             Listing::FileNames { titles } => (true, titles, false),
             Listing::Wiki { .. } => (true, false, false),
             Listing::Editor { titles, hide_empty } => (true, titles, hide_empty),
+            Listing::Assistant { .. } => (true, true, scan.query.is_empty()),
         };
-        let names_only = matches!(scan.kind, Listing::FileNames { .. } | Listing::Wiki { .. });
+        let names_only = matches!(
+            scan.kind,
+            Listing::FileNames { .. }
+                | Listing::Wiki { .. }
+                | Listing::Assistant { filenames: true }
+        );
+        let allowed_file = match scan.kind {
+            Listing::Assistant { .. } => crate::is_assistant_file,
+            _ => crate::is_editor_file,
+        };
         let limit = if editor && scan.query.is_empty() {
             1000
         } else {
@@ -336,7 +346,7 @@ impl Folder {
             if !self.allowed(name, directory) {
                 continue;
             }
-            if editor && !directory && !crate::is_editor_file(name) {
+            if editor && !directory && !allowed_file(name) {
                 continue;
             }
             let titles = titles && !name.to_ascii_lowercase().ends_with(".csv");
@@ -452,7 +462,7 @@ impl Folder {
                 name.rsplit_once('.')
                     .map(|(_, e)| e.to_ascii_lowercase())
                     .as_deref(),
-                Some("md" | "markdown" | "txt" | "csv" | "html" | "htm" | "json")
+                Some("md" | "markdown" | "mdx" | "txt" | "csv" | "html" | "htm" | "json")
             )
         {
             return Err(io::Error::other(
@@ -583,18 +593,24 @@ fn page_title(file: impl Read) -> Option<String> {
     (!title.is_empty()).then(|| title.chars().take(160).collect())
 }
 
+fn wiki_stem(name: &str) -> Option<&str> {
+    match name.rsplit_once('.') {
+        Some((stem, "md" | "markdown" | "mdx")) => Some(stem),
+        _ => None,
+    }
+}
+
 fn wiki_name(name: &str, query: &str) -> bool {
     let name = name.to_lowercase();
-    let Some((stem, "md" | "markdown")) = name.rsplit_once('.') else {
-        return false;
-    };
-    name == query || (stem == query && !query.ends_with(".md") && !query.ends_with(".markdown"))
+    wiki_stem(&name)
+        .is_some_and(|stem| name == query || (stem == query && wiki_stem(query).is_none()))
 }
 
 #[derive(PartialEq)]
 enum Listing {
     All,
     FileNames { titles: bool },
+    Assistant { filenames: bool },
     Wiki { from: PathBuf },
     Editor { titles: bool, hide_empty: bool },
 }
@@ -733,6 +749,17 @@ impl FolderStore {
         .await
     }
 
+    pub async fn assistant_entries(
+        &self,
+        id: String,
+        path: String,
+        query: Option<String>,
+        filenames: bool,
+    ) -> io::Result<Value> {
+        self.entries(id, path, query, Listing::Assistant { filenames })
+            .await
+    }
+
     pub async fn editor_entries(
         &self,
         id: String,
@@ -786,7 +813,7 @@ impl FolderStore {
                 // A sibling wins without scanning a large project. Otherwise search
                 // nearest subtrees first, sharing the normal traversal budget.
                 let dir = folders.last().unwrap();
-                let sibling = if scan.query.ends_with(".md") || scan.query.ends_with(".markdown") {
+                let sibling = if wiki_stem(&scan.query).is_some() {
                     original.trim().to_owned()
                 } else {
                     format!("{}.md", original.trim())

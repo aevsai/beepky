@@ -1,19 +1,51 @@
 ---
 layout: ../../Guide.astro
 title: Documentation as code
-description: Update Markdown guides on the same branch as your code so reviewers can check both in one pull request.
-screenshot: github
-alt: Open pull requests for a shared writing project in Beepky.
+description: Follow a change from a development script to the quickstart, then review the code and instructions in one pull request.
 ---
 
-## Open the repository
+Imagine a new contributor follows your README. The development server starts, but the link opens an empty browser tab. Someone changed the port in the startup script and forgot to change the guide.
 
-Check out your feature branch. In Beepky, choose **Locations → Add location…** and select the repository root. Switch to **Documentation view** to browse the `docs/` folder by page title.
+**Documentation as code** means the guide lives in the same Git repository as the script. You can fix both on the same branch, test the instructions against that branch and merge them together. Anyone checking out an older release still gets the instructions for that release.
 
-## Find every example that changed
+## Start with the change, not the README
 
-Suppose a command now takes `--output` instead of `--out`. Search the location for `--out` and check the quickstart, reference and tutorials. Switch to **Source** to see the exact command a reader will copy.
+Take a real example from [Beepky’s website](https://github.com/aevsai/beepky/tree/main/apps/beepky). The command contributors type at the repository root is `pnpm dev:beepky`. It runs the site’s `dev` script, which sets the port:
 
-## Review the guide with the code
+```json
+"dev": "astro dev --port 4322"
+```
 
-Save the edited pages and check the diff. Commit them on your feature branch and push it. In the pull request, ask a reviewer to run the updated quickstart against that branch. Saving in Beepky alone doesn’t commit or publish anything.
+Suppose your branch just changed that port from `4321` to `4322`. The command contributors type hasn’t changed. The URL they open next has. That distinction tells you what to look for in the docs.
+
+## Find the instructions a reader will follow
+
+Check out the feature branch in your usual Git client. In the Beepky desktop app, choose **Locations → Add location…** and select the repository root. Opening just `docs/` would leave the root `README.md` outside your search.
+
+1. Click the book beside **Locations** to turn on **Documentation view**. This shows page titles instead of filenames. Open the quickstart and look for the section on running the site locally.
+2. Open **Search locations**, select **Text** and search this repository for `4321`. Check the README, tutorials and troubleshooting notes. Leave historical release notes alone if they describe the old version correctly.
+3. Search for `dev:beepky` as well. A page may say “open the default Astro port” without mentioning a number. Searching only for the old port would miss it.
+
+Location search reads saved Markdown and CSV files. Check the script itself in your code editor. If a docs page is missing from search, check whether Git ignores it or a build generates it from another file.
+
+## Make the quickstart testable
+
+Open **File actions (⋯) → Source** to see the Markdown a reviewer will see. Replace a vague instruction like “start the server and open localhost” with a command, a location and an expected result:
+
+```markdown
+From the repository root, run `pnpm dev:beepky`.
+Open http://localhost:4322/ and look for the “Try Beepky” button.
+If that port is busy, use the local URL printed by Astro.
+```
+
+Switch back to **Editor** and read the paragraph in context. Does the preceding step tell a new contributor how to install dependencies? With the project set up, run the command in a terminal on that branch. Open the printed URL and check that the button is there. Beepky displays code examples but doesn’t execute them.
+
+## Put the fix in the same review
+
+**Save** writes the file to disk. If the code change is still uncommitted, use your Git client to review and commit both files together. If the code is already committed, a separate docs commit on the same branch works just as well.
+
+To make that second commit in Beepky, open **File actions → Version history…**. For a repository you trust, choose **View local history** if prompted. Compare the saved changes, enter a **Version note** such as `Point the quickstart at port 4322`, then choose **Save version**. That commits only the saved document locally.
+
+Push the branch and open or update its pull request. Give the reviewer a concrete check: “Follow the README from the repository root. Does the link open the site you just started?” With a GitHub.com origin and an authenticated GitHub CLI, you can also open **Version history → GitHub → Load pull requests** to review the change in Beepky.
+
+![Beepky’s GitHub tab lists open pull requests and offers a New pull request option.](../../../public/screens/github.webp)

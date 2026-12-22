@@ -18,6 +18,7 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
     let root = home.join("docs");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("note.md"), "# Arrival\n\nBlue ferry").unwrap();
+    fs::write(root.join("Blue.MDX"), "<Blue />").unwrap();
     fs::write(root.join("ship.csv"), "name,count\nFerry,5").unwrap();
     fs::write(root.join("secrets.txt"), "private").unwrap();
     fs::write(root.join(".gitignore"), "ignored.md").unwrap();
@@ -93,9 +94,15 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
     for (name, args, expected) in [
         ("list_documents", json!({}), "note.md"),
         ("search_documents", json!({"query":"Blue"}), "Blue ferry"),
+        (
+            "search_documents",
+            json!({"query":".m", "filenames":true}),
+            "note.md",
+        ),
         ("read_document", json!({"path":"ship.csv"}), "Ferry,5"),
     ] {
         let reply = rpc!("tools/call", json!({"name":name,"arguments":args}));
+        assert!(!reply.to_string().contains("Blue.MDX"));
         assert!(
             reply["result"]["content"][0]["text"]
                 .as_str()
@@ -109,6 +116,7 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
         "link.md",
         "ignored.md",
         "secrets.txt",
+        "Blue.MDX",
         ".hidden.md",
     ] {
         let reply = rpc!(

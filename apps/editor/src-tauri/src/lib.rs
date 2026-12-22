@@ -4,7 +4,7 @@ use std::{fs, io::Read, path::Path};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, FileAccessMode};
 
-const EXTENSIONS: &[&str] = &["md", "markdown", "csv"];
+const EXTENSIONS: &[&str] = &["md", "markdown", "mdx", "csv"];
 
 fn document_name(name: &str) -> Result<(), String> {
     let path = Path::new(name);
@@ -15,7 +15,7 @@ fn document_name(name: &str) -> Result<(), String> {
     {
         Ok(())
     } else {
-        Err("Choose a .md, .markdown or .csv file.".into())
+        Err("Choose a .md, .markdown, .mdx or .csv file.".into())
     }
 }
 
@@ -24,7 +24,7 @@ async fn import_documents(app: AppHandle) -> Result<Vec<(String, String)>, Strin
     let Some(files) = app
         .dialog()
         .file()
-        .add_filter("Markdown and CSV", EXTENSIONS)
+        .add_filter("Markdown, MDX and CSV", EXTENSIONS)
         .set_file_access_mode(FileAccessMode::Copy)
         .blocking_pick_files()
     else {

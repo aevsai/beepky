@@ -101,7 +101,7 @@ export function RichEditor({
             // Some relative paths (e.g. guides/01-install.md) fail TipTap's URI check.
             isAllowedUri: (url, { defaultValidate }) =>
               defaultValidate(url) ||
-              /^(?!\/)[^:\s\\?#]+\.(?:md|markdown|csv)(?:[?#][^:\s\\]*)?$/i.test(
+              /^(?!\/)[^:\s\\?#]+\.(?:md|markdown|mdx|csv)(?:[?#][^:\s\\]*)?$/i.test(
                 url,
               ),
           },

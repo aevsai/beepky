@@ -621,7 +621,8 @@ footer p {
   aspect-ratio: 1110 / 720;
   cursor: zoom-in;
 }
-.screenshot img {
+.screenshot img,
+.guide img {
   display: block;
   max-width: 100%;
   max-height: 100%;

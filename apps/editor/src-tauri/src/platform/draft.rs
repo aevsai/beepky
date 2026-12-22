@@ -89,7 +89,7 @@ impl DraftBridge {
     ) -> io::Result<()> {
         store.root_path(&id)?;
         if let Some(path) = &document {
-            if !beepky_folders::is_editor_file(path) {
+            if !beepky_folders::is_assistant_file(path) {
                 return Err(io::Error::other("Unsupported document"));
             }
             store.file_title(id.clone(), path.clone()).await?;

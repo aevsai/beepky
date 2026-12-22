@@ -81,6 +81,10 @@ function sourceEdit(original: string, next: string) {
   );
 }
 
+export function isMdx(name: string) {
+  return /\.mdx$/i.test(name);
+}
+
 export function richSource(raw: string) {
   const bom = raw.startsWith("\ufeff") ? "\ufeff" : "";
   const { body, withBody } = splitMarkdownFrontmatter(raw.slice(bom.length));
@@ -299,9 +303,12 @@ export function DocumentEditor({
   jump?: { anchor: string };
 }) {
   const csv = isCsv(name);
+  const mdx = isMdx(name);
   const [grid, setGrid] = useState(() => (csv ? csvTable(value) : undefined));
-  const [rich, setRich] = useState(() => richSource(csv ? "" : value));
-  const [source, setSource] = useState(!!grid?.error);
+  const [rich, setRich] = useState(() => richSource(csv || mdx ? "" : value));
+  const [editingSource, setSource] = useState(!!grid?.error);
+  // The Markdown serializer cannot round-trip JSX, expressions or imports.
+  const source = mdx || editingSource;
   const outlineId = useId();
   const [outline, setOutline] = useState<HTMLDivElement | null>(null);
   const [contents, setContents] = useState<HTMLElement | null>(null);
@@ -386,7 +393,7 @@ export function DocumentEditor({
                 <ListTree />
               </button>
             )}
-            {source && (
+            {source && !mdx && (
               <button
                 title="Return to editor"
                 onClick={() => {
@@ -451,7 +458,9 @@ export function DocumentEditor({
             <textarea
               ref={setArea}
               autoFocus
-              aria-label={csv ? "CSV source" : "Markdown source"}
+              aria-label={
+                csv ? "CSV source" : mdx ? "MDX source" : "Markdown source"
+              }
               spellCheck={false}
               value={value.replace(/\r\n?/g, "\n")}
               onChange={(event) =>
@@ -562,7 +571,7 @@ export function DocumentEditor({
           value={value}
           close={() => setMetadata(false)}
           apply={(next) => {
-            setRich(richSource(next));
+            if (!mdx) setRich(richSource(next));
             onChange(next);
             setMetadata(false);
           }}

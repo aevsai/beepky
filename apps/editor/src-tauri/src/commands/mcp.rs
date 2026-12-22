@@ -1,6 +1,6 @@
 #[cfg(unix)]
 use crate::platform::draft::{self, DraftBridge};
-use beepky_folders::{FolderStore, is_editor_file};
+use beepky_folders::{FolderStore, is_assistant_file};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt,
     model::{
@@ -137,7 +137,7 @@ impl Documents {
                     Some(path) => path.as_str().ok_or_else(invalid)?,
                 };
                 self.store
-                    .editor_entries(id, path.into(), None, true, true)
+                    .assistant_entries(id, path.into(), None, false)
                     .await
             }
             "search_documents" => {
@@ -145,18 +145,19 @@ impl Documents {
                     .as_str()
                     .filter(|s| !s.trim().is_empty())
                     .ok_or_else(invalid)?;
-                if args["filenames"] == true {
-                    self.store.find_files(id, query.into(), true).await
-                } else {
-                    self.store
-                        .editor_entries(id, String::new(), Some(query.into()), true, false)
-                        .await
-                }
+                self.store
+                    .assistant_entries(
+                        id,
+                        String::new(),
+                        Some(query.into()),
+                        args["filenames"] == true,
+                    )
+                    .await
             }
             "read_document" => {
                 let path = args["path"]
                     .as_str()
-                    .filter(|s| is_editor_file(s))
+                    .filter(|s| is_assistant_file(s))
                     .ok_or_else(invalid)?;
                 self.store.folder_files(id, path.into(), None, true).await
             }

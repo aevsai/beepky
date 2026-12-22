@@ -4,7 +4,7 @@ import { diffLines, diffWordsWithSpace } from "diff";
 import { ArrowDown, ArrowUp, RefreshCw } from "lucide-react";
 import { RichEditor } from "@beepky/ui/rich-editor";
 import { isCsv } from "@beepky/ui/csv";
-import { CsvPreview, richSource, scripts } from "./DocumentEditor";
+import { CsvPreview, isMdx, richSource, scripts } from "./DocumentEditor";
 import "./versions.css";
 
 export type Commit = {
@@ -272,6 +272,7 @@ export function Comparison({
 }
 export function VersionPreview({ path, text }: { path: string; text: string }) {
   if (isCsv(path)) return <CsvPreview text={text} />;
+  if (isMdx(path)) return <pre>{text}</pre>;
   return (
     <div
       className="md-prose md-version-preview"

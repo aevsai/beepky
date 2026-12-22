@@ -4,6 +4,14 @@ mod platform;
 pub use platform::{FolderStore, absolute_path, open_absolute, update_text_file};
 
 pub fn is_editor_file(path: &str) -> bool {
+    is_assistant_file(path)
+        || path
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("mdx"))
+}
+
+// Existing MCP location grants cover saved Markdown and CSV, not MDX source.
+pub fn is_assistant_file(path: &str) -> bool {
     path.rsplit_once('.').is_some_and(|(_, ext)| {
         ["md", "markdown", "csv"]
             .iter()

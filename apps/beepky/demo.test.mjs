@@ -233,7 +233,12 @@ test("the browser demo keeps sample drafts separate and exports Markdown", async
     await link.click();
     assert.equal(await page.locator('h1').textContent(), title);
     assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'), `https://beepky.app${new URL(page.url()).pathname}`);
-    await page.locator('.screenshot img').evaluate(img => img.decode());
+    const images = await page.locator('.guide img').all();
+    assert.ok(images.length > 0);
+    for (const image of images) {
+      await image.scrollIntoViewIfNeeded();
+      await image.evaluate(img => img.decode());
+    }
     assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
     await page.getByRole('link', { name: 'All use cases' }).click();
   }

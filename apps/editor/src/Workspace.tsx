@@ -422,10 +422,10 @@ export function Breadcrumbs({
   );
 }
 
-const landingPage = /^(readme|index)\.(md|markdown)$/i;
+const landingPage = /^(readme|index)\.(md|markdown|mdx)$/i;
 const pageLabel = (name: string) =>
   name
-    .replace(/\.(md|markdown)$/i, "")
+    .replace(/\.(md|markdown|mdx)$/i, "")
     .replace(/^\d+[-_ ]+(?=\D)/, "")
     .replace(/[-_]+/g, " ");
 
@@ -451,7 +451,7 @@ export type OpenTarget = Target & {
 
 // Keep the full listing for book discovery, search and real file paths.
 function folderReadme(listing: Listing) {
-  for (const name of ["readme.md", "readme.markdown"]) {
+  for (const name of ["readme.md", "readme.markdown", "readme.mdx"]) {
     const page = listing.entries.find(
       (entry) =>
         !entry.directory && basename(entry.path).toLowerCase() === name,
@@ -802,7 +802,7 @@ function Directory({
           </button>
         );
       })}
-      {!listing.entries.length && <p>No Markdown or CSV files</p>}
+      {!listing.entries.length && <p>No Markdown, MDX or CSV files</p>}
       {listing.truncated && <p>Partial results</p>}
     </div>
   );
@@ -1633,12 +1633,12 @@ export function Sidebar({
             )}
             {workspace.locations.length > 0 && (
               <button
-                aria-label="Hide folders without Markdown or CSV files"
+                aria-label="Hide folders without Markdown, MDX or CSV files"
                 aria-pressed={workspace.hideEmpty}
                 title={
                   workspace.hideEmpty
                     ? "Show all folders"
-                    : "Hide folders without Markdown or CSV files"
+                    : "Hide folders without Markdown, MDX or CSV files"
                 }
                 onClick={() => update({ hideEmpty: !workspace.hideEmpty })}
               >

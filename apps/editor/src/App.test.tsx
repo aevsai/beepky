@@ -566,6 +566,46 @@ test("script excerpts highlight, edit and paste as literal fenced code without r
   );
 });
 
+test("MDX opens as source and saves prose without changing JSX, imports or line endings", async () => {
+  const root = { id: "blog", path: "/blog" };
+  const path = "post.MDX";
+  const content = [
+    "---",
+    "title: A walk",
+    "---",
+    "import Map from './Map'",
+    "",
+    "# Hello",
+    "<Map points={[1, 2]} />",
+    "{post.date}",
+    "",
+  ].join("\r\n");
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files") return [{ root, path }];
+    if (cmd === "folder_files") return { content, version: "v1" };
+    if (cmd === "save_folder_file") return { version: "v2" };
+    throw Error(cmd);
+  });
+  render(<App />);
+  const field = await screen.findByLabelText("MDX source");
+  const source = content.replaceAll("\r\n", "\n");
+  expect((field as HTMLTextAreaElement).value).toBe(source);
+  expect(screen.queryByTitle("Return to editor")).toBeNull();
+  fireEvent.change(field, {
+    target: { value: source.replace("Hello", "Welcome") },
+  });
+  fireEvent.click(screen.getByTitle("Save (⌘S)"));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+      id: root.id,
+      path,
+      version: "v1",
+      content: content.replace("Hello", "Welcome"),
+    }),
+  );
+  await screen.findByText("Saved");
+});
+
 test("CSV edits preserve literal text, quoting, BOM, newlines and file version", async () => {
   const root = { id: "data", path: "/reports" };
   const path = "shoot.CSV";
@@ -2422,7 +2462,7 @@ test("the sidebar remembers its width and filters empty folders by default", asy
   await screen.findByText("docs");
   expect(screen.queryByText("assets")).toBeNull();
   const filter = screen.getByLabelText(
-    "Hide folders without Markdown or CSV files",
+    "Hide folders without Markdown, MDX or CSV files",
   );
   expect(filter.getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(filter);
@@ -2438,7 +2478,7 @@ test("the sidebar remembers its width and filters empty folders by default", asy
   fireEvent.doubleClick(restored);
   expect(restored.getAttribute("aria-valuenow")).toBe("248");
   fireEvent.click(
-    screen.getByTitle("Hide folders without Markdown or CSV files"),
+    screen.getByTitle("Hide folders without Markdown, MDX or CSV files"),
   );
   await waitFor(() => expect(screen.queryByText("assets")).toBeNull());
 });

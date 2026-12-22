@@ -14,6 +14,16 @@
         <key>public.mime-type</key><string>text/markdown</string>
       </dict>
     </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>app.beepky.mdx</string>
+      <key>UTTypeDescription</key><string>MDX document</string>
+      <key>UTTypeConformsTo</key><array><string>public.plain-text</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>mdx</string></array>
+        <key>public.mime-type</key><string>text/mdx</string>
+      </dict>
+    </dict>
   </array>
 </dict>
 </plist>

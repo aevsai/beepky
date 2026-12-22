@@ -313,7 +313,7 @@ export function SearchDialog({
             <p>
               {files
                 ? "Type a filename or path"
-                : "Type to search Markdown and CSV files"}
+                : "Type to search Markdown, MDX and CSV files"}
             </p>
           ) : !groups.length && pending ? (
             <p>Searching…</p>

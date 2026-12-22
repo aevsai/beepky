@@ -392,7 +392,20 @@ fn folder_scope_ignores_links_and_saves_only_reviewed_versions() -> io::Result<(
     fs::create_dir_all(root.join("src/content/blog"))?;
     fs::create_dir_all(root.join("src/content/draft"))?;
     fs::create_dir(root.join("src/assets"))?;
-    fs::write(root.join("src/content/blog/post.md"), "post")?;
+    let post = "src/content/blog/post.MDX";
+    let body = "---\ntitle: First post\n---\n\n<Map zoom={3} />\n";
+    open()?.save(post, body, None)?;
+    assert_eq!(open()?.read(post)?["content"], body);
+    scan.results.clear();
+    scan.query = "zoom".into();
+    scan.kind = Listing::Editor {
+        titles: true,
+        hide_empty: false,
+    };
+    open()?.scan(&mut scan, false)?;
+    assert_eq!(scan.results[0]["path"], post);
+    assert_eq!(scan.results[0]["title"], "First post");
+    scan.query.clear();
     fs::write(root.join("src/content/draft/idea.md"), "idea")?;
     scan.kind = Listing::Editor {
         titles: false,

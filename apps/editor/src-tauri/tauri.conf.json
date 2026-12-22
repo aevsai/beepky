@@ -72,6 +72,14 @@
         "rank": "Default"
       },
       {
+        "ext": ["mdx"],
+        "role": "Editor",
+        "name": "MDX document",
+        "mimeType": "text/mdx",
+        "contentTypes": ["app.beepky.mdx"],
+        "rank": "Alternate"
+      },
+      {
         "ext": ["csv"],
         "role": "Editor",
         "name": "Comma-separated values",

@@ -95,7 +95,7 @@ export const FileReference = Extension.create({
     const label = bar < 0 ? target : inner.slice(bar + 1).trim() || target;
     const [page = "", ...fragment] = target.split("#");
     const path =
-      page && !/\.(?:md|markdown)$/i.test(page) ? `${page}.md` : page;
+      page && !/\.(?:md|markdown|mdx)$/i.test(page) ? `${page}.md` : page;
     const href =
       (path.startsWith("/")
         ? encodeURIComponent(path)

@@ -31,7 +31,7 @@
 ## Inside the desktop app
 
 - **Browse your folders.** Search across projects, pin notes, or [read a folder like a book](apps/beepky/public/screens/book.webp) with chapters and an outline.
-- **Write in rich text or [Markdown source](apps/beepky/public/screens/source.webp).** Follow wiki links, add images, and preview Mermaid diagrams without leaving the document.
+- **Write in rich text or [Markdown source](apps/beepky/public/screens/source.webp).** Follow wiki links, add images, and preview Mermaid diagrams without leaving the document. Open `.mdx` in Source mode to edit text and JSX without running code.
 - **Edit tables.** Work with Markdown tables or open a [CSV grid](apps/beepky/public/screens/csv.webp). Formulas stay plain text.
 - **Review changes with Git.** [Compare versions](apps/beepky/public/screens/changes.webp), restore an earlier draft, or review GitHub pull requests. Saving a file doesn’t commit or publish it.
 - **Connect an assistant if you want to.** Connect an MCP client to one folder. On macOS and Linux, it can read the open draft, including unsaved edits. [Review proposed edits](apps/beepky/public/screens/review.webp) before saving.
@@ -81,7 +81,7 @@ Under `apps/editor/src-tauri/gen/apple/build/`, the simulator build produces `ar
 
 **iPhone Duo** uses the same target. Build with [Xcode 27.1 or later](https://developer.apple.com/iphone-duo/prepare/) for edge-to-edge support and the Duo simulator. The outline switches between a scrollable row and a sidebar as the window resizes. Fold-specific positioning is an enhancement when WebKit exposes viewport segments.
 
-Choose **Open files…** in the Library or file menu to import up to 32 Markdown or CSV files at a time (512 KB each). The Library lists open copies, not the original Files folders. Tap the filename to change icons, or use the page count and arrows to switch documents. Drafts, pins and recent pages are session-only. Use **Save copy** for each edited document before quitting. Mobile doesn’t overwrite originals automatically or run desktop folder, Git, MCP or updater services.
+Choose **Open files…** in the Library or file menu to import up to 32 Markdown, MDX or CSV files at a time (512 KB each). The Library lists open copies, not the original Files folders. Tap the filename to change icons, or use the page count and arrows to switch documents. Drafts, pins and recent pages are session-only. Use **Save copy** for each edited document before quitting. Mobile doesn’t overwrite originals automatically or run desktop folder, Git, MCP or updater services.
 
 The Library opens as a drawer on narrow screens. At 600 points and wider it sits beside the editor. The Duo book layout starts at 30/70; drag the divider up to 60/40, or double-tap it to reset. Smaller windows reserve at least 360 points for the editor.
 
