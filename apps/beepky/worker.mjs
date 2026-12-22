@@ -1,8 +1,15 @@
 const releases = 'https://github.com/aevsai/beepky/releases';
 
+const installers = {
+  '/download/mac': 'aarch64.dmg',
+  '/download/windows': 'x64-setup.exe',
+  '/download/linux': 'amd64.deb',
+};
+
 export default {
   async fetch(request) {
-    if (new URL(request.url).pathname !== '/download/mac') return new Response(null, { status: 404 });
+    const suffix = installers[new URL(request.url).pathname];
+    if (!suffix) return new Response(null, { status: 404 });
     if (!['GET', 'HEAD'].includes(request.method)) {
       return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
     }
@@ -18,14 +25,14 @@ export default {
       for (const { tag_name, draft, prerelease, assets } of await response.json()) {
         const version = /^editor-v(\d+\.\d+\.\d+)$/.exec(tag_name)?.[1];
         if (!version || draft || prerelease) continue;
-        const dmg = `Beepky_${version}_aarch64.dmg`;
-        if (assets.some(asset => asset.name === dmg && asset.state === 'uploaded')) {
-          return Response.redirect(`${releases}/download/${tag_name}/${dmg}`, 302);
+        const file = `Beepky_${version}_${suffix}`;
+        if (assets.some(asset => asset.name === file && asset.state === 'uploaded')) {
+          return Response.redirect(`${releases}/download/${tag_name}/${file}`, 302);
         }
       }
     } catch (error) {
-      console.error('Mac download lookup failed', error);
+      console.error('Installer lookup failed', error);
     }
-    return Response.redirect(`${releases}/latest`, 302);
+    return Response.redirect(releases, 302);
   },
 };

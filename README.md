@@ -26,7 +26,7 @@
 
 **In your browser:** [Open a sample note](https://beepky.app/#demo), check off a task, then switch to Markdown source to see what changed. Download the `.md` file to keep your edits. Reloading resets the demo.
 
-**On desktop:** [Build the app](#run-locally) for macOS on Apple silicon, Windows, or Debian-based Linux. Windows and Linux builds are experimental.
+**On desktop:** Download for [macOS on Apple silicon](https://beepky.app/download/mac), [Windows x64](https://beepky.app/download/windows), or [Debian-based Linux amd64](https://beepky.app/download/linux). Windows and Linux builds are experimental and unsigned.
 
 ## Inside the desktop app
 
@@ -63,7 +63,7 @@ pnpm build:beepky                  # static website in apps/beepky/dist
 <details>
 <summary>Website configuration, analytics, and deployment</summary>
 
-[Download for Mac](https://beepky.app/download/mac) redirects to the latest stable Apple silicon DMG on GitHub. Cloudflare caches release metadata for five minutes. No build variable or site rebuild is needed when publishing a release. The demo’s download button only exports a local Markdown file.
+The [Mac](https://beepky.app/download/mac), [Windows](https://beepky.app/download/windows), and [Linux](https://beepky.app/download/linux) links redirect to the newest stable release with an installer for that platform on GitHub. Cloudflare caches release metadata for five minutes. No build variable or site rebuild is needed when publishing a release. The demo’s download button only exports a local Markdown file.
 
 Production builds use [PostHog US project 836942](https://us.posthog.com/project/836942). Only after opt-in does the site send page views and demo/download clicks, never editor content or session replay. Cookie settings lets visitors withdraw consent and clears the visitor and session IDs. Analytics is off by default in development. To disable it in a build, set `PUBLIC_POSTHOG_PROJECT_TOKEN` to an empty string. To use a different project, set its public `phc_…` token and `PUBLIC_POSTHOG_REGION` (`us` or `eu`) at build time.
 

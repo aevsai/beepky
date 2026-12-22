@@ -5,23 +5,31 @@ import { chromium } from "@playwright/test";
 import { preview } from "astro";
 import worker from './worker.mjs';
 
-test('Mac download follows stable Main releases, not drafts or previews', async (t) => {
-  const url = 'https://beepky.app/download/mac';
+test('downloads follow the newest stable Main release with an uploaded installer for each platform', async (t) => {
+  const url = 'https://beepky.app/download/';
   const releases = 'https://github.com/aevsai/beepky/releases';
   const release = version => ({
     tag_name: `editor-v${version}`,
-    assets: [{ name: `Beepky_${version}_aarch64.dmg`, state: 'uploaded' }],
+    assets: ['aarch64.dmg', 'x64-setup.exe', 'amd64.deb'].map(suffix => ({
+      name: `Beepky_${version}_${suffix}`, state: 'uploaded',
+    })),
   });
   const staged = { ...release('1.0.1'), prerelease: true };
   const github = t.mock.method(globalThis, 'fetch', async () => Response.json([
     { ...release('2.0.0'), draft: true }, release('1.0.2-preview'), staged, release('1.0.0'),
   ]));
-  const target = async () => (await worker.fetch(new Request(url))).headers.get('location');
-  assert.equal(await target(), `${releases}/download/editor-v1.0.0/Beepky_1.0.0_aarch64.dmg`);
+  const target = async (os, method = 'GET') => (await worker.fetch(new Request(url + os, { method }))).headers.get('location');
+  assert.equal(await target('mac'), `${releases}/download/editor-v1.0.0/Beepky_1.0.0_aarch64.dmg`);
   staged.prerelease = false;
-  assert.equal(await target(), `${releases}/download/editor-v1.0.1/Beepky_1.0.1_aarch64.dmg`);
+  for (const [os, suffix] of Object.entries({ mac: 'aarch64.dmg', windows: 'x64-setup.exe', linux: 'amd64.deb' })) {
+    assert.equal(await target(os, 'HEAD'), `${releases}/download/editor-v1.0.1/Beepky_1.0.1_${suffix}`);
+  }
+  staged.assets[1].state = 'new';
+  assert.equal(await target('windows'), `${releases}/download/editor-v1.0.0/Beepky_1.0.0_x64-setup.exe`);
+  assert.equal((await worker.fetch(new Request(url + 'other'))).status, 404);
+  assert.equal((await worker.fetch(new Request(url + 'linux', { method: 'POST' }))).status, 405);
   github.mock.mockImplementation(async () => Response.json([]));
-  assert.equal(await target(), `${releases}/latest`);
+  assert.equal(await target('linux'), releases);
 });
 
 test("the browser demo keeps sample drafts separate and exports Markdown", async (t) => {
@@ -42,9 +50,7 @@ test("the browser demo keeps sample drafts separate and exports Markdown", async
   });
   await page.goto(`http://127.0.0.1:${server.port}/?private=do-not-send`);
   const platforms = await page.locator(".intro small").innerText();
-  assert.match(platforms, /macOS|Apple silicon Macs/);
-  assert.match(platforms, /Windows, Linux, iOS, and Android/);
-  assert.match(platforms, /planned/i);
+  assert.match(platforms, /macOS, Windows and Linux/);
   const button = (name) => page.getByRole("button", { name });
   page.setDefaultTimeout(5000);
   const consent = page.getByRole('dialog', { name: 'Cookie preferences' });
@@ -104,17 +110,31 @@ test("the browser demo keeps sample drafts separate and exports Markdown", async
   const terms = await page.request.get(new URL(license, page.url()).href);
   assert.equal(terms.status(), 200);
   assert.equal(await terms.text(), await readFile(new URL('../../LICENSE', import.meta.url), 'utf8'));
-  const installer = 'https://beepky.app/download/mac';
+  const installers = ['mac', 'windows', 'linux'].map(os => `https://beepky.app/download/${os}`);
   const site = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
   assert.equal(site.url, 'https://beepky.app/');
-  assert.equal(site.mainEntity.downloadUrl, installer);
+  assert.deepEqual(site.mainEntity.downloadUrl, installers);
+  assert.deepEqual(site.mainEntity.operatingSystem, ['macOS', 'Windows', 'Linux']);
   assert.equal(site.mainEntity.image, 'https://beepky.app/og.png');
   for (const tag of ['meta[property="og:image"]', 'meta[name="twitter:image"]']) {
     assert.equal(await page.locator(tag).getAttribute('content'), site.mainEntity.image);
   }
-  const downloads = page.locator('a[data-event="download_clicked"]');
-  assert.equal(await downloads.count(), 3);
-  for (const link of await downloads.all()) assert.equal(await link.getAttribute('href'), installer);
+  const chooser = page.getByRole('dialog', { name: 'Download Beepky' });
+  for (const section of ['.intro', 'footer', 'header']) {
+    if (section === 'header') await page.setViewportSize({ width: 1280, height: 800 });
+    const trigger = page.locator(`${section} [aria-controls="downloads"]`);
+    await trigger.click();
+    await chooser.waitFor();
+    assert.ok(await chooser.evaluate(el => el.scrollWidth <= el.clientWidth));
+    const links = chooser.locator('a[data-event="download_clicked"]');
+    assert.deepEqual(await links.evaluateAll(nodes => nodes.map(a => a.href)), installers);
+    assert.match(await chooser.innerText(), /experimental and unsigned/);
+    if (section === 'footer') await button('Close downloads').click();
+    else await page.keyboard.press('Escape');
+    assert.equal(await chooser.isVisible(), false);
+    assert.ok(await trigger.evaluate(el => document.activeElement === el));
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   for (const card of await page.locator('#features article').all()) {
     for (const view of await card.locator('[data-image]').all()) {
       await view.click();

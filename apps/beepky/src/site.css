@@ -232,6 +232,57 @@ footer p {
     0 0 0 1px #efa623,
     0 2px #ea9919;
 }
+#downloads {
+  width: min(420px, 100% - 32px);
+  max-height: calc(100dvh - 32px);
+  overscroll-behavior: contain;
+  padding: 18px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  border-radius: 24px;
+  box-shadow: 0 16px 48px #23191333;
+}
+#downloads::backdrop { background: #18141080; }
+#downloads form,
+#downloads a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font: 700 18px/1.3 var(--round);
+}
+#downloads h2 {
+  font-size: 23px;
+  letter-spacing: -0.025em;
+  margin-left: 6px;
+}
+#downloads button {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+#downloads a {
+  margin-top: 8px;
+  padding: 14px 16px;
+  background: var(--tint);
+  border-radius: 14px;
+}
+#downloads button:hover { background: var(--tint); }
+#downloads a:is(:hover, :focus-visible) {
+  background: #ffda4a;
+  color: #32220d;
+}
+#downloads small,
+#downloads p {
+  display: block;
+  margin-top: 3px;
+  color: var(--quiet);
+  font: 500 14px/1.45 Geist, system-ui, sans-serif;
+}
+#downloads a:is(:hover, :focus-visible) small { color: inherit; }
+#downloads p { margin: 16px 6px 4px; }
 .landscape {
   position: relative;
   isolation: isolate;

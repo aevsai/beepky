@@ -1,15 +1,19 @@
 ---
 import Demo from '../Demo';
-import { ArrowDown, ArrowUpRight, Moon, Sun, FolderOpen, FileSpreadsheet, GitBranch, ListTree, SquareDashedMousePointer, FileCode2, Image, Plug } from 'lucide-react';
+import { ArrowDown, Download, X, Moon, Sun, FolderOpen, FileSpreadsheet, GitBranch, ListTree, SquareDashedMousePointer, FileCode2, Image, Plug } from 'lucide-react';
 import Cookies from '../Cookies.astro';
 import '../site.css';
 
-const download = new URL('/download/mac', Astro.site);
+const installers = [
+  { os: 'macOS', detail: 'Apple silicon · DMG', url: new URL('/download/mac', Astro.site) },
+  { os: 'Windows', detail: 'x64 · EXE · Requires WebView2', url: new URL('/download/windows', Astro.site) },
+  { os: 'Linux', detail: 'Debian / Ubuntu · amd64 · DEB', url: new URL('/download/linux', Astro.site) },
+];
 const title = 'Beepky — Markdown and CSV editor for local files';
 const description = 'Write Markdown in rich text or source, edit CSV tables, and search your folders offline. Try Beepky’s Markdown editor in your browser without an account.';
 const preview = new URL('/og.png', Astro.site);
 const previewAlt = 'Beepky’s Markdown editor showing a travel journal, checklist, and folders beside the words “Markdown, anywhere.”';
-const platforms = 'For Apple silicon Macs. Windows, Linux, iOS, and Android are planned.';
+const platforms = 'For macOS, Windows and Linux.';
 const features = [
   [FolderOpen, 'Your own folders', 'Pin a note, pick up a recent file, or search across projects. Nothing to import.', [
     ['folders', 'Locations', 'Pinned notes, folders and recent files alongside a travel journal'],
@@ -51,9 +55,9 @@ const questions = [
   ['Where are my notes stored?', 'In the files you open on your device. Beepky works with ordinary .md, .markdown, and .csv files, so you can keep using your file manager and other editors.'],
   ['Do I need an account?', 'No. Opening, editing, and saving files work offline. Connecting to GitHub or an assistant is optional.'],
   ['Can I use Beepky with my team?', 'Yes, if your team shares a Git repository. Save a version locally, review incoming changes, and choose when to publish. It’s version history, not live co-editing.'],
-  ['Can my AI assistant read my drafts?', 'Only if you share one. You can connect an MCP client to a folder for read-only access to saved files. Sharing a live draft is a separate choice. Proposed edits are yours to accept or discard.'],
+  ['Can my AI assistant read my drafts?', 'Only if you share one. You can connect an MCP client to a folder for read-only access to saved files. On macOS and Linux, you can also share a live draft and review proposed edits before accepting them.'],
   ['What happens to my edits here?', 'This demo runs in your browser. Changes disappear when you reload or close the page. Use the download icon in the editor to keep a Markdown copy.'],
-  ['Which platforms will Beepky support?', 'The current download is for Apple silicon Macs. Windows, Linux, iOS, and Android versions are planned.'],
+  ['Which platforms does Beepky support?', 'Beepky runs on Apple silicon Macs. Experimental builds are available for Windows x64 and Debian-based Linux on amd64. iOS and Android are planned.'],
 ];
 ---
 <!doctype html>
@@ -93,11 +97,11 @@ const questions = [
         name: 'Beepky',
         description,
         applicationCategory: 'ProductivityApplication',
-        operatingSystem: 'macOS (Apple silicon)',
+        operatingSystem: installers.map(({ os }) => os),
         image: preview,
         screenshot: new URL('/screens/folders.webp', Astro.site),
         license: new URL('/license.txt', Astro.site),
-        downloadUrl: download,
+        downloadUrl: installers.map(({ url }) => url),
       },
     })} />
     <script is:inline>
@@ -111,7 +115,7 @@ const questions = [
         <a href="#features">Features</a>
         <a href="#faq">FAQs</a>
         <button id="theme" aria-label="Dark mode" title="Toggle dark mode"><Sun className="sun"/><Moon className="moon"/></button>
-        <a class="key compact" href={download} data-event="download_clicked">Download for Mac <ArrowDown size={16}/></a>
+        <button class="key compact" aria-haspopup="dialog" aria-controls="downloads">Download <Download size={16} aria-hidden="true"/></button>
       </nav>
     </header>
     <main>
@@ -119,10 +123,11 @@ const questions = [
         <h1 id="title">Markdown,<br/><mark>anywhere.</mark></h1>
         <p>A little editor for the files you already have.</p>
         <div class="actions">
-          <a class="key sunny" href={download} data-event="download_clicked">Download for Mac <ArrowDown size={20}/></a>
+          <button class="key sunny" aria-haspopup="dialog" aria-controls="downloads">Download Beepky <Download size={20} aria-hidden="true"/></button>
           <a class="key" href="#demo" data-event="demo_clicked">Try Beepky <ArrowDown size={21} strokeWidth={2.6}/></a>
         </div>
         <small>{platforms}</small>
+        <noscript><a href="https://github.com/aevsai/beepky/releases">Download installers from GitHub</a></noscript>
       </section>
       <section id="demo" aria-label="Interactive Markdown editor">
         <div class="landscape">
@@ -150,7 +155,7 @@ const questions = [
     </main>
     <footer>
       <img src="/beepky.png" width="94" height="94" alt="Beepky" loading="lazy" />
-      <a class="key sunny" href={download} data-event="download_clicked">Download for Mac <ArrowUpRight size={20}/></a>
+      <button class="key sunny" aria-haspopup="dialog" aria-controls="downloads">Download Beepky <Download size={20} aria-hidden="true"/></button>
       <p>{platforms}</p>
       <div class="links">
         <a href="https://github.com/aevsai/beepky">GitHub</a>
@@ -160,7 +165,24 @@ const questions = [
       </div>
       <p>© {new Date().getFullYear()} Beepky contributors · <a href="/license.txt">License</a></p>
     </footer>
+    <dialog id="downloads" aria-labelledby="download-title" closedby="any">
+      <form method="dialog">
+        <h2 id="download-title">Download Beepky</h2>
+        <button aria-label="Close downloads"><X size={20} aria-hidden="true"/></button>
+      </form>
+      {installers.map(({ os, detail, url }) => (
+        <a href={url} data-event="download_clicked">
+          <span>{os}<small>{detail}</small></span>
+          <Download size={20} aria-hidden="true"/>
+        </a>
+      ))}
+      <p>The Mac app is signed and notarized. Windows and Linux builds are experimental and unsigned.</p>
+    </dialog>
     <script>
+      const downloads = document.querySelector<HTMLDialogElement>('#downloads')!;
+      for (const trigger of document.querySelectorAll('[aria-controls="downloads"]')) {
+        trigger.addEventListener('click', () => downloads.showModal());
+      }
       for (const article of document.querySelectorAll('#features article')) {
         const link = article.querySelector<HTMLAnchorElement>('.screenshot')!;
         const image = link.querySelector('img')!;
