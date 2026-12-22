@@ -3,6 +3,26 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { chromium } from "@playwright/test";
 import { preview } from "astro";
+import worker from './worker.mjs';
+
+test('Mac download follows stable Main releases, not drafts or previews', async (t) => {
+  const url = 'https://beepky.app/download/mac';
+  const releases = 'https://github.com/aevsai/beepky/releases';
+  const release = version => ({
+    tag_name: `editor-v${version}`,
+    assets: [{ name: `Beepky_${version}_aarch64.dmg`, state: 'uploaded' }],
+  });
+  const staged = { ...release('1.0.1'), prerelease: true };
+  const github = t.mock.method(globalThis, 'fetch', async () => Response.json([
+    { ...release('2.0.0'), draft: true }, release('1.0.2-preview'), staged, release('1.0.0'),
+  ]));
+  const target = async () => (await worker.fetch(new Request(url))).headers.get('location');
+  assert.equal(await target(), `${releases}/download/editor-v1.0.0/Beepky_1.0.0_aarch64.dmg`);
+  staged.prerelease = false;
+  assert.equal(await target(), `${releases}/download/editor-v1.0.1/Beepky_1.0.1_aarch64.dmg`);
+  github.mock.mockImplementation(async () => Response.json([]));
+  assert.equal(await target(), `${releases}/latest`);
+});
 
 test("the browser demo keeps sample drafts separate and exports Markdown", async (t) => {
   const server = await preview({ server: { host: "127.0.0.1", port: 0 } });
@@ -84,17 +104,17 @@ test("the browser demo keeps sample drafts separate and exports Markdown", async
   const terms = await page.request.get(new URL(license, page.url()).href);
   assert.equal(terms.status(), 200);
   assert.equal(await terms.text(), await readFile(new URL('../../LICENSE', import.meta.url), 'utf8'));
-  const installer = process.env.PUBLIC_BEEPKY_DMG_URL;
+  const installer = 'https://beepky.app/download/mac';
   const site = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
   assert.equal(site.url, 'https://beepky.app/');
-  assert.equal(site.mainEntity.downloadUrl, installer ? new URL(installer).href : undefined);
+  assert.equal(site.mainEntity.downloadUrl, installer);
   assert.equal(site.mainEntity.image, 'https://beepky.app/og.png');
   for (const tag of ['meta[property="og:image"]', 'meta[name="twitter:image"]']) {
     assert.equal(await page.locator(tag).getAttribute('content'), site.mainEntity.image);
   }
   const downloads = page.locator('a[data-event="download_clicked"]');
-  assert.equal(await downloads.count(), installer ? 3 : 0);
-  if (installer) assert.equal(await downloads.first().getAttribute('href'), installer);
+  assert.equal(await downloads.count(), 3);
+  for (const link of await downloads.all()) assert.equal(await link.getAttribute('href'), installer);
   for (const card of await page.locator('#features article').all()) {
     for (const view of await card.locator('[data-image]').all()) {
       await view.click();

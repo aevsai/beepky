@@ -63,7 +63,7 @@ pnpm build:beepky                  # static website in apps/beepky/dist
 <details>
 <summary>Website configuration, analytics, and deployment</summary>
 
-The website shows no installer link unless `PUBLIC_BEEPKY_DMG_URL` points to a public HTTPS download at build time. The demo’s download button only exports a local Markdown file.
+[Download for Mac](https://beepky.app/download/mac) redirects to the latest stable Apple silicon DMG on GitHub. Cloudflare caches release metadata for five minutes. No build variable or site rebuild is needed when publishing a release. The demo’s download button only exports a local Markdown file.
 
 Production builds use [PostHog US project 836942](https://us.posthog.com/project/836942). Only after opt-in does the site send page views and demo/download clicks, never editor content or session replay. Cookie settings lets visitors withdraw consent and clears the visitor and session IDs. Analytics is off by default in development. To disable it in a build, set `PUBLIC_POSTHOG_PROJECT_TOKEN` to an empty string. To use a different project, set its public `phc_…` token and `PUBLIC_POSTHOG_REGION` (`us` or `eu`) at build time.
 

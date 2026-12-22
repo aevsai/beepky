@@ -1,18 +1,15 @@
 ---
 import Demo from '../Demo';
-import { ArrowDown, ArrowUp, ArrowUpRight, Moon, Sun, FolderOpen, FileSpreadsheet, GitBranch, ListTree, SquareDashedMousePointer, FileCode2, Image, Plug } from 'lucide-react';
+import { ArrowDown, ArrowUpRight, Moon, Sun, FolderOpen, FileSpreadsheet, GitBranch, ListTree, SquareDashedMousePointer, FileCode2, Image, Plug } from 'lucide-react';
 import Cookies from '../Cookies.astro';
 import '../site.css';
 
-const download = import.meta.env.PUBLIC_BEEPKY_DMG_URL;
-if (download && new URL(download).protocol !== 'https:') throw new Error('Use an HTTPS download URL');
+const download = new URL('/download/mac', Astro.site);
 const title = 'Beepky — Markdown and CSV editor for local files';
 const description = 'Write Markdown in rich text or source, edit CSV tables, and search your folders offline. Try Beepky’s Markdown editor in your browser without an account.';
 const preview = new URL('/og.png', Astro.site);
 const previewAlt = 'Beepky’s Markdown editor showing a travel journal, checklist, and folders beside the words “Markdown, anywhere.”';
-const platforms = download
-  ? 'For Apple silicon Macs. Windows, Linux, iOS, and Android are planned.'
-  : 'Planned for macOS, Windows, Linux, iOS, and Android.';
+const platforms = 'For Apple silicon Macs. Windows, Linux, iOS, and Android are planned.';
 const features = [
   [FolderOpen, 'Your own folders', 'Pin a note, pick up a recent file, or search across projects. Nothing to import.', [
     ['folders', 'Locations', 'Pinned notes, folders and recent files alongside a travel journal'],
@@ -56,7 +53,7 @@ const questions = [
   ['Can I use Beepky with my team?', 'Yes, if your team shares a Git repository. Save a version locally, review incoming changes, and choose when to publish. It’s version history, not live co-editing.'],
   ['Can my AI assistant read my drafts?', 'Only if you share one. You can connect an MCP client to a folder for read-only access to saved files. Sharing a live draft is a separate choice. Proposed edits are yours to accept or discard.'],
   ['What happens to my edits here?', 'This demo runs in your browser. Changes disappear when you reload or close the page. Use the download icon in the editor to keep a Markdown copy.'],
-  ['Which platforms will Beepky support?', download ? `The current download is for Apple silicon Macs. Windows, Linux, iOS, and Android versions are planned.` : 'We’re building for macOS first, with Windows, Linux, iOS, and Android planned. The apps aren’t available to download yet. You can try the editor here in your browser.'],
+  ['Which platforms will Beepky support?', 'The current download is for Apple silicon Macs. Windows, Linux, iOS, and Android versions are planned.'],
 ];
 ---
 <!doctype html>
@@ -100,7 +97,7 @@ const questions = [
         image: preview,
         screenshot: new URL('/screens/folders.webp', Astro.site),
         license: new URL('/license.txt', Astro.site),
-        downloadUrl: download ? new URL(download) : undefined,
+        downloadUrl: download,
       },
     })} />
     <script is:inline>
@@ -114,7 +111,7 @@ const questions = [
         <a href="#features">Features</a>
         <a href="#faq">FAQs</a>
         <button id="theme" aria-label="Dark mode" title="Toggle dark mode"><Sun className="sun"/><Moon className="moon"/></button>
-        {download ? <a class="key compact" href={download} data-event="download_clicked">Download for Mac <ArrowDown size={16}/></a> : <a class="key compact" href="https://github.com/aevsai/beepky">GitHub <ArrowUpRight size={16}/></a>}
+        <a class="key compact" href={download} data-event="download_clicked">Download for Mac <ArrowDown size={16}/></a>
       </nav>
     </header>
     <main>
@@ -122,8 +119,8 @@ const questions = [
         <h1 id="title">Markdown,<br/><mark>anywhere.</mark></h1>
         <p>A little editor for the files you already have.</p>
         <div class="actions">
-          {download && <a class="key sunny" href={download} data-event="download_clicked">Download for Mac <ArrowDown size={20}/></a>}
-          <a class:list={['key', { sunny: !download }]} href="#demo" data-event="demo_clicked">Try Beepky <ArrowDown size={21} strokeWidth={2.6}/></a>
+          <a class="key sunny" href={download} data-event="download_clicked">Download for Mac <ArrowDown size={20}/></a>
+          <a class="key" href="#demo" data-event="demo_clicked">Try Beepky <ArrowDown size={21} strokeWidth={2.6}/></a>
         </div>
         <small>{platforms}</small>
       </section>
@@ -153,7 +150,7 @@ const questions = [
     </main>
     <footer>
       <img src="/beepky.png" width="94" height="94" alt="Beepky" loading="lazy" />
-      {download ? <a class="key sunny" href={download} data-event="download_clicked">Download for Mac <ArrowUpRight size={20}/></a> : <a class="key sunny" href="#demo">Back to the editor <ArrowUp size={20}/></a>}
+      <a class="key sunny" href={download} data-event="download_clicked">Download for Mac <ArrowUpRight size={20}/></a>
       <p>{platforms}</p>
       <div class="links">
         <a href="https://github.com/aevsai/beepky">GitHub</a>
