@@ -15,6 +15,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import type { useUpdater } from "./useUpdater";
 import { isCsv } from "@beepky/ui/csv";
+import { SelectField } from "@beepky/ui/select";
 import {
   FileBadge,
   SyncControls,
@@ -55,8 +56,11 @@ export const fullPath = ({ root, path }: Target) => `${root.path}/${path}`;
 const drivePath = "/Library/Mobile Documents/com~apple~CloudDocs";
 export const basename = (path: string) =>
   path.endsWith(drivePath) ? "iCloud Drive" : path.split("/").at(-1)!;
-export const inICloudDrive = (path: string) =>
-  path.endsWith(drivePath) || path.includes(`${drivePath}/`);
+// macOS File Provider mounts Google Drive and other sync services here.
+export const inCloudStorage = (path: string) =>
+  path.endsWith(drivePath) ||
+  path.includes(`${drivePath}/`) ||
+  path.includes("/Library/CloudStorage/");
 export const defaultWorkspace = {
   locations: [] as (Location & { icon?: string })[],
   pins: [] as Target[],
@@ -183,21 +187,18 @@ export function Settings({
     options: string[],
   ) {
     return (
-      <label>
-        {label}
-        <select
-          disabled={(key === "updates" || key === "stream") && updater.busy}
-          value={workspace[key]}
-          onChange={(event) => update({ [key]: event.target.value })}
-        >
-          {options.map((option) => (
-            <option value={option} key={option}>
-              {option.charAt(0).toUpperCase() +
-                option.slice(1).replaceAll("-", " ")}
-            </option>
-          ))}
-        </select>
-      </label>
+      <SelectField
+        label={label}
+        disabled={(key === "updates" || key === "stream") && updater.busy}
+        value={workspace[key]}
+        onChange={(value) => update({ [key]: value })}
+        options={Object.fromEntries(
+          options.map((option) => [
+            option,
+            option.charAt(0).toUpperCase() + option.slice(1).replaceAll("-", " "),
+          ]),
+        )}
+      />
     );
   }
   return (
@@ -361,7 +362,7 @@ export function locationIcon(
       books.some((b) => b.id === root.id && !b.path)
     )
       return <BookOpen />;
-    if (inICloudDrive(root.path)) return <Cloud />;
+    if (inCloudStorage(root.path)) return <Cloud />;
   }
   return <LocationIcon icon={root.icon} />;
 }
@@ -974,24 +975,17 @@ function Branch({
         )}
       </div>
       {syncRow}
-      <div className="md-children" inert={!expanded} aria-hidden={!expanded}>
-        <div>
-          {visible &&
-            (error ? (
-              <button title={error} onClick={() => setRetry(retry + 1)}>
-                Unavailable · Retry
-              </button>
-            ) : listing ? (
-              <Directory
-                root={root}
-                listing={listing}
-                readme={readme}
-                nav={nav}
-              />
-            ) : (
-              <p>Loading…</p>
-            ))}
-        </div>
+      <div hidden={!expanded}>
+        {visible &&
+          (error ? (
+            <button title={error} onClick={() => setRetry(retry + 1)}>
+              Unavailable · Retry
+            </button>
+          ) : listing ? (
+            <Directory root={root} listing={listing} readme={readme} nav={nav} />
+          ) : (
+            <p>Loading…</p>
+          ))}
       </div>
     </>
   );
@@ -1071,23 +1065,18 @@ export function McpDialog({
       </header>
       {location ? (
         <>
-          <label>
-            Location
-            <select
-              value={location.id}
-              disabled={busy}
-              onChange={(event) => {
-                setSelected(event.target.value);
-                reset();
-              }}
-            >
-              {locations.map((root) => (
-                <option key={root.id} value={root.id}>
-                  {root.path}
-                </option>
-              ))}
-            </select>
-          </label>
+          <SelectField
+            label="Location"
+            value={location.id}
+            disabled={busy}
+            onChange={(id) => {
+              setSelected(id);
+              reset();
+            }}
+            options={Object.fromEntries(
+              locations.map(({ id, path }) => [id, path]),
+            )}
+          />
           <div role="group" aria-label="Assistant">
             {["Claude Desktop", "Claude Code", "Codex", "Pi", "Custom"].map(
               (name) => (
@@ -1235,19 +1224,22 @@ function ManualMcp({ id, client }: { id: string; client: string }) {
         <>
           {custom ? (
             <div className="md-mcp-copy">
-              <select
-                aria-label="Configuration format"
+              <SelectField
+                label="Configuration format"
+                hideLabel
                 value={format}
-                onChange={(event) => {
-                  setFormat(event.target.value);
+                onChange={(value) => {
+                  setFormat(value);
                   setCopied("");
                   setError("");
                 }}
-              >
-                {["JSON", "TOML", "Command", "Arguments"].map((name) => (
-                  <option key={name}>{name}</option>
-                ))}
-              </select>
+                options={{
+                  JSON: "JSON",
+                  TOML: "TOML",
+                  Command: "Command",
+                  Arguments: "Arguments",
+                }}
+              />
               <button onClick={copy} aria-live="polite">
                 <Copy />
                 {copied === format ? "Copied" : `Copy ${format}`}
@@ -1533,7 +1525,7 @@ export function Sidebar({
   workspace: Workspace;
   update: Update;
   nav: Navigation;
-  add: (icloud: boolean) => void;
+  add: () => void;
   remove: (root: Location) => void;
   pick: () => void;
 }) {
@@ -1661,28 +1653,19 @@ export function Sidebar({
                 <BookOpen />
               </button>
             )}
-            {mac && (
-              <button
-                aria-label="Add iCloud Drive folder"
-                title="Add iCloud Drive folder…"
-                onClick={() => add(true)}
-              >
-                <Cloud />
-              </button>
-            )}
             {workspace.locations.length > 0 && (
               <button
                 aria-label="Add location"
                 title="Add location (⇧⌘O)"
                 aria-keyshortcuts="Shift+Meta+O"
-                onClick={() => add(false)}
+                onClick={add}
               >
                 <Plus />
               </button>
             )}
           </div>
           {!workspace.locations.length && (
-            <button onClick={() => add(false)} aria-keyshortcuts="Shift+Meta+O">
+            <button onClick={add} aria-keyshortcuts="Shift+Meta+O">
               <FolderPlus />
               Add location…
             </button>
@@ -1705,7 +1688,7 @@ export function Sidebar({
                     {locationIcon(root, workspace.books, nav.book)}
                   </button>
                 }
-                nav={inICloudDrive(root.path) ? cloudNav : nav}
+                nav={inCloudStorage(root.path) ? cloudNav : nav}
                 settings={() => setEditing(root)}
                 syncRow={
                   project?.origin && (

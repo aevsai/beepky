@@ -60,6 +60,8 @@ beforeEach(() => {
   vi.mocked(getVersion).mockReset().mockResolvedValue("1.0.0-preview");
   vi.mocked(check).mockReset().mockResolvedValue(null);
   localStorage.clear();
+  localStorage.setItem("workspace", "{}");
+  localStorage.setItem("welcomed", "true");
   // jsdom does not implement modal dialogs.
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -71,6 +73,29 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+function choose(label: string, name: string) {
+  const trigger = screen.getByRole("combobox", { name: label });
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  const dialog = within(trigger.closest("dialog")!);
+  const list = dialog.getByRole("listbox", { name: label });
+  const option = within(list).getByRole("option", { name });
+  fireEvent.pointerDown(option);
+  fireEvent.click(option);
+}
+
+test("iOS opens the welcome note once and closes it without a discard prompt", async () => {
+  localStorage.clear();
+  const view = render(<MobileEditor />);
+  await screen.findByRole("heading", { name: "Welcome to Beepky" });
+  expect(screen.getByText(/Your originals stay untouched/)).toBeTruthy();
+  await act(async () => fireEvent.click(screen.getByText("Close page")));
+  expect(confirm).not.toHaveBeenCalled();
+  expect(screen.getByRole("region", { name: "Untitled.md" })).toBeTruthy();
+  view.unmount();
+  render(<MobileEditor />);
+  expect(screen.getByRole("region", { name: "Untitled.md" })).toBeTruthy();
 });
 
 test("iOS exports the edited copy and keeps a cancelled save dirty", async () => {
@@ -135,11 +160,14 @@ test("mobile MCP restricts access to one page and checks permissions and revisio
     this.open = false;
   };
   render(<MobileEditor />);
-  function request(mode: string) {
+  const modes = {
+    read: "Read only",
+    suggest: "Suggest edits",
+    live: "Edit live",
+  };
+  function request(mode: keyof typeof modes) {
     fireEvent.click(screen.getByText("Connect assistant…"));
-    fireEvent.change(screen.getByLabelText("Permission"), {
-      target: { value: mode },
-    });
+    choose("Permission", modes[mode]);
     fireEvent.click(screen.getByText("Get pairing code"));
     expect(socket.url).toContain(`mode=${mode}`);
     socket.receive({ pair: "abcdef012345abcdef012345" });
@@ -150,7 +178,7 @@ test("mobile MCP restricts access to one page and checks permissions and revisio
     });
     return socket;
   }
-  function pair(mode: string) {
+  function pair(mode: keyof typeof modes) {
     const device = request(mode);
     fireEvent.click(screen.getByText("Approve sharing"));
     expect(device.send).toHaveBeenLastCalledWith("approve");
@@ -1452,9 +1480,7 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   const menu = within(screen.getByLabelText("File actions menu"));
   fireEvent.click(menu.getByText("Install MCP…"));
   const setup = within(screen.getByRole("dialog", { name: "Install MCP" }));
-  fireEvent.change(setup.getByLabelText("Location"), {
-    target: { value: "second" },
-  });
+  choose("Location", "/two/Notes");
   expect(setup.queryByRole("checkbox")).toBeNull();
   fireEvent.click(setup.getByText("Codex"));
   expect(setup.getByRole("checkbox", { checked: true })).toBeTruthy();
@@ -1495,14 +1521,13 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   });
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
-  const format = setup.getByLabelText("Configuration format");
-  fireEvent.change(format, { target: { value: "Command" } });
+  choose("Configuration format", "Command");
   fireEvent.click(setup.getByText("Copy Command"));
   await setup.findByText("Copied");
   expect(writeText).toHaveBeenCalledWith("/My Editor");
-  fireEvent.change(format, { target: { value: "Arguments" } });
+  choose("Configuration format", "Arguments");
   expect(JSON.parse(configuration.value)).toEqual(["--mcp", "second"]);
-  fireEvent.change(format, { target: { value: "TOML" } });
+  choose("Configuration format", "TOML");
   expect(configuration.value).toContain("[mcp_servers.documents-second]");
   fireEvent.click(setup.getByText("Install in config file…"));
   await setup.findByText("Install in config file…");
@@ -1749,7 +1774,6 @@ test("MCP proposes a sibling in the open file’s subfolder without replacing it
     name,
     location: root.id,
     beside: path,
-    icloud: false,
   });
   expect(invoke).not.toHaveBeenCalledWith(
     "save_folder_file",
@@ -1851,13 +1875,9 @@ test("app updates respect the local stream and never restart over an unsaved dra
       headers: { "X-Beepky-Update-Stream": "stable" },
     }),
   );
-  fireEvent.change(screen.getByLabelText("Release stream"), {
-    target: { value: "Production preview" },
-  });
+  choose("Release stream", "Production preview");
   vi.mocked(check).mockResolvedValueOnce(release as unknown as Update);
-  fireEvent.change(screen.getByLabelText("App updates"), {
-    target: { value: "Download automatically" },
-  });
+  choose("App updates", "Download automatically");
   await screen.findByText("Beepky 1.1.0 is ready to install.");
   expect(check).toHaveBeenLastCalledWith(
     expect.objectContaining({
@@ -1869,9 +1889,7 @@ test("app updates respect the local stream and never restart over an unsaved dra
   expect(install.hasAttribute("disabled")).toBe(true);
   fireEvent.click(install);
   expect(release.install).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText("Release stream"), {
-    target: { value: "Stable" },
-  });
+  choose("Release stream", "Stable");
   await screen.findByText("Beepky is up to date.");
   expect(release.close).toHaveBeenCalledOnce();
   expect(screen.queryByText("Install and restart")).toBeNull();
@@ -1935,7 +1953,44 @@ test("Settings checks the Markdown default without changing it until requested",
   expect(screen.queryByText(/Change cancelled/)).toBeNull();
 });
 
-test("launch is a focused blank editor; first save creates a loose file without adding its parent", async () => {
+test("first launch opens an editable welcome note without creating a file", async () => {
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "incoming_files") return [];
+    if (command === "save_destination") return null;
+    throw Error(command);
+  });
+  localStorage.clear();
+  const view = render(<App />);
+  await screen.findByRole("heading", { name: "Welcome to Beepky" });
+  expect(screen.queryByText("Unsaved")).toBeNull();
+  expect(localStorage.workspace).not.toContain("Welcome to Beepky");
+  const note = screen.getByLabelText("Document text");
+  await within(note).findByRole("button", { name: "Expand Mermaid diagram" });
+  expect(note.querySelector(".katex")).toBeTruthy();
+  expect(note.querySelector(".hljs-keyword")?.textContent).toBe("const");
+  fireEvent.click(within(note).getAllByRole("checkbox")[0]);
+  await screen.findByText("Unsaved");
+  fireEvent.click(screen.getByText("Source"));
+  const source = screen.getByLabelText<HTMLTextAreaElement>("Markdown source");
+  expect(source.value).toContain("- [x] Pick a coffee");
+  expect(source.value).toContain("```mermaid");
+  await act(async () => menu({ payload: "save" }));
+  expect(invoke).toHaveBeenCalledWith(
+    "save_destination",
+    expect.objectContaining({ name: "Welcome to Beepky.md" }),
+  );
+  expect(invoke).not.toHaveBeenCalledWith("save_folder_file", expect.anything());
+  vi.mocked(confirm).mockResolvedValue(true);
+  await act(async () => menu({ payload: "new" }));
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(screen.getByText("Untitled")).toBeTruthy();
+  expect(screen.queryByText("Unsaved")).toBeNull();
+  view.unmount();
+  render(<App />);
+  expect(screen.getByText("Untitled")).toBeTruthy();
+});
+
+test("later launches focus a blank editor; first save creates a loose file without adding its parent", async () => {
   const root = { id: "file", path: "/personal" };
   vi.mocked(invoke).mockImplementation(async (command) => {
     if (command === "incoming_files") return [];
@@ -1959,9 +2014,7 @@ test("launch is a focused blank editor; first save creates a loose file without 
   fireEvent.click(screen.getByLabelText("Settings"));
   expect(screen.getByText("Beepky 1.0.0-preview")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Dark" }));
-  fireEvent.change(screen.getByLabelText("Page width"), {
-    target: { value: "Wide" },
-  });
+  choose("Page width", "Wide");
   fireEvent.click(screen.getByLabelText("Close settings"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   act(() => menu({ payload: "save" }));
@@ -1981,8 +2034,10 @@ test("launch is a focused blank editor; first save creates a loose file without 
   expect(prefs).not.toContain("private text");
 });
 
-test("iCloud saves switch to the chosen file and incoming changes never replace a draft", async () => {
-  const drive = "/Users/me/Library/Mobile Documents/com~apple~CloudDocs";
+test.each([
+  "/Users/me/Library/Mobile Documents/com~apple~CloudDocs",
+  "/Users/me/Library/CloudStorage/GoogleDrive-me@example.com/My Drive",
+])("Save as and Add location preserve drafts when %s syncs", async (drive) => {
   const root = { id: "cloud-file", path: `${drive}/Notes` };
   let synced = false;
   const original = { root: { id: "local", path: "/docs" }, path: "a.md" };
@@ -2007,12 +2062,12 @@ test("iCloud saves switch to the chosen file and incoming changes never replace 
   });
   render(<App />);
   await screen.findByText("Original");
-  fireEvent.click(screen.getByText("Save to iCloud Drive…"));
+  fireEvent.click(screen.getByText("Save as…"));
   await screen.findByTitle(`${root.path}/a.md`);
   expect(invoke).toHaveBeenCalledWith("save_destination", {
     name: "a.md",
-    icloud: true,
-    location: null,
+    location: original.root.id,
+    beside: original.path,
   });
   expect(invoke).toHaveBeenCalledWith("save_folder_file", {
     id: root.id,
@@ -2021,10 +2076,10 @@ test("iCloud saves switch to the chosen file and incoming changes never replace 
     version: null,
   });
   expect(JSON.parse(localStorage.getItem("workspace")!).locations).toEqual([]);
-  fireEvent.click(screen.getByLabelText("Show locations"));
-  fireEvent.click(screen.getByLabelText("Add iCloud Drive folder"));
+  addLocation();
   await screen.findByLabelText("Location settings for Notes");
-  expect(invoke).toHaveBeenCalledWith("open_folder", { icloud: true });
+  expect(screen.queryByLabelText("Add iCloud Drive folder")).toBeNull();
+  expect(invoke).toHaveBeenCalledWith("open_folder");
   fireEvent.click(screen.getByText("Source"));
   const source = screen.getByLabelText("Markdown source") as HTMLTextAreaElement;
   fireEvent.change(source, { target: { value: "my draft" } });
@@ -2039,7 +2094,7 @@ test("iCloud saves switch to the chosen file and incoming changes never replace 
   synced = true;
   fireEvent.focus(window);
   await screen.findByText("new.md");
-  await screen.findByText(/This file changed in iCloud Drive/);
+  await screen.findByText(/This file changed on disk/);
   expect(source.value).toBe("unsaved");
   vi.mocked(confirm).mockResolvedValueOnce(true);
   fireEvent.click(
@@ -2069,13 +2124,13 @@ test("New Markdown and CSV remember a loose file’s folder through cancelled sa
       name,
       location: root.id,
       beside: path,
-      icloud: false,
     });
   }
   expect(invoke).not.toHaveBeenCalledWith("share_draft", expect.anything());
 });
 
-test("Finder opens only the requested document and Save As requires approval for an existing target", async () => {
+test("Finder opens only the requested document on first launch and Save As requires approval for an existing target", async () => {
+  localStorage.clear();
   const original = { root: { id: "loose", path: "/docs" }, path: "a.md" };
   const copy = {
     root: { id: "copy", path: "/other" },

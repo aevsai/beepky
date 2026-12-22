@@ -8,6 +8,7 @@ import {
 import { flushSync } from "react-dom";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { isCsv } from "@beepky/ui/csv";
+import { SelectField } from "@beepky/ui/select";
 import {
   basename,
   canShareDraft,
@@ -295,16 +296,14 @@ export function ShareDialog({
       {locations.length ? (
         <>
           {locations.length > 1 ? (
-            <label>
-              Location
-              <select value={id} onChange={(e) => setId(e.target.value)}>
-                {locations.map((root) => (
-                  <option key={root.id} value={root.id}>
-                    {root.path}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SelectField
+              label="Location"
+              value={id}
+              onChange={setId}
+              options={Object.fromEntries(
+                locations.map(({ id, path }) => [id, path]),
+              )}
+            />
           ) : (
             <p title={locations[0].path}>
               Location: {basename(locations[0].path)}

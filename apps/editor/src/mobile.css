@@ -1,4 +1,8 @@
-.md-mobile {
+.md-mobile :is(.md-library, .md-comments) {
+  overscroll-behavior: none;
+}
+.md-app.md-mobile {
+  --menu-row: 44px;
   --top: env(safe-area-inset-top, 0px);
   --right: env(safe-area-inset-right, 0px);
   --bottom: env(safe-area-inset-bottom, 0px);
@@ -22,7 +26,6 @@
   border: 0;
   border-right: 1px solid var(--border);
   overflow: auto;
-  overscroll-behavior: contain;
 }
 .md-mobile dialog.md-library {
   margin: 0;
@@ -214,12 +217,6 @@
     backdrop-filter: none;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .md-mobile
-    :is(.md-bubble, .md-page header button, .md-pager button):enabled:active {
-    scale: 0.96;
-  }
-}
 .md-mobile-path {
   display: flex;
   flex: 1;
@@ -329,7 +326,8 @@
   margin: 0;
   font-size: 19px;
 }
-.md-pair :is(input, select) {
+.md-pair input,
+.md-mobile .md-pair button.md-select {
   color: inherit;
   background: var(--background);
   border: 1px solid var(--border);
@@ -339,6 +337,15 @@
   font-size: 16px;
   width: 100%;
   margin-block: 4px;
+}
+.md-mobile :is(.md-select-menu, [popover]) {
+  font-size: 16px;
+}
+.md-mobile .md-select-menu {
+  border-radius: 14px;
+}
+.md-mobile .md-select-menu [role="option"] {
+  border-radius: 9px;
 }
 .md-pair footer {
   display: flex;

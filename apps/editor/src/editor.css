@@ -1,3 +1,30 @@
+/* Keep momentum inside each pane without rubber-banding at its edges. */
+html,
+body,
+dialog,
+[popover],
+textarea,
+.md-prose,
+.md-sidebar-scroll,
+.md-docs nav,
+.md-outline,
+.md-search-results,
+.md-agent-apps,
+.md-agent [role="status"],
+.md-git fieldset,
+.md-git pre,
+.md-version-preview,
+.md-version-grid,
+.md-select-menu {
+  overscroll-behavior: none;
+}
+.md-path,
+.md-prose :is(pre, .tableWrapper, .file-embed, [data-type="block-math"]) {
+  overscroll-behavior-x: none;
+}
+.md-app {
+  --menu-row: 36px;
+}
 .md-app,
 .md-page {
   display: flex;
@@ -81,7 +108,7 @@
 .md-app summary:hover {
   background: var(--hover);
 }
-:is(.md-app, .md-page) :is(button, input, summary, select):focus-visible {
+:is(.md-app, .md-page) :is(button, input, summary):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
@@ -265,6 +292,7 @@
 }
 .md-page [popover],
 #md-scope-options,
+.md-select-menu,
 .md-settings {
   color: inherit;
   background: var(--surface-2);
@@ -278,20 +306,70 @@
   max-height: calc(100dvh - 52px);
   overflow: auto;
   padding: 4px;
-  width: 194px;
+  width: min(224px, calc(100vw - 28px));
 }
 .md-page [popover] button,
-#md-scope-options button {
+#md-scope-options button,
+.md-select-menu [role="option"] {
+  display: flex;
+  align-items: center;
   justify-content: flex-start;
   width: 100%;
-  height: 30px;
-  gap: 8px;
-  padding-inline: 8px;
+  height: auto;
+  min-height: var(--menu-row);
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-weight: 500;
+  text-align: left;
+  user-select: none;
 }
-@media (max-height: 380px) {
-  .md-page .md-actions [popover] button {
-    height: 28px;
-  }
+.md-app button:is(.md-select, .md-search-scope) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--menu-row);
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  color: var(--foreground);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.md-app button.md-select:disabled,
+.md-app button.md-search-scope:disabled,
+.md-select-menu [data-disabled] {
+  color: var(--muted-foreground);
+  opacity: 0.65;
+}
+.md-app button.md-select[data-popup-open],
+.md-select-menu [data-highlighted] {
+  background: var(--selected);
+  color: var(--selected-foreground);
+}
+.md-select > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.md-select > svg,
+.md-search-scope > svg {
+  color: var(--muted-foreground);
+}
+.md-select-menu {
+  min-width: min(var(--anchor-width), var(--available-width));
+  max-width: min(440px, var(--available-width));
+  max-height: min(360px, var(--available-height));
+  overflow: auto;
+  padding: 4px;
+}
+.md-select-menu [role="option"] {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  cursor: default;
+}
+.md-select-menu svg {
+  display: block;
 }
 .md-app [role="alert"] {
   flex-wrap: wrap;
@@ -471,24 +549,6 @@
 .md-branch {
   margin-left: 16px;
 }
-.md-children {
-  display: grid;
-  grid-template-rows: 1fr;
-}
-.md-children > div {
-  overflow: hidden;
-}
-.md-children[inert] {
-  grid-template-rows: 0fr;
-  opacity: 0;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .md-children {
-    transition:
-      grid-template-rows 200ms cubic-bezier(0.23, 1, 0.32, 1),
-      opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
-  }
-}
 .md-app .md-locations p {
   color: var(--muted-foreground);
   margin: 4px 8px 12px;
@@ -541,7 +601,7 @@
   padding: 4px 14px 10px;
   border-bottom: 1px solid var(--border);
 }
-.md-search-scope {
+.md-app button.md-search-scope {
   margin-left: auto;
   max-width: 60%;
 }
@@ -576,7 +636,6 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  overscroll-behavior: contain;
   scrollbar-gutter: stable;
   padding: 4px 8px;
 }
@@ -860,9 +919,15 @@
     max-height: 96dvh;
   }
 }
-.md-mcp select {
-  min-width: 0;
-  max-width: 80%;
+.md-settings label:has(.md-select) {
+  gap: 12px;
+  padding-block: 8px;
+}
+.md-app .md-options .md-select {
+  width: 56%;
+}
+.md-mcp-copy label:has(.md-select) {
+  padding: 0;
 }
 .md-app .md-mcp .md-install {
   height: 32px;
@@ -1059,11 +1124,11 @@
   font-weight: 500;
   padding-block: 12px;
 }
-.md-settings label + label {
+.md-settings label ~ label {
   border-top: 1px solid var(--border);
 }
-.md-default-app button:enabled,
-.md-settings select {
+.md-default-app button:enabled {
+  min-height: var(--menu-row);
   font: inherit;
   color: inherit;
   background: var(--surface-1);
@@ -1201,7 +1266,6 @@
 }
 .md-docs nav {
   overflow: auto;
-  overscroll-behavior: contain;
   scrollbar-width: none;
 }
 .md-page .md-docs > button {
@@ -1312,7 +1376,6 @@
   max-height: calc(100% - 64px);
   color: var(--muted-foreground);
   overflow: auto;
-  overscroll-behavior: contain;
   scrollbar-width: none;
 }
 @media (width >= 784px) {

@@ -25,6 +25,7 @@ import {
 import { DocumentEditor } from "./DocumentEditor";
 import { useMobileShare, type Note } from "./MobileShare";
 import { documentLabel, SidebarDivider } from "./Workspace";
+import { useWelcomeNote } from "./welcome";
 import "./mobile.css";
 
 type Page = {
@@ -46,7 +47,17 @@ const blank: Page = {
 const iconModes = ["Line icons", "Emoji", "No icons"] as const;
 
 export function MobileEditor() {
-  const [pages, setPages] = useState<Page[]>([blank]);
+  const welcome = useWelcomeNote("mobile");
+  const [pages, setPages] = useState<Page[]>(() => [
+    welcome
+      ? {
+          id: 0,
+          name: welcome.name,
+          saved: welcome.content,
+          draft: welcome.content,
+        }
+      : blank,
+  ]);
   const [index, setIndex] = useState(0);
   const nextId = useRef(1);
   const [busy, setBusy] = useState(false);

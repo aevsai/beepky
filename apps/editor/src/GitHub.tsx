@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SelectField } from "@beepky/ui/select";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import { ArrowLeft, GitPullRequest } from "lucide-react";
 import { Avatar, git, type Profile, type Project } from "./Versions";
@@ -359,17 +360,18 @@ export function GitHub({
           )}
         </details>
       ))}
-      <label>
-        Response
-        <select value={event} onChange={(e) => setEvent(e.target.value)}>
-          <option value="comment">Comment</option>
-          <option value="COMMENT">Review</option>
-          <option value="APPROVE" disabled={partial}>
-            Approve
-          </option>
-          <option value="REQUEST_CHANGES">Request changes</option>
-        </select>
-      </label>
+      <SelectField
+        label="Response"
+        value={event}
+        onChange={setEvent}
+        disabledValue={partial ? "APPROVE" : undefined}
+        options={{
+          comment: "Comment",
+          COMMENT: "Review",
+          APPROVE: "Approve",
+          REQUEST_CHANGES: "Request changes",
+        }}
+      />
       <textarea
         rows={4}
         aria-label="Response to pull request"

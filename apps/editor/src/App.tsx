@@ -15,7 +15,6 @@ import { confirm } from "@tauri-apps/plugin-dialog";
 import {
   ArrowDownCircle,
   ChevronDown,
-  Cloud,
   FileSearch,
   GitBranch,
   Plug,
@@ -51,12 +50,13 @@ import {
 import { ShareDialog, useSharedDraft } from "./SharedDraft";
 import { navigationShortcuts } from "./navigation-shortcuts";
 import { useUpdater } from "./useUpdater";
+import { useWelcomeNote } from "./welcome";
 import {
   basename,
   Breadcrumbs,
   canShareDraft,
   fullPath,
-  inICloudDrive,
+  inCloudStorage,
   locationIcon,
   mac,
   McpDialog,
@@ -72,7 +72,7 @@ import {
   type Target,
 } from "./Workspace";
 
-const blankCsv = ",,\n,,\n,,\n";
+const blankCsv = { name: "Untitled.csv", content: ",,\n,,\n,,\n" };
 type FileData = { content: string; version: string };
 type Document = Target & FileData & { bookPath?: string };
 
@@ -209,27 +209,29 @@ export function App() {
   const [revision, setRevision] = useState(0);
   const [file, setFile] = useState<Document>();
   const [session, setSession] = useState(0);
-  const [draft, setDraft] = useState("");
+  const welcome = useWelcomeNote("desktop");
+  const [template, setTemplate] = useState(welcome);
+  const [draft, setDraft] = useState(template?.content ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const incoming = useRef<Target[]>([]);
-  const [newCsv, setNewCsv] = useState(false);
   const [origin, setOrigin] = useState<{ beside: Target; name?: string }>();
   const [saving, setSaving] = useState(false);
   const dirty =
-    !!origin?.name || (file?.content ?? (newCsv ? blankCsv : "")) !== draft;
+    !!origin?.name || (file?.content ?? template?.content ?? "") !== draft;
   const name = file
     ? basename(file.path)
-    : (origin?.name ?? (newCsv ? "Untitled.csv" : "Untitled"));
+    : (origin?.name ?? template?.name ?? "Untitled");
+  const newCsv = !file && !origin?.name && isCsv(name);
   const current = file && fullPath(file);
   const pinned = pins.some((item) => fullPath(item) === current);
 
   // Refresh listings, but never replace a draft or its undo history on focus.
   const [cloudRevision, setCloudRevision] = useState(0);
-  const cloudFolders = locations.some((root) => inICloudDrive(root.path));
+  const cloudFolders = locations.some((root) => inCloudStorage(root.path));
   useEffect(() => {
-    const cloudFile = file && inICloudDrive(fullPath(file)) ? file : undefined;
+    const cloudFile = file && inCloudStorage(fullPath(file)) ? file : undefined;
     if (!cloudFile && !cloudFolders) return;
     let active = true;
     const check = async () => {
@@ -241,9 +243,9 @@ export function App() {
         const { version } = await readFile(cloudFile);
         if (version === cloudFile.version) return;
         notice =
-          "This file changed in iCloud Drive. Reload to see the changes or use Save as to keep your draft.";
+          "This file changed on disk. Reload to see the changes or use Save as to keep your draft.";
       } catch (cause) {
-        notice = `Couldn’t check iCloud Drive. ${String(cause)}`;
+        notice = `Couldn’t check for changes on disk. ${String(cause)}`;
       }
       if (active && !pending.current) setError((message) => message || notice);
     };
@@ -316,7 +318,7 @@ export function App() {
   const { book, rememberListing, resumeBook } = useBook(
     projectFile,
     workspace,
-    location && inICloudDrive(location.path) ? revision + cloudRevision : revision,
+    location && inCloudStorage(location.path) ? revision + cloudRevision : revision,
     update,
   );
   // Reserve writing space on both sides of the window center, not the pane center.
@@ -369,7 +371,8 @@ export function App() {
     if (document && fullPath(document) === current) sharing.reset();
     else sharing.switched();
     setGit(undefined);
-    setNewCsv(csv);
+    const next = csv ? blankCsv : undefined;
+    setTemplate(next);
     setOrigin(undefined);
     setBrowsing(false);
     setReveal(undefined);
@@ -377,7 +380,7 @@ export function App() {
     setFindRequest(undefined);
     setSearch(undefined);
     setFile(document);
-    setDraft(document?.content ?? (csv ? blankCsv : ""));
+    setDraft(document?.content ?? next?.content ?? "");
     setSession((value) => value + 1);
     if (window.innerWidth < 760) showSidebar(false);
   }
@@ -469,8 +472,8 @@ export function App() {
     await open({ ...target, bookPath }, false, anchor);
   }
 
-  async function addLocation(icloud = false) {
-    const root = await invoke<Location | null>("open_folder", { icloud });
+  async function addLocation() {
+    const root = await invoke<Location | null>("open_folder");
     if (!root) return;
     const existing = locations.find((item) => item.id === root.id);
     update({
@@ -514,20 +517,18 @@ export function App() {
     });
   }
 
-  async function save(action: "save" | "save-as" | "save-icloud" = "save") {
+  async function save(action: "save" | "save-as" = "save") {
     const as = action !== "save";
     if (reviewing)
       throw Error("Accept or discard the assistant changes before saving.");
     if (file && !as && !dirty) return;
     let target: (Target & { version?: string }) | null = file ?? null;
     if (!file || as) {
-      const beside =
-        action === "save-icloud" ? undefined : (file ?? origin?.beside);
+      const beside = file ?? origin?.beside;
       target = await invoke<(Target & { version?: string }) | null>(
         "save_destination",
         {
-          name: file || newCsv || origin?.name ? name : "Untitled.md",
-          icloud: action === "save-icloud",
+          name: file || template || origin?.name ? name : "Untitled.md",
           location: beside?.root.id ?? locations[0]?.id ?? null,
           beside: beside?.path,
         },
@@ -638,13 +639,12 @@ export function App() {
         })
         .catch((cause) => setError(String(cause)));
     }
-    if (action === "save" || action === "save-as" || action === "save-icloud")
+    if (action === "save" || action === "save-as")
       void run(() => save(action), true);
     if (action === "new" || action === "new-csv")
       newDocument(action === "new-csv");
     if (action === "open") pick();
-    if (action === "add-location" || action === "add-icloud")
-      void run(() => addLocation(action === "add-icloud"));
+    if (action === "add-location") void run(addLocation);
     if (action === "settings" || action === "check-updates") setSettings(true);
     if (action === "check-updates") void updater.perform("check");
     if (action === "small-window") toggleWindow();
@@ -807,7 +807,7 @@ export function App() {
               revision,
               open: (target) => void run(() => open(target)),
             }}
-            add={(icloud) => void run(() => addLocation(icloud))}
+            add={() => void run(addLocation)}
             pick={pick}
             remove={(root) => void run(() => disconnect(root))}
           />
@@ -816,7 +816,7 @@ export function App() {
           <DocumentEditor
             key={session}
             name={name}
-            newCsv={newCsv && !file && !origin?.name}
+            newCsv={newCsv}
             title={current}
             breadcrumbs={
               !file && !dirty && !newCsv ? (
@@ -1030,15 +1030,6 @@ export function App() {
                   <Save />
                   Save as…
                 </button>
-                {mac && (
-                  <button
-                    title="Save a copy and keep editing it in iCloud Drive"
-                    onClick={() => void run(() => save("save-icloud"), true)}
-                  >
-                    <Cloud />
-                    Save to iCloud Drive…
-                  </button>
-                )}
                 {file && (
                   <>
                     <button

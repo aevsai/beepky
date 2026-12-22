@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { isCsv } from "@beepky/ui/csv";
+import { SelectField } from "@beepky/ui/select";
 import { History, Unplug, Plug } from "lucide-react";
 import { draftFilename, propose, type DraftRequest } from "./SharedDraft";
 
@@ -379,21 +380,12 @@ export function useMobileShare(
             </>
           ) : (
             <>
-              <label>
-                Permission{" "}
-                <select
-                  value={mode}
-                  onChange={(event) =>
-                    setMode(event.target.value as Permission)
-                  }
-                >
-                  {Object.entries(permissions).map(([key, title]) => (
-                    <option key={key} value={key}>
-                      {title}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <SelectField
+                label="Permission"
+                value={mode}
+                options={permissions}
+                onChange={(value) => setMode(value as Permission)}
+              />
               <p>
                 {mode === "live"
                   ? "The assistant can replace this draft without review. "

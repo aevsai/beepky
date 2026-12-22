@@ -1,5 +1,7 @@
 # Using Beepky
 
+On first launch, **Welcome to Beepky.md** opens as an editable note unless you opened a file directly. Choose **⋯ → Save as…** to keep it, or **New document** to start fresh. Later launches start in **Untitled**.
+
 1. Start typing in **Untitled**. **Save** (⌘S) chooses a destination the first time. **New document** (⌘N) and **New CSV** start a blank draft. The first Save opens in the previous file’s folder, just like **Save as…**. You can choose a different destination. **File actions (⋯) → Settings** (⌘,) changes appearance, text size and writing width without closing the draft. The title bar shows **Save** only for unsaved changes or a pending save. Choose **⋯ → Source** to inspect the file, then **Editor** to return. **File actions → Open in small window** (⇧⌘K) floats the same editor above other apps. Use the expand button or the same shortcut to restore the previous window and sidebar.
 2. Toggle the sidebar with **⌘E** or the sidebar icon next to the window controls. Hold **⌘** to see shortcuts. **⌘1–9** activate the first nine visible navigation rows, starting in Locations, then folder pages and the outline. Use **Open file…** (⌘O) for a single document, or **Locations → Add location…** (⇧⌘O) for a folder. Add another with **+**. The filter beside **Locations** hides empty branches and skips folders with only one visible subfolder and no Markdown or CSV files. For example, `src/content/blog` and `src/content/draft` appear under `content`. Turn off the filter to see the full eligible tree. Breadcrumbs always show the real path. Drag the sidebar edge to resize it, or double-click to reset. Click the folder icon beside a location to set an emoji, choose a PNG, JPEG or WebP logo, or reset the icon. This only changes local preferences. Use **File actions** for pins, **Save as…** (⇧⌘S) and reload. The editor remembers locations, pins, recent paths and preferences, not file bodies.
 3. Edit, save, then check the diff on disk. Try a second edit in an external editor before saving here. The stale save must fail and leave the draft available to copy or reload.
@@ -34,13 +36,11 @@ Install and open the bundled app on macOS 12 or later. These settings are indepe
 - **Double-click:** In Beepky, choose **Settings (⌘,) → Finder → Set as default** and confirm if macOS asks. This applies to `.md` and `.markdown`, not CSV. To switch back, select a Markdown file in Finder and choose **Get Info → Open with → Change All**.
 - **Preview:** Select a Markdown file in Finder and press **Space**. If another preview appears, enable Beepky under **System Settings → General → Login Items & Extensions → Quick Look** and disable other Markdown preview extensions if needed. Quick Look reads only the saved file (up to 512 KiB). It shows image descriptions instead of loading images and displays raw HTML as text.
 
-## iCloud Drive
+## Synced folders on Mac
 
-Enable iCloud Drive in macOS System Settings. No Git repository or GitHub account is needed.
+Choose **Add location…** or **+** beside **Locations** and select a folder in iCloud Drive, Google Drive or another sync service available in Finder. To save a copy there, use **⋯ → Save as…**. Subsequent saves update the copy.
 
-- **File actions (⋯) → Save to iCloud Drive…** saves the current Markdown or CSV document to the destination you choose. If you start with a local file, the original stays where it was. Beepky switches to the iCloud copy, so **⌘S** updates that copy from then on.
-- To work with existing files, use the cloud button beside **Locations** or **File → Add iCloud Drive Folder…**. Choose the folder you want to open on each Mac. Disconnecting it only removes it from Beepky.
-- macOS syncs saved files, not unsaved drafts or Beepky settings. Check transfer status in Finder. When you return to Beepky, it checks the open iCloud file for changes. Choose **Reload from disk…** to see a newer version, or **Save as…** to keep your draft separately.
+Your sync service handles saved files, not unsaved drafts or Beepky settings. Check transfer status in Finder. When you return to Beepky, it checks for changes in iCloud Drive and macOS File Provider folders under `~/Library/CloudStorage`. Choose **Reload from disk…** to see a newer version, or **Save as…** to keep your draft separately.
 
 ## Metadata, Git and local assistants
 

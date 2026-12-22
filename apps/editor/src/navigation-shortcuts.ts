@@ -50,7 +50,6 @@ export function navigationShortcuts(workspace: HTMLElement) {
     delay = undefined;
     observer.disconnect();
     hints.remove();
-    workspace.removeEventListener("transitionend", refresh);
     window.removeEventListener("scroll", refresh, true);
     window.removeEventListener("resize", refresh);
     clear();
@@ -89,7 +88,6 @@ export function navigationShortcuts(workspace: HTMLElement) {
   }
   function show() {
     workspace.after(hints);
-    workspace.addEventListener("transitionend", refresh);
     observer.observe(workspace, {
       childList: true,
       subtree: true,

@@ -90,16 +90,52 @@
 .rich-editor-surface li.task-item {
   display: flex;
   align-items: flex-start;
-  gap: 0.55em;
+  gap: 0.3em;
 }
 .rich-editor-surface li[data-type="taskItem"] > label {
-  margin-top: 0.28em;
+  /* Center on the first line even when a task wraps or has children. */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: max(24px, 1.6em);
+  height: 1lh;
+  margin-inline-start: -0.25em;
+  cursor: pointer;
   user-select: none;
 }
-.rich-editor-surface li[data-type="taskItem"] input[type="checkbox"] {
-  width: 1.05em;
-  height: 1.05em;
-  accent-color: var(--primary);
+.rich-editor-surface li[data-type="taskItem"] > label > input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  font: inherit;
+  margin: 0;
+  width: 1.1em;
+  height: 1.1em;
+  border: 1.5px solid var(--muted-foreground);
+  border-radius: 0.3em;
+  cursor: inherit;
+}
+.rich-editor-surface li[data-type="taskItem"] > label > input:checked {
+  border-color: var(--status-success-fg);
+  background: var(--status-success-fg);
+}
+.rich-editor-surface li[data-type="taskItem"] > label > input:checked::before {
+  content: "";
+  width: 0.32em;
+  height: 0.58em;
+  border: solid var(--background);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-0.06em) rotate(45deg);
+}
+.rich-editor-surface li[data-type="taskItem"] > label > input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .rich-editor-surface li[data-type="taskItem"] > label > input {
+    appearance: auto;
+  }
 }
 .rich-editor-surface li[data-type="taskItem"] > div {
   flex: 1;
