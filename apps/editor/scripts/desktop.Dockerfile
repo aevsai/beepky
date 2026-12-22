@@ -13,11 +13,17 @@ RUN set -eu; export DEBIAN_FRONTEND=noninteractive; \
         libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev; \
     for deb in /tmp/debs/*.deb; do dpkg-deb -x "$deb" /sysroot; done; \
     rm -rf /tmp/debs /var/lib/apt/lists/*
-# The Debian loader symlink is absolute; keep it within the cross sysroot.
-RUN set -eu; ln -sf ../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 /sysroot/lib64/ld-linux-x86-64.so.2; \
+# Keep absolute library symlinks inside the sysroot. Otherwise ld silently
+# falls back to static archives (notably libdbus-1.a) with extra dependencies.
+RUN set -eu; \
+    for link in /sysroot/lib64/*.so.* /sysroot/usr/lib/x86_64-linux-gnu/*.so; do \
+        dest=$(readlink "$link" || true); \
+        case "$dest" in /*) ln -sf "/sysroot$dest" "$link" ;; esac; \
+    done; \
     printf '%s\n' '#!/bin/sh' 'exec x86_64-linux-gnu-gcc --sysroot=/sysroot -Wl,-rpath-link,/sysroot/usr/lib/x86_64-linux-gnu:/sysroot/lib/x86_64-linux-gnu "$@"' >/usr/local/bin/linux-link; \
     chmod +x /usr/local/bin/linux-link; \
-    echo 'int main(){}' | linux-link -x c - -Wl,--no-as-needed -L/sysroot/usr/lib/x86_64-linux-gnu -lwebkit2gtk-4.1 -lgtk-3 -lxdo -lm -o /tmp/link-test
+    echo 'int main(){}' | linux-link -x c - -Wl,--no-as-needed -L/sysroot/usr/lib/x86_64-linux-gnu -lwebkit2gtk-4.1 -lgtk-3 -lxdo -ldbus-1 -lm -o /tmp/link-test; \
+    x86_64-linux-gnu-readelf -d /tmp/link-test | grep -q 'Shared library: \[libdbus-1.so'
 ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=linux-link \
     PKG_CONFIG_ALLOW_CROSS=1 \
     PKG_CONFIG_PATH_x86_64_unknown_linux_gnu=/sysroot/usr/lib/x86_64-linux-gnu/pkgconfig:/sysroot/usr/share/pkgconfig \
