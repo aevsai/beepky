@@ -8,6 +8,7 @@ import {
 import { flushSync } from "react-dom";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { isCsv } from "@beepky/ui/csv";
+import { posthog } from "./posthog";
 import { basename, type Location } from "./Workspace";
 
 export type DraftRequest = {
@@ -183,6 +184,9 @@ export function useSharedDraft(
     choose: () => setChoosing(true),
     share(id: string, path?: string) {
       setChoosing(false);
+      posthog.capture("draft_shared", {
+        has_path: path !== undefined,
+      });
       setLive({
         id,
         path,

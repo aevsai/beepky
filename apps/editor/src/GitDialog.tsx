@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirm } from "@tauri-apps/plugin-dialog";
+import { posthog } from "./posthog";
 import {
   ArrowLeft,
   ChevronRight,
@@ -568,6 +569,7 @@ export function GitDialog({
                             expected,
                             message: message.trim(),
                           });
+                          posthog.capture("version_saved");
                           setMessage("");
                           setStatus("Version saved locally.");
                           await load();

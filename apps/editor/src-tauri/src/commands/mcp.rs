@@ -9,6 +9,7 @@ use rmcp::{
     service::RequestContext,
 };
 use serde_json::{Value, json};
+use std::sync::Arc;
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
@@ -21,12 +22,30 @@ struct Documents {
 #[tokio::main(flavor = "current_thread")]
 pub async fn serve(store: FolderStore, id: String) -> Result<(), Box<dyn std::error::Error>> {
     store.root_path(&id)?;
-    Documents { store, id }
-        .serve(rmcp::transport::stdio())
-        .await?
-        .waiting()
-        .await?;
-    Ok(())
+    // A blank token makes a disabled client. Analytics must never stop the server from booting.
+    let token = std::env::var("POSTHOG_PROJECT_TOKEN").unwrap_or_default();
+    let host = std::env::var("POSTHOG_HOST").unwrap_or_default();
+    if token.is_empty() {
+        eprintln!("POSTHOG_PROJECT_TOKEN is not set. MCP analytics are disabled.");
+    }
+    let posthog = Arc::new(if host.is_empty() {
+        posthog::client(token.as_str()).await
+    } else {
+        posthog::client((token.as_str(), host.as_str())).await
+    });
+    let server = posthog::mcp::instrument(Documents { store, id }, posthog.clone());
+    let result: Result<(), Box<dyn std::error::Error>> = async {
+        server
+            .serve(rmcp::transport::stdio())
+            .await?
+            .waiting()
+            .await?;
+        Ok(())
+    }
+    .await;
+    // Send queued events before the process exits.
+    posthog.shutdown().await;
+    result
 }
 
 #[tauri::command]

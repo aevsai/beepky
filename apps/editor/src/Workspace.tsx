@@ -13,6 +13,7 @@ import {
 } from "@beepky/ui/location-icon";
 import { invoke } from "@tauri-apps/api/core";
 import { isCsv } from "@beepky/ui/csv";
+import { posthog } from "./posthog";
 import { FileBadge, type TeamTree } from "./Versions";
 import {
   BookOpen,
@@ -857,6 +858,14 @@ export function McpDialog({
         client,
       });
       if (created === null) return;
+      posthog.capture("mcp_installed", {
+        client,
+        already_installed: !created,
+      });
+      posthog.logger.info("mcp client install finished", {
+        client,
+        already_installed: !created,
+      });
       const next =
         client === "Pi"
           ? "Run /reload in Pi."
@@ -865,6 +874,7 @@ export function McpDialog({
             : `Quit and reopen ${client}.`;
       setMessage(`${created ? "Installed" : "Already installed"}. ${next}`);
     } catch (e) {
+      posthog.logger.error("mcp client install failed", { client });
       setError(String(e));
     } finally {
       setBusy(false);

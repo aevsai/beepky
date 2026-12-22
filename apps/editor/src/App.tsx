@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { FileImageLoader } from "@beepky/ui/rich-editor";
 import { isCsv } from "@beepky/ui/csv";
+import { posthog } from "./posthog";
 import { DocumentEditor } from "./DocumentEditor";
 import { SearchDialog } from "./SearchDialog";
 import { GitDialog, type GitRequest } from "./GitDialog";
@@ -372,6 +373,10 @@ export function App() {
     const root = await invoke<Location | null>("open_folder");
     if (!root) return;
     const existing = locations.find((item) => item.id === root.id);
+    posthog.capture("location_added", {
+      already_connected: !!existing,
+      locations_count: existing ? locations.length : locations.length + 1,
+    });
     update({
       locations: [
         existing ?? root,
@@ -406,6 +411,9 @@ export function App() {
     )
       return;
     await invoke("disconnect_folder", { id: root.id });
+    posthog.capture("location_disconnected", {
+      locations_count: locations.length - 1,
+    });
     if (team?.id === root.id) setTeam(undefined);
     if (live?.id === root.id) sharing.stop();
     if (active) show();
@@ -456,6 +464,16 @@ export function App() {
       content: draft,
       version: target.version ?? null,
     });
+    posthog.capture("document_saved", {
+      is_new_file: !file,
+      save_as: as,
+      format: isCsv(path) ? "csv" : "markdown",
+    });
+    posthog.logger.info("document saved", {
+      is_new_file: !file,
+      save_as: as,
+      format: isCsv(path) ? "csv" : "markdown",
+    });
     // Commit the snapshot, never reset text typed while the save was in flight.
     setFile({
       root,
@@ -494,7 +512,12 @@ export function App() {
 
   function newDocument(csv = false) {
     void run(async () => {
-      if (await canLeave()) show(undefined, csv);
+      if (await canLeave()) {
+        show(undefined, csv);
+        posthog.capture("document_created", {
+          format: csv ? "csv" : "markdown",
+        });
+      }
     });
   }
 
@@ -731,6 +754,9 @@ export function App() {
                     accept: live.preview
                       ? undefined
                       : () => {
+                          posthog.capture("draft_proposal_accepted", {
+                            changes: live.changes,
+                          });
                           sharing.stop();
                           setDraft(reviewText);
                           setSession((value) => value + 1);
