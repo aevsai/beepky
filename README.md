@@ -26,6 +26,10 @@ pnpm build:beepky                  # static website in apps/beepky/dist
 
 The website shows no installer link unless `PUBLIC_BEEPKY_DMG_URL` points to a public HTTPS download at build time. The demo’s download button only exports a local Markdown file.
 
+## Website deployment
+
+Cloudflare Workers Static Assets serves `apps/beepky/dist` at `beepky.app`. For Workers Builds, connect `aevsai/beepky`, select `main`, and keep the repository root as the working directory. Use `pnpm build:beepky` for the build command (the default `pnpm build` builds the desktop app) and `npx wrangler@4.99.0 deploy` for the deploy command. No signing credentials or app secrets are needed. Keep production deployments restricted to `main`.
+
 ## Test
 
 ```sh

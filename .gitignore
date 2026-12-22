@@ -2,6 +2,9 @@ node_modules/
 dist/
 target/
 .astro/
+.wrangler/
+.dev.vars
+.dev.vars.*
 .pnpm-store/
 .DS_Store
 *.log
