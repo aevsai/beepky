@@ -1,5 +1,11 @@
 import { createRoot } from "react-dom/client";
 import "./main.css";
-import { App } from "./App";
 
-createRoot(document.getElementById("root")!).render(<App />);
+const root = createRoot(document.getElementById("root")!);
+if (import.meta.env.TAURI_ENV_PLATFORM === "ios") {
+  void import("./MobileEditor").then(({ MobileEditor }) =>
+    root.render(<MobileEditor />),
+  );
+} else {
+  void import("./App").then(({ App }) => root.render(<App />));
+}

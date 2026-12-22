@@ -270,6 +270,7 @@ export function DocumentEditor({
   review,
   breadcrumbs,
   navigation,
+  compact = false,
   outlineButton,
   findRequest,
   onLink,
@@ -291,6 +292,7 @@ export function DocumentEditor({
   review?: Review;
   breadcrumbs?: ReactNode;
   navigation?: ReactNode;
+  compact?: boolean;
   outlineButton?: Ref<HTMLButtonElement>;
   findRequest?: { query?: string };
   onLink?: (href: string, wiki?: string) => void;
@@ -303,7 +305,7 @@ export function DocumentEditor({
   const outlineId = useId();
   const [outline, setOutline] = useState<HTMLDivElement | null>(null);
   const [contents, setContents] = useState<HTMLElement | null>(null);
-  const [visible, setVisible] = useState(true);
+  const [visible, setVisible] = useState(!compact);
   const page = useRef<HTMLElement>(null);
   const [area, setArea] = useState<HTMLTextAreaElement | null>(null);
   const [editor, setEditor] = useState<RichEditorInstance | null>(null);
@@ -339,6 +341,17 @@ export function DocumentEditor({
     });
     return () => cancelAnimationFrame(frame);
   }, [jump]);
+  const findButton = (
+    <button
+      aria-label="Find in document"
+      title="Find in document (⌘F)"
+      aria-keyshortcuts="Meta+F"
+      onClick={() => setFind({})}
+    >
+      <Search />
+      {compact && "Find in document"}
+    </button>
+  );
   return (
     <>
       <section className="md-page" ref={page} aria-label={name}>
@@ -358,14 +371,7 @@ export function DocumentEditor({
             />
           )}
           <div className="md-actions" hidden={!!find || !!review}>
-            <button
-              aria-label="Find in document"
-              title="Find in document (⌘F)"
-              aria-keyshortcuts="Meta+F"
-              onClick={() => setFind({})}
-            >
-              <Search />
-            </button>
+            {!compact && findButton}
             {searchAction}
             {contents && (
               <button
@@ -410,6 +416,7 @@ export function DocumentEditor({
               onBeforeToggle={() => setInTable(!!editor?.isActive("table"))}
               onClick={(event) => event.currentTarget.hidePopover?.()}
             >
+              {compact && findButton}
               {!source && (
                 <button onClick={() => setSource(true)}>
                   <CodeXml />

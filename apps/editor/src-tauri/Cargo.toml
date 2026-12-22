@@ -6,10 +6,21 @@ description = "Local Markdown and CSV editor"
 edition.workspace = true
 license-file.workspace = true
 
+[lib]
+name = "beepky_mobile"
+crate-type = ["staticlib"]
+
 [build-dependencies]
 tauri-build = { version = "2.6.3", features = [] }
 
 [dependencies]
+tauri = { version = "2.11.5", features = [] }
+tauri-plugin-dialog = "=2.7.1"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+tempfile = "3"
+
+[target.'cfg(not(target_os = "ios"))'.dependencies]
 dirs = "6"
 beepky-folders.workspace = true
 rmcp = { version = "=3.9.0", default-features = false, features = ["server", "transport-io"] }
@@ -18,8 +29,6 @@ serde_json = { workspace = true, features = ["raw_value"] }
 toml = { version = "1.1", default-features = false, features = ["parse", "std"] }
 tokio.workspace = true
 uuid.workspace = true
-tauri = { version = "2.11.5", features = [] }
-tauri-plugin-dialog = "2"
 # 2.13+ requires a Tauri runtime that bypasses our patched Tao.
 tauri-plugin-updater = "~2.12.0"
 

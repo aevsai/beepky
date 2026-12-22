@@ -1388,23 +1388,27 @@ function LocationSettings({
 
 export function SidebarDivider({
   width,
+  min = 180,
   max,
+  reset = defaultWorkspace.sidebarWidth,
   resize,
 }: {
   width: number;
+  min?: number;
   max: number;
+  reset?: number;
   resize: (width: number) => void;
 }) {
   const drag = useRef<{ offset: number; width: number } | null>(null);
   const clamp = (value: number) =>
-    Math.round(Math.max(180, Math.min(max, value)));
+    Math.round(Math.max(min, Math.min(max, value)));
   return (
     <div
       className="md-divider"
       role="separator"
       aria-label="Resize sidebar"
       aria-orientation="vertical"
-      aria-valuemin={180}
+      aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={width}
       tabIndex={0}
@@ -1413,14 +1417,14 @@ export function SidebarDivider({
         const target = {
           ArrowLeft: width - 10,
           ArrowRight: width + 10,
-          Home: 180,
+          Home: min,
           End: max,
         }[event.key];
         if (target === undefined) return;
         event.preventDefault();
         resize(clamp(target));
       }}
-      onDoubleClick={() => resize(defaultWorkspace.sidebarWidth)}
+      onDoubleClick={() => resize(reset)}
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary) return;
         event.currentTarget.setPointerCapture(event.pointerId);

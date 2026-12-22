@@ -1,0 +1,20 @@
+{
+  "app": {
+    "windows": [{ "title": "Beepky" }],
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "editor-ios",
+          "windows": ["main"],
+          "permissions": ["dialog:allow-message"]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "iOS": { "minimumSystemVersion": "17.0" },
+    "resources": { "pi-editor.ts": null },
+    "fileAssociations": null
+  },
+  "plugins": { "updater": null }
+}

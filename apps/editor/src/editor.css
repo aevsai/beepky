@@ -1204,32 +1204,32 @@
   position: relative;
 }
 @media (width < 784px) {
-  .md-page .md-outline {
+  :where(.md-workspace) .md-page .md-outline {
     right: 4px;
     width: 24px;
     padding: 4px 0;
   }
-  .md-page .md-outline:is(:hover, :has(:focus-visible)) {
+  :where(.md-workspace) .md-page .md-outline:is(:hover, :has(:focus-visible)) {
     width: min(248px, 100% - 32px);
     border-radius: 10px;
     background: var(--surface-2);
     box-shadow: var(--shadow-lg);
   }
-  .md-page .md-outline button span {
+  :where(.md-workspace) .md-page .md-outline button span {
     display: block;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .md-page .md-outline:not(:hover, :has(:focus-visible)) button {
+  :where(.md-workspace) .md-page .md-outline:not(:hover, :has(:focus-visible)) button {
     height: 28px;
     padding: 0 !important;
   }
-  .md-outline:not(:hover, :has(:focus-visible)) button span {
+  :where(.md-workspace) .md-outline:not(:hover, :has(:focus-visible)) button span {
     position: absolute;
     clip-path: inset(50%);
     width: 1px;
   }
-  .md-outline:not(:hover, :has(:focus-visible)) button::before {
+  :where(.md-workspace) .md-outline:not(:hover, :has(:focus-visible)) button::before {
     content: "";
     display: block;
     position: static;
@@ -1240,7 +1240,7 @@
     background: currentColor;
     opacity: 0.5;
   }
-  .md-outline:not(:hover, :has(:focus-visible)) button[aria-current]::before {
+  :where(.md-workspace) .md-outline:not(:hover, :has(:focus-visible)) button[aria-current]::before {
     width: 16px;
     opacity: 1;
   }

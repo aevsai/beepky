@@ -67,6 +67,24 @@ pnpm build:editor:preview --debug  # separate Beepky Preview build
 pnpm build:beepky                  # static website in apps/beepky/dist
 ```
 
+### iPhone and iPad
+
+One universal app targets iOS and iPadOS 17 or later. On a Mac with full Xcode, install an iOS simulator runtime and the [Tauri iOS prerequisites](https://v2.tauri.app/start/prerequisites/#ios). The first run generates the Xcode project in `apps/editor/src-tauri/gen/apple/`.
+
+```sh
+pnpm dev:editor:ios                               # choose an iPhone or iPad simulator
+pnpm build:editor:ios --debug --target aarch64-sim # Apple silicon simulator
+pnpm build:editor:ios                             # unsigned device build
+```
+
+Under `apps/editor/src-tauri/gen/apple/build/`, the simulator build produces `arm64-sim/Beepky.app` and the device build produces `arm64/Beepky.ipa`. Installing on a device requires signing: set `APPLE_DEVELOPMENT_TEAM` and run `bash apps/editor/scripts/ios.sh build --export-method debugging`.
+
+**iPhone Duo** uses the same target. Build with [Xcode 27.1 or later](https://developer.apple.com/iphone-duo/prepare/) for edge-to-edge support and the Duo simulator. The outline switches between a scrollable row and a sidebar as the window resizes. Fold-specific positioning is an enhancement when WebKit exposes viewport segments.
+
+Choose **Open files…** in the Library or file menu to import up to 32 Markdown or CSV files at a time (512 KB each). The Library lists open copies, not the original Files folders. Tap the filename to change icons, or use the page count and arrows to switch documents. Drafts, pins and recent pages are session-only. Use **Save copy** for each edited document before quitting. Mobile doesn’t overwrite originals automatically or run desktop folder, Git, MCP or updater services.
+
+The Library opens as a drawer on narrow screens. At 600 points and wider it sits beside the editor. The Duo book layout starts at 30/70; drag the divider up to 60/40, or double-tap it to reset. Smaller windows reserve at least 360 points for the editor.
+
 <details>
 <summary>Website configuration, analytics, and deployment</summary>
 
@@ -91,7 +109,7 @@ Use a disposable folder for manual testing. Git operations are opt-in: trust the
 
 ## Project structure
 
-- [`apps/editor`](apps/editor) — React, Vite, and Tauri desktop app. [Native commands](apps/editor/src-tauri) handle macOS integration, Git, and MCP.
+- [`apps/editor`](apps/editor) — React, Vite, and Tauri desktop and mobile editor. [Native commands](apps/editor/src-tauri) handle macOS integration, Git, and MCP.
 - [`apps/beepky`](apps/beepky) — [beepky.app](https://beepky.app/), the Astro site and interactive demo.
 - [`packages/ui`](packages/ui) — shared editing components, Markdown and CSV conversion, styles, and fonts.
 - [`crates/beepky-folders`](crates/beepky-folders) — scoped file access, search, and conflict-checked writes.

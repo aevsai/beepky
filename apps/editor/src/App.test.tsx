@@ -19,6 +19,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { DocumentEditor } from "./DocumentEditor";
 import { App } from "./App";
+import { MobileEditor } from "./MobileEditor";
 import { ConflictReview } from "./GitDialog";
 import { selectedLines, teamTree } from "./Versions";
 import { patchLines } from "./GitHub";
@@ -70,6 +71,53 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+test("iOS exports the edited copy and keeps a cancelled save dirty", async () => {
+  vi.mocked(invoke)
+    .mockResolvedValueOnce([["Note.md", "Before"], ["Other.md", "Second"]])
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(true);
+  render(<MobileEditor />);
+  const library = within(screen.getByRole("complementary", { name: "Library" }));
+  fireEvent.click(library.getByLabelText("Open file"));
+  await screen.findByText("Before");
+  expect(invoke).toHaveBeenCalledWith("import_documents");
+  fireEvent.click(screen.getByText("Source"));
+  const field = await screen.findByLabelText("Markdown source");
+  fireEvent.change(field, { target: { value: "After" } });
+  await act(async () => fireEvent.click(screen.getByText("Save copy")));
+  expect(invoke).toHaveBeenLastCalledWith("export_document", {
+    name: "Note.md",
+    content: "After",
+  });
+  vi.mocked(confirm).mockResolvedValue(false);
+  await act(async () => fireEvent.click(screen.getByText("Close page")));
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(screen.getByDisplayValue("After")).toBe(field);
+  fireEvent.click(screen.getByLabelText("Next page"));
+  await screen.findByText("Second");
+  fireEvent.click(screen.getByLabelText("Previous page"));
+  await screen.findByText("After");
+  expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
+  await act(async () => fireEvent.click(screen.getByText("Save copy")));
+  expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
+  fireEvent.click(screen.getByText("New CSV"));
+  await screen.findByRole("region", { name: "Untitled.csv" });
+  expect(confirm).toHaveBeenCalledOnce();
+});
+
+test("the mobile library resizes without replacing the editor", () => {
+  render(<MobileEditor />);
+  const editor = screen.getByRole("region", { name: "Untitled.md" });
+  const divider = screen.getByRole("separator", { name: "Resize sidebar" });
+  const start = String(Math.round(window.innerWidth * 0.3));
+  expect(divider.getAttribute("aria-valuenow")).toBe(start);
+  fireEvent.keyDown(divider, { key: "End" });
+  expect(divider.getAttribute("aria-valuenow")).toBe(String(Math.round(window.innerWidth * 0.6)));
+  fireEvent.doubleClick(divider);
+  expect(divider.getAttribute("aria-valuenow")).toBe(start);
+  expect(screen.getByRole("region", { name: "Untitled.md" })).toBe(editor);
 });
 
 function addLocation() {
