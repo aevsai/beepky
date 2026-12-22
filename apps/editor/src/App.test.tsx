@@ -22,6 +22,7 @@ import { selectedLines, teamTree } from "./Versions";
 import { patchLines } from "./GitHub";
 
 let menu: (event: { payload: string }) => void;
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "1.0.0-preview" }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
   isTauri: () => true,
@@ -1256,11 +1257,14 @@ test("launch is a focused blank editor; first save creates a loose file without 
   );
   expect(screen.queryByRole("navigation")).toBeNull();
   expect(invoke).toHaveBeenCalledTimes(1);
+  expect(screen.getByAltText("Beepky").getAttribute("src")).toContain("preview/icon");
   fireEvent.click(screen.getByText("Source"));
   fireEvent.change(screen.getByLabelText("Markdown source"), {
     target: { value: "private text" },
   });
+  expect(screen.queryByAltText("Beepky")).toBeNull();
   fireEvent.click(screen.getByLabelText("Settings"));
+  expect(screen.getByText("Beepky 1.0.0-preview")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Dark" }));
   fireEvent.change(screen.getByLabelText("Page width"), {
     target: { value: "Wide" },

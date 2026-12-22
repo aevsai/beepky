@@ -7,6 +7,9 @@ import {
   type CSSProperties,
 } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { getVersion } from "@tauri-apps/api/app";
+import mainIcon from "../src-tauri/icons/icon.png";
+import previewIcon from "../src-tauri/icons/preview/icon.png";
 import { listen } from "@tauri-apps/api/event";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import {
@@ -103,6 +106,8 @@ export function App() {
     });
   }
   const [settings, setSettings] = useState(false);
+  const [version, setVersion] = useState("");
+  const icon = version.endsWith("-preview") ? previewIcon : mainIcon;
   const [mcp, setMcp] = useState(false);
   const [git, setGit] = useState<GitRequest>();
   const [team, setTeam] = useState<Team>();
@@ -576,6 +581,7 @@ export function App() {
   }, []);
   useEffect(() => {
     if (!isTauri()) return;
+    void getVersion().then(setVersion, console.error);
     const subscription = listen<string>("editor-action", ({ payload }) =>
       onAction(payload),
     );
@@ -691,7 +697,12 @@ export function App() {
             newCsv={newCsv && !file}
             title={current}
             breadcrumbs={
-              projectFile && (
+              !file && !dirty && !newCsv ? (
+                <strong data-tauri-drag-region>
+                  <img className="md-keycap" src={icon} width="23" height="23" alt="Beepky" />
+                  {name}
+                </strong>
+              ) : projectFile && (
                 <Breadcrumbs
                   target={projectFile}
                   reveal={(folder) => {
@@ -992,6 +1003,8 @@ export function App() {
       )}
       {settings && (
         <Settings
+          icon={icon}
+          version={version}
           workspace={workspace}
           update={update}
           close={() => setSettings(false)}

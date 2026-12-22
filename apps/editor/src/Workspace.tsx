@@ -108,10 +108,14 @@ export function useWorkspace() {
 }
 
 export function Settings({
+  icon,
+  version,
   workspace,
   update,
   close,
 }: {
+  icon: string;
+  version: string;
   workspace: Workspace;
   update: Update;
   close: () => void;
@@ -150,7 +154,11 @@ export function Settings({
       aria-labelledby="md-settings-title"
     >
       <header>
-        <h2 id="md-settings-title">Settings</h2>
+        <h2 id="md-settings-title" className="md-brand">
+          <img src={icon} width="38" height="38" alt="" />
+          <b>beepky<span>.</span></b>
+          Settings
+        </h2>
         <button
           aria-label="Close settings"
           title="Close settings"
@@ -199,6 +207,7 @@ export function Settings({
         {select("size", "Text size", ["Small", "Standard", "Large"])}
         {select("width", "Page width", ["Narrow", "Standard", "Wide"])}
       </div>
+      {version && <small className="md-version-label">Beepky {version}</small>}
     </dialog>
   );
 }
