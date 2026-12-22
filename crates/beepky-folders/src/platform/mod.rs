@@ -1,0 +1,773 @@
+//! Every descendant lookup is relative to an open directory.
+mod path;
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+pub use path::{absolute_path, open_absolute};
+use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, openat, statat, unlinkat};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::File,
+    io::{self, Read, Write},
+    os::unix::fs::MetadataExt,
+    path::PathBuf,
+};
+use uuid::Uuid;
+
+#[derive(Clone)]
+pub struct FolderStore(PathBuf);
+const MAX: usize = 512 * 1024;
+const READ: OFlags = OFlags::RDONLY
+    .union(OFlags::CLOEXEC)
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::NONBLOCK);
+
+#[derive(Serialize, Deserialize)]
+struct Grant {
+    path: PathBuf,
+    device: u64,
+    inode: u64,
+    // Single-file grants pin the parent directory across atomic file replacements,
+    // but never authorize listing it or accessing another name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    only: Option<String>,
+}
+
+impl FolderStore {
+    pub fn new(grants: PathBuf) -> Self {
+        Self(grants)
+    }
+
+    fn register(&self, path: &str) -> io::Result<Option<Value>> {
+        self.register_root(absolute_path(path)?, None)
+    }
+
+    fn register_root(&self, path: PathBuf, only: Option<String>) -> io::Result<Option<Value>> {
+        if !path.symlink_metadata()?.is_dir() {
+            return Ok(None);
+        }
+        let root = open_absolute(&path, true)?;
+        let meta = root.metadata()?;
+        if path.parent().is_none() || path.starts_with(&self.0) {
+            return Err(io::Error::other("Choose a document folder"));
+        }
+        let grant = Grant {
+            path,
+            device: meta.dev(),
+            inode: meta.ino(),
+            only,
+        };
+        std::fs::create_dir_all(&self.0)?;
+        if let Some(id) = self.matching_grants(&grant)?.first() {
+            return Ok(Some(json!({"id":id,"path":grant.path})));
+        }
+        let id = Uuid::new_v4().to_string();
+        let file = File::create_new(self.0.join(&id))?;
+        serde_json::to_writer(file, &grant)?;
+        Ok(Some(json!({"id":id,"path":grant.path})))
+    }
+
+    fn matching_grants(&self, target: &Grant) -> io::Result<Vec<String>> {
+        let mut ids = Vec::new();
+        for entry in std::fs::read_dir(&self.0)? {
+            let id = entry?.file_name().to_string_lossy().into_owned();
+            if self.grant(&id).is_ok_and(|g| {
+                g.path == target.path
+                    && g.device == target.device
+                    && g.inode == target.inode
+                    && g.only == target.only
+            }) {
+                ids.push(id);
+            }
+        }
+        Ok(ids)
+    }
+
+    pub fn root_path(&self, id: &str) -> io::Result<PathBuf> {
+        let grant = self.authorized(id, None)?;
+        Folder::open_root(&grant)?;
+        Ok(grant.path)
+    }
+
+    fn authorized(&self, id: &str, file: Option<&str>) -> io::Result<Grant> {
+        let grant = self.grant(id)?;
+        if grant.only.is_some() && grant.only.as_deref() != file {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Only the selected file is available",
+            ));
+        }
+        Ok(grant)
+    }
+    fn grant(&self, id: &str) -> io::Result<Grant> {
+        let id = Uuid::parse_str(id).map_err(io::Error::other)?;
+        let file = open_absolute(&self.0.join(id.to_string()), false)?;
+        Ok(serde_json::from_reader(file.take(16384))?)
+    }
+}
+
+fn child(dir: &File, name: &str, directory: bool) -> io::Result<File> {
+    let flags = if directory {
+        READ | OFlags::DIRECTORY
+    } else {
+        READ
+    };
+    let stat = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
+    let expected = if directory {
+        FileType::Directory
+    } else {
+        FileType::RegularFile
+    };
+    if FileType::from_raw_mode(stat.st_mode) != expected {
+        return Err(io::Error::other("Not a regular entry"));
+    }
+    let file = File::from(openat(dir, name, flags, Mode::empty())?);
+    let meta = file.metadata()?;
+    if meta.dev() != dir.metadata()?.dev() || (!directory && (!meta.is_file() || meta.nlink() != 1))
+    {
+        return Err(io::Error::other("Linked files and mounts aren't supported"));
+    }
+    Ok(file)
+}
+
+fn text(file: File, max: usize) -> io::Result<String> {
+    if file.metadata()?.len() > max as u64 {
+        return Err(io::Error::other("File too large"));
+    }
+    let mut body = String::new();
+    file.take(max as u64 + 1).read_to_string(&mut body)?;
+    if body.len() > max || body.contains('\0') {
+        return Err(io::Error::other("Expected a small UTF-8 text file"));
+    }
+    Ok(body)
+}
+
+struct Folder {
+    dir: File,
+    path: PathBuf,
+    rules: Vec<Gitignore>,
+}
+impl Folder {
+    fn open_root(grant: &Grant) -> io::Result<File> {
+        let dir = open_absolute(&grant.path, true)?;
+        let meta = dir.metadata()?;
+        if (meta.dev(), meta.ino()) != (grant.device, grant.inode) {
+            return Err(io::Error::other("Folder changed. Open it again."));
+        }
+        Ok(dir)
+    }
+    fn open(grant: Grant) -> io::Result<Self> {
+        Self::new(Self::open_root(&grant)?, PathBuf::new(), vec![])
+    }
+    fn new(dir: File, path: PathBuf, mut rules: Vec<Gitignore>) -> io::Result<Self> {
+        match child(&dir, ".gitignore", false) {
+            Ok(file) => {
+                let mut builder = GitignoreBuilder::new(&path);
+                builder.case_insensitive(true).map_err(io::Error::other)?;
+                for line in text(file, 65536)?.lines() {
+                    builder.add_line(None, line).map_err(io::Error::other)?;
+                }
+                rules.push(builder.build().map_err(io::Error::other)?);
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e),
+        }
+        Ok(Self { dir, path, rules })
+    }
+    fn allowed(&self, name: &str, directory: bool) -> bool {
+        if name.is_empty()
+            || name.starts_with('.')
+            || name.contains(['/', '\\'])
+            || name.chars().any(char::is_control)
+            || matches!(
+                name.to_ascii_lowercase().as_str(),
+                "node_modules"
+                    | "target"
+                    | "dist"
+                    | "build"
+                    | "vendor"
+                    | "coverage"
+                    | "__pycache__"
+                    | "venv"
+                    | "out"
+                    | "deriveddata"
+            )
+        {
+            return false;
+        }
+        let path = self.path.join(name);
+        if path.as_os_str().len() > 2048 {
+            return false;
+        }
+        for rule in self.rules.iter().rev() {
+            let m = rule.matched(&path, directory);
+            if !m.is_none() {
+                return !m.is_ignore();
+            }
+        }
+        true
+    }
+    fn descend(&self, name: &str) -> io::Result<Self> {
+        if !self.allowed(name, true) || self.path.components().count() >= 24 {
+            return Err(io::Error::other("Invalid or ignored directory"));
+        }
+        Self::new(
+            child(&self.dir, name, true)?,
+            self.path.join(name),
+            self.rules.clone(),
+        )
+    }
+    fn resolve(mut self, path: &str) -> io::Result<Self> {
+        if !path.is_empty() {
+            for part in path.split('/') {
+                self = self.descend(part)?;
+            }
+        }
+        Ok(self)
+    }
+    fn parent(self, path: &str) -> io::Result<(Self, &str)> {
+        let (prefix, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let dir = self.resolve(prefix)?;
+        if path.starts_with('/') || !dir.allowed(name, false) {
+            return Err(io::Error::other("Invalid or ignored file"));
+        }
+        Ok((dir, name))
+    }
+    fn read(self, path: &str) -> io::Result<Value> {
+        let (dir, name) = self.parent(path)?;
+        let body = text(child(&dir.dir, name, false)?, MAX)?;
+        Ok(json!({"path":path,"content":body,"version":version(&body)}))
+    }
+    // Probes return the first folder with an editor file or multiple visible
+    // branches. Empty subtrees contribute no row; no file bodies are read.
+    fn scan(&self, scan: &mut Scan, probe: bool) -> io::Result<Option<PathBuf>> {
+        let mut only_child = None;
+        let (editor, titles, hide_empty) = match scan.kind {
+            Listing::All => (false, false, false),
+            Listing::FileNames { titles } => (true, titles, false),
+            Listing::Wiki { .. } => (true, false, false),
+            Listing::Editor { titles, hide_empty } => (true, titles, hide_empty),
+        };
+        let names_only = matches!(scan.kind, Listing::FileNames { .. } | Listing::Wiki { .. });
+        let limit = if editor && scan.query.is_empty() {
+            1000
+        } else {
+            250
+        };
+        for entry in Dir::read_from(&self.dir)? {
+            // Leave room for direct entries. An incomplete probe cannot prove emptiness.
+            if probe && scan.remaining <= limit {
+                scan.truncated = true;
+                return Ok(Some(self.path.clone()));
+            }
+            if scan.remaining == 0 || scan.results.len() >= limit {
+                scan.truncated = true;
+                break;
+            }
+            scan.remaining -= 1;
+            let entry = entry?;
+            let Ok(name) = entry.file_name().to_str() else {
+                continue;
+            };
+            if name.starts_with('.') {
+                continue;
+            }
+            let Ok(stat) = statat(&self.dir, name, AtFlags::SYMLINK_NOFOLLOW) else {
+                if probe {
+                    scan.truncated = true;
+                    return Ok(Some(self.path.clone()));
+                }
+                continue;
+            };
+            let directory = match FileType::from_raw_mode(stat.st_mode) {
+                FileType::Directory => true,
+                FileType::RegularFile if stat.st_nlink == 1 => false,
+                _ => continue,
+            };
+            if !self.allowed(name, directory) {
+                continue;
+            }
+            if editor && !directory && !crate::is_editor_file(name) {
+                continue;
+            }
+            let titles = titles && !name.to_ascii_lowercase().ends_with(".csv");
+            if probe && !directory {
+                return Ok(Some(self.path.clone()));
+            }
+            let path = self.path.join(name);
+            if let Listing::Wiki { from } = &scan.kind {
+                // The climb from the source directory already scanned this branch.
+                if directory && from.starts_with(&path) {
+                    continue;
+                }
+                if !directory && !wiki_name(name, &scan.query) {
+                    continue;
+                }
+            }
+            let mut compact = None;
+            if directory && hide_empty && scan.query.is_empty() {
+                let child = match self.descend(name).and_then(|sub| sub.scan(scan, true)) {
+                    Ok(None) => continue,
+                    Ok(Some(child)) => child,
+                    Err(_) => {
+                        scan.truncated = true;
+                        path.clone()
+                    }
+                };
+                if probe {
+                    if only_child.is_some() || scan.truncated {
+                        return Ok(Some(self.path.clone()));
+                    }
+                    only_child = Some(child);
+                    continue;
+                }
+                if child != path && !scan.truncated {
+                    compact = Some(child);
+                }
+            }
+            let mut snippet = None;
+            let mut title = None;
+            if !scan.query.is_empty() {
+                if directory {
+                    if self
+                        .descend(name)
+                        .and_then(|sub| sub.scan(scan, false))
+                        .is_err()
+                    {
+                        scan.truncated = true;
+                    }
+                    if editor {
+                        continue;
+                    }
+                } else if names_only {
+                    if !path.to_string_lossy().to_lowercase().contains(&scan.query) {
+                        continue;
+                    }
+                } else if stat.st_size >= 0 && stat.st_size as usize <= MAX {
+                    if stat.st_size as usize > scan.bytes {
+                        scan.truncated = true;
+                    } else {
+                        scan.bytes -= stat.st_size as usize;
+                        if let Ok(body) = child(&self.dir, name, false).and_then(|f| text(f, MAX)) {
+                            snippet = body.lines().find_map(|line| {
+                                let line = if editor { line.trim() } else { line };
+                                let lower = line.to_lowercase();
+                                let at = lower.find(&scan.query)?;
+                                let start = if editor {
+                                    lower[..at].chars().count().saturating_sub(40)
+                                } else {
+                                    0
+                                };
+                                Some(line.chars().skip(start).take(180).collect::<String>())
+                            });
+                            if titles && snippet.is_some() {
+                                title = page_title(body.as_bytes());
+                            }
+                        }
+                    }
+                }
+                if !names_only
+                    && snippet.is_none()
+                    && (editor || !name.to_lowercase().contains(&scan.query))
+                {
+                    continue;
+                }
+            }
+            let mut entry = json!({"path":path,"directory":directory,"snippet":snippet});
+            if let Some(target) = compact {
+                entry["compactPath"] = json!(target);
+            }
+            // Path matches only need a prefix for their label in documentation view.
+            if titles
+                && !directory
+                && (scan.query.is_empty() || names_only)
+                && stat.st_size >= 0
+                && stat.st_size as usize <= MAX
+                && let Ok(file) = child(&self.dir, name, false)
+            {
+                title = page_title(file);
+            }
+            if let Some(title) = title {
+                entry["title"] = Value::String(title);
+            }
+            scan.results.push(entry);
+        }
+        Ok(only_child)
+    }
+    fn save(self, path: &str, body: &str, expected: Option<&str>) -> io::Result<Value> {
+        let (parent, name) = self.parent(path)?;
+        let dir = &parent.dir;
+        if body.len() > MAX
+            || body.contains('\0')
+            || !matches!(
+                name.rsplit_once('.')
+                    .map(|(_, e)| e.to_ascii_lowercase())
+                    .as_deref(),
+                Some("md" | "markdown" | "txt" | "csv" | "html" | "htm" | "json")
+            )
+        {
+            return Err(io::Error::other(
+                "Save a small Markdown, text, CSV, HTML or JSON file",
+            ));
+        }
+        write_at(dir, name, body, expected)?;
+        Ok(json!({"path":path,"version":version(body)}))
+    }
+}
+
+/// For trusted, host-selected paths only. Never pass an IPC-supplied path here.
+/// Returning None leaves the file untouched, even its modification time.
+pub fn update_text_file(
+    path: &std::path::Path,
+    update: impl FnOnce(Option<&str>) -> io::Result<Option<String>>,
+) -> io::Result<bool> {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| io::Error::other("Invalid file name"))?;
+    let dir = open_absolute(path.parent().unwrap(), true)?;
+    let original = match child(&dir, name, false) {
+        Ok(file) => Some(text(file, MAX)?),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let Some(body) = update(original.as_deref())? else {
+        return Ok(false);
+    };
+    if body.len() > MAX || body.contains('\0') {
+        return Err(io::Error::other("Expected a small UTF-8 text file"));
+    }
+    let expected = original.as_deref().map(version);
+    write_at(&dir, name, &body, expected.as_deref())?;
+    Ok(true)
+}
+
+fn write_at(dir: &File, name: &str, body: &str, expected: Option<&str>) -> io::Result<()> {
+    use rustix::fs::{RenameFlags, renameat_with};
+    let temp = format!(".beepky-{}", Uuid::new_v4());
+    let mut file = File::from(openat(
+        dir,
+        temp.as_str(),
+        OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+        Mode::RUSR | Mode::WUSR,
+    )?);
+    let mut cleanup = true;
+    let result = (|| -> io::Result<()> {
+        file.write_all(body.as_bytes())?;
+        file.sync_all()?;
+        if let Some(expected) = expected {
+            let current = child(dir, name, false)?;
+            let permissions = current.metadata()?.permissions();
+            if permissions.readonly() || version(&text(current, MAX)?) != expected {
+                return Err(io::Error::other(
+                    "File changed or read-only. Reload before saving.",
+                ));
+            }
+            file.set_permissions(permissions)?;
+            // Verify the exact displaced file, not just the preflight read.
+            let swap = || renameat_with(dir, temp.as_str(), dir, name, RenameFlags::EXCHANGE);
+            swap()?;
+            if !child(dir, &temp, false)
+                .and_then(|f| text(f, MAX))
+                .is_ok_and(|s| version(&s) == expected)
+            {
+                cleanup = false;
+                swap().map_err(|_| {
+                    io::Error::other(format!("Concurrent edit. Original retained at {temp}"))
+                })?;
+                cleanup = true;
+                return Err(io::Error::other(
+                    "File changed during save. Reload before saving.",
+                ));
+            }
+        } else {
+            renameat_with(dir, temp.as_str(), dir, name, RenameFlags::NOREPLACE)?;
+            cleanup = false;
+        }
+        Ok(())
+    })();
+    if cleanup {
+        let _ = unlinkat(dir, temp.as_str(), AtFlags::empty());
+    }
+    result
+}
+
+fn version(body: &str) -> String {
+    format!("{:x}", Sha256::digest(body))
+}
+fn page_title(file: impl Read) -> Option<String> {
+    let mut prefix = Vec::new();
+    file.take(4096).read_to_end(&mut prefix).ok()?;
+    let text = String::from_utf8_lossy(&prefix);
+    let mut lines = text
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
+    let mut first = lines.next()?;
+    if first == "---" {
+        loop {
+            let line = lines.next()?;
+            if matches!(line, "---" | "...") {
+                break;
+            }
+            if let Some(title) = line.strip_prefix("title:") {
+                let title = title.trim().trim_matches(['\'', '"']);
+                if !title.is_empty() {
+                    return Some(title.chars().take(160).collect());
+                }
+            }
+        }
+        first = lines.next()?;
+    }
+    let title = first.strip_prefix("# ")?.trim();
+    (!title.is_empty()).then(|| title.chars().take(160).collect())
+}
+
+fn wiki_name(name: &str, query: &str) -> bool {
+    let name = name.to_lowercase();
+    let Some((stem, "md" | "markdown")) = name.rsplit_once('.') else {
+        return false;
+    };
+    name == query || (stem == query && !query.ends_with(".md") && !query.ends_with(".markdown"))
+}
+
+#[derive(PartialEq)]
+enum Listing {
+    All,
+    FileNames { titles: bool },
+    Wiki { from: PathBuf },
+    Editor { titles: bool, hide_empty: bool },
+}
+
+struct Scan {
+    kind: Listing,
+    query: String,
+    remaining: usize,
+    bytes: usize,
+    results: Vec<Value>,
+    truncated: bool,
+}
+
+async fn run<T: Send + 'static>(
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    static LIMIT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+    let permit = LIMIT.acquire().await.map_err(io::Error::other)?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        work()
+    })
+    .await
+    .map_err(io::Error::other)?
+}
+impl FolderStore {
+    pub async fn remember_folder(&self, path: String) -> io::Result<Option<Value>> {
+        let store = self.clone();
+        run(move || store.register(&path)).await
+    }
+    /// Only call with a native picker result or an OS opening event.
+    pub async fn remember_file(&self, file: PathBuf) -> io::Result<Value> {
+        let store = self.clone();
+        run(move || {
+            let path = absolute_path(
+                file.to_str()
+                    .ok_or_else(|| io::Error::other("Expected a UTF-8 path"))?,
+            )?;
+            let name = path
+                .file_name()
+                .and_then(|part| part.to_str())
+                .ok_or_else(|| io::Error::other("Expected a file"))?;
+            let parent = path
+                .parent()
+                .ok_or_else(|| io::Error::other("Missing parent directory"))?;
+            store
+                .register_root(parent.to_owned(), Some(name.to_owned()))?
+                .ok_or_else(|| io::Error::other("Invalid file location"))
+        })
+        .await
+    }
+
+    pub async fn disconnect_folder(&self, id: String) -> io::Result<()> {
+        let store = self.clone();
+        run(move || {
+            let target = store.grant(&id)?;
+            for matching in store.matching_grants(&target)? {
+                std::fs::remove_file(store.0.join(matching))?;
+            }
+            Ok(())
+        })
+        .await
+    }
+    pub async fn folder_files(
+        &self,
+        id: String,
+        path: String,
+        query: Option<String>,
+        read: bool,
+    ) -> io::Result<Value> {
+        if !read {
+            return self.entries(id, path, query, Listing::All).await;
+        }
+        let store = self.clone();
+        run(move || Folder::open(store.authorized(&id, Some(&path))?)?.read(&path)).await
+    }
+
+    /// Image previews require a folder grant, never a loose document grant.
+    pub async fn read_image(&self, id: String, path: String) -> io::Result<Vec<u8>> {
+        const MAX_IMAGE: u64 = 10 * 1024 * 1024;
+        let store = self.clone();
+        run(move || {
+            let root = Folder::open(store.authorized(&id, None)?)?;
+            let (dir, name) = root.parent(&path)?;
+            if !matches!(
+                name.rsplit_once('.')
+                    .map(|(_, ext)| ext.to_ascii_lowercase())
+                    .as_deref(),
+                Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "svg")
+            ) {
+                return Err(io::Error::other("Unsupported image type"));
+            }
+            let file = child(&dir.dir, name, false)?;
+            let mut bytes = Vec::new();
+            if file.metadata()?.len() > MAX_IMAGE
+                || file.take(MAX_IMAGE + 1).read_to_end(&mut bytes)? as u64 > MAX_IMAGE
+            {
+                return Err(io::Error::other("Image exceeds 10 MiB"));
+            }
+            Ok(bytes)
+        })
+        .await
+    }
+
+    /// A pinned or recent document may have only a single-file grant.
+    pub async fn file_title(&self, id: String, path: String) -> io::Result<Option<String>> {
+        let store = self.clone();
+        run(move || {
+            let root = Folder::open(store.authorized(&id, Some(&path))?)?;
+            let (dir, name) = root.parent(&path)?;
+            if name.to_ascii_lowercase().ends_with(".csv") {
+                return Ok(None);
+            }
+            Ok(page_title(child(&dir.dir, name, false)?))
+        })
+        .await
+    }
+
+    pub async fn find_files(&self, id: String, query: String, titles: bool) -> io::Result<Value> {
+        self.entries(
+            id,
+            String::new(),
+            Some(query),
+            Listing::FileNames { titles },
+        )
+        .await
+    }
+
+    pub async fn wiki_files(&self, id: String, from: String, query: String) -> io::Result<Value> {
+        self.entries(
+            id,
+            String::new(),
+            Some(query),
+            Listing::Wiki { from: from.into() },
+        )
+        .await
+    }
+
+    pub async fn editor_entries(
+        &self,
+        id: String,
+        path: String,
+        query: Option<String>,
+        titles: bool,
+        hide_empty: bool,
+    ) -> io::Result<Value> {
+        let kind = Listing::Editor { titles, hide_empty };
+        self.entries(id, path, query, kind).await
+    }
+
+    async fn entries(
+        &self,
+        id: String,
+        path: String,
+        query: Option<String>,
+        kind: Listing,
+    ) -> io::Result<Value> {
+        let store = self.clone();
+        run(move || {
+            let root = Folder::open(store.authorized(&id, None)?)?;
+            let original = query.unwrap_or_default();
+            let query = original.trim().to_lowercase();
+            if query.len() > 512 {
+                return Err(io::Error::other("Search is too long"));
+            }
+            let mut scan = Scan {
+                kind,
+                query,
+                remaining: 10000,
+                bytes: 32 * 1024 * 1024,
+                results: vec![],
+                truncated: false,
+            };
+            if let Listing::Wiki { from } = &scan.kind {
+                if scan.query.is_empty() || scan.query.contains(['/', '\\']) || !from.is_relative()
+                {
+                    return Err(io::Error::other(
+                        "Expected a wiki page name and relative source path",
+                    ));
+                }
+                let mut folders = vec![root];
+                for part in from.parent().into_iter().flatten() {
+                    let next = folders
+                        .last()
+                        .unwrap()
+                        .descend(part.to_str().unwrap_or_default())?;
+                    folders.push(next);
+                }
+                // A sibling wins without scanning a large project. Otherwise search
+                // nearest subtrees first, sharing the normal traversal budget.
+                let dir = folders.last().unwrap();
+                let sibling = if scan.query.ends_with(".md") || scan.query.ends_with(".markdown") {
+                    original.trim().to_owned()
+                } else {
+                    format!("{}.md", original.trim())
+                };
+                if dir.allowed(&sibling, false) && child(&dir.dir, &sibling, false).is_ok() {
+                    scan.results
+                        .push(json!({"path": dir.path.join(sibling), "directory":false}));
+                } else {
+                    for folder in folders.iter().rev() {
+                        folder.scan(&mut scan, false)?;
+                        if !scan.results.is_empty() || scan.truncated {
+                            break;
+                        }
+                    }
+                }
+            } else {
+                root.resolve(&path)?.scan(&mut scan, false)?;
+            }
+            Ok(json!({"entries":scan.results,"truncated":scan.truncated}))
+        })
+        .await
+    }
+    pub async fn save_folder_file(
+        &self,
+        id: String,
+        path: String,
+        content: String,
+        version: Option<String>,
+    ) -> io::Result<Value> {
+        let store = self.clone();
+        run(move || {
+            Folder::open(store.authorized(&id, Some(&path))?)?.save(
+                &path,
+                &content,
+                version.as_deref(),
+            )
+        })
+        .await
+    }
+}
+
+#[cfg(test)]
+mod tests;

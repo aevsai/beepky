@@ -1,0 +1,8 @@
+{
+  "productName": "Beepky Preview",
+  "version": "0.1.0-preview",
+  "identifier": "com.lutinapp.markdown-editor.preview",
+  "bundle": {
+    "icon": ["icons/preview/icon.icns", "icons/preview/icon.png"]
+  }
+}

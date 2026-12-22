@@ -1,0 +1,726 @@
+/*
+ * Theme-agnostic tokens.
+ * Values here never change between themes (spacing, radii, typography).
+ * Color/surface tokens live in the per-theme files.
+ */
+
+:root {
+  /* Spacing scale */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 20px;
+  --space-xl: 32px;
+
+  /* Typography */
+  --font-body:
+    "Inter", system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text",
+    "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "Fira Code", "Courier New", monospace;
+  --type-badge-size: 9px;
+  --type-badge-line: 14px;
+  --type-meta-size: 11px;
+  --type-meta-line: 16px;
+  --type-ui-size: 13px;
+  --type-ui-line: 20px;
+  --type-body-size: 15px;
+  --type-body-line: 26px;
+  --type-heading-sm-size: 17px;
+  --type-heading-sm-line: 25px;
+  --type-heading-md-size: 19px;
+  --type-heading-md-line: 26px;
+  --type-heading-lg-size: 23px;
+  --type-heading-lg-line: 30px;
+  --text-body: var(--type-body-size);
+  --content-max-width: 720px;
+
+  /* Radii */
+  --radius: 0.625rem;
+}
+/*
+ * Light theme — default.
+ * Applies at :root (baseline) and .theme-light (explicit choice).
+ */
+
+:root,
+.theme-light {
+  /* ─── Surfaces (elevation) ─────────────────────────────── */
+  --surface-0: #ffffff; /* page base */
+  --surface-1: #f5f5f5; /* cards, inputs */
+  --surface-2: #ffffff; /* popover, dropdown — rely on shadow */
+  --surface-3: #fafafa; /* modal-over-blur */
+  --sidebar: #f3f3f3;
+
+  /* ─── Text ─────────────────────────────────────────────── */
+  --text-primary: #1c1c1c;
+  --text-secondary: #6f6f70;
+  --text-tertiary: #6f6f70;
+
+  /* ─── Interactive states ───────────────────────────────── */
+  --hover: rgb(0 0 0 / 0.04);
+  --pressed: rgb(0 0 0 / 0.08);
+  --selected: rgb(0 0 0 / 0.08);
+  --selected-foreground: #1c1c1c;
+
+  /* Sidebar-item (Approach A: filled, distinct from hover) */
+  --sidebar-item-hover: rgb(0 0 0 / 0.04);
+  --sidebar-item-selected: rgb(0 0 0 / 0.09);
+  --sidebar-item-selected-foreground: #1c1c1c;
+
+  /* ─── Borders & ring ───────────────────────────────────── */
+  --border-subtle: #d4d4d4;
+  --border-strong: #9da0a2;
+  --focus-ring: #6f6f70;
+
+  /* ─── Primary (brand-neutral ink) ──────────────────────── */
+  --primary: #1c1c1c;
+  --primary-foreground: #ffffff;
+
+  /* ─── Destructive ──────────────────────────────────────── */
+  --destructive: #e95678;
+  --destructive-foreground: #ffffff;
+
+  /* ─── Status ───────────────────────────────────────────── */
+  --status-info-bg: oklch(0.95 0.03 258deg / 0.9);
+  --status-info-fg: oklch(0.42 0.17 258deg);
+  --status-info-border: oklch(0.68 0.1 258deg / 0.72);
+  --status-success-bg: oklch(0.95 0.035 155deg / 0.9);
+  --status-success-fg: oklch(0.42 0.14 155deg);
+  --status-success-border: oklch(0.68 0.09 155deg / 0.72);
+  --status-warning-bg: oklch(0.96 0.06 90deg / 0.94);
+  --status-warning-fg: oklch(0.44 0.14 75deg);
+  --status-warning-border: oklch(0.72 0.14 85deg / 0.8);
+  --status-neutral-bg: oklch(0.94 0.008 255deg / 0.9);
+  --status-neutral-fg: oklch(0.4 0.012 255deg);
+  --status-neutral-border: oklch(0.7 0.01 255deg / 0.7);
+  --status-danger-bg: oklch(0.95 0.045 15deg / 0.9);
+  --status-danger-fg: oklch(0.44 0.18 15deg);
+  --status-danger-border: oklch(0.7 0.12 15deg / 0.72);
+  --status-brand-bg: oklch(0.92 0.08 50deg / 0.7);
+  --status-brand-fg: var(--themed-orange);
+  --status-brand-border: oklch(0.76 0.12 48deg / 0.72);
+
+  /* ─── Charts ───────────────────────────────────────────── */
+  --chart-1: oklch(0.65 0.22 45deg);
+  --chart-2: #1a9a6e;
+  --chart-3: #c4956e;
+  --chart-4: #c44d8a;
+  --chart-5: #1a8fa6;
+
+  /* ─── Memory kinds ─────────────────────────────────────── */
+  --memory-person: #0f766e;
+  --memory-organization: #a16207;
+  --memory-project: #0e7490;
+  --memory-tool: #0369a1;
+  --memory-place: #047857;
+  --memory-fact: #c2410c;
+  --memory-preference: #be185d;
+  --memory-episode: #6d28d9;
+  --memory-person-bg: #ccfbf1;
+  --memory-organization-bg: #fef3c7;
+  --memory-project-bg: #cffafe;
+  --memory-tool-bg: #e0f2fe;
+  --memory-place-bg: #d1fae5;
+  --memory-fact-bg: #ffedd5;
+  --memory-preference-bg: #fce7f3;
+  --memory-episode-bg: #ede9fe;
+
+  /* ─── Brand ────────────────────────────────────────────── */
+  --brand-orange: oklch(0.62 0.22 58deg);
+  --brand-orange-light: oklch(0.78 0.2 62deg);
+  --brand-orange-dark: oklch(0.52 0.24 54deg);
+  --themed-orange: oklch(0.62 0.22 58deg);
+  --themed-yellow: #c4956e;
+  --accent-glow: oklch(0.65 0.22 50deg / 0.6);
+
+  /* ─── Overlay & shadow ─────────────────────────────────── */
+  --overlay-scrim: rgb(0 0 0 / 0.5);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.06);
+  --shadow-md: 0 4px 12px rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 16px 45px rgb(0 0 0 / 0.12);
+
+  /* ─── Sticky notes ─────────────────────────────────────── */
+  --sticky-bg: #fff59d;
+  --sticky-fg: #3d2f00;
+  --sticky-fg-muted: rgb(58 46 0 / 0.78);
+  --sticky-fg-soft: rgb(58 46 0 / 0.55);
+  --sticky-bullet: rgb(58 46 0 / 0.4);
+  --sticky-shadow:
+    0 4px 12px -2px rgb(0 0 0 / 0.18), 0 2px 4px -1px rgb(0 0 0 / 0.12);
+  --sticky-shadow-hover:
+    0 10px 22px -3px rgb(0 0 0 / 0.25), 0 4px 8px -2px rgb(0 0 0 / 0.18);
+}
+/*
+ * Dark theme — Horizon Terminal palette.
+ * Applies at .dark (shadcn convention) and .theme-dark (explicit choice).
+ */
+
+.dark,
+.theme-dark {
+  /* ─── Surfaces (elevation) ─────────────────────────────── */
+  --surface-0: #151514; /* page base */
+  --surface-1: #191918; /* cards, inputs */
+  --surface-2: #1c1c1c; /* popover, dropdown (opaque for parity with light) */
+  --surface-3: #242424; /* modal-over-blur */
+  --sidebar: #10100f;
+
+  /* ─── Text ─────────────────────────────────────────────── */
+  --text-primary: #cbced0;
+  --text-secondary: #9da0a2;
+  --text-tertiary: #9da0a2;
+
+  /* ─── Interactive states ───────────────────────────────── */
+  --hover: rgb(255 255 255 / 0.05);
+  --pressed: rgb(255 255 255 / 0.1);
+  --selected: rgb(255 255 255 / 0.09);
+  --selected-foreground: #ffffff;
+
+  /* Sidebar-item (Approach A: filled, distinct from hover) */
+  --sidebar-item-hover: rgb(255 255 255 / 0.04);
+  --sidebar-item-selected: rgb(255 255 255 / 0.1);
+  --sidebar-item-selected-foreground: #ffffff;
+
+  /* ─── Borders & ring ───────────────────────────────────── */
+  --border-subtle: #333333;
+  --border-strong: #4a4a4a;
+  --focus-ring: #6f6f70;
+
+  /* ─── Primary ──────────────────────────────────────────── */
+  --primary: #cbced0;
+  --primary-foreground: #1c1c1c;
+
+  /* ─── Destructive ──────────────────────────────────────── */
+  --destructive: #e95678;
+  --destructive-foreground: #ffffff;
+
+  /* ─── Status ───────────────────────────────────────────── */
+  --status-info-bg: oklch(0.36 0.08 258deg / 0.62);
+  --status-info-fg: oklch(0.86 0.1 258deg);
+  --status-info-border: oklch(0.66 0.08 258deg / 0.74);
+  --status-success-bg: oklch(0.37 0.08 155deg / 0.6);
+  --status-success-fg: oklch(0.86 0.09 155deg);
+  --status-success-border: oklch(0.66 0.075 155deg / 0.72);
+  --status-warning-bg: oklch(0.5 0.12 95deg / 0.58);
+  --status-warning-fg: oklch(0.95 0.16 95deg);
+  --status-warning-border: oklch(0.78 0.13 95deg / 0.8);
+  --status-neutral-bg: oklch(0.35 0.012 255deg / 0.58);
+  --status-neutral-fg: oklch(0.86 0.012 255deg);
+  --status-neutral-border: oklch(0.64 0.012 255deg / 0.7);
+  --status-danger-bg: oklch(0.4 0.12 15deg / 0.58);
+  --status-danger-fg: oklch(0.88 0.12 15deg);
+  --status-danger-border: oklch(0.66 0.12 15deg / 0.74);
+  --status-brand-bg: oklch(0.4 0.12 44deg / 0.56);
+  --status-brand-fg: var(--themed-orange);
+  --status-brand-border: oklch(0.67 0.11 46deg / 0.74);
+
+  /* ─── Charts ───────────────────────────────────────────── */
+  --chart-1: oklch(0.75 0.22 45deg);
+  --chart-2: #29d398;
+  --chart-3: #fac29a;
+  --chart-4: #ee64ac;
+  --chart-5: #26bbd9;
+
+  /* ─── Memory kinds ─────────────────────────────────────── */
+  --memory-person: #5eead4;
+  --memory-organization: #fcd34d;
+  --memory-project: #67e8f9;
+  --memory-tool: #7dd3fc;
+  --memory-place: #6ee7b7;
+  --memory-fact: #fdba74;
+  --memory-preference: #f9a8d4;
+  --memory-episode: #c4b5fd;
+  --memory-person-bg: rgb(20 184 166 / 0.28);
+  --memory-organization-bg: rgb(245 158 11 / 0.28);
+  --memory-project-bg: rgb(6 182 212 / 0.28);
+  --memory-tool-bg: rgb(14 165 233 / 0.28);
+  --memory-place-bg: rgb(16 185 129 / 0.28);
+  --memory-fact-bg: rgb(249 115 22 / 0.28);
+  --memory-preference-bg: rgb(236 72 153 / 0.28);
+  --memory-episode-bg: rgb(139 92 246 / 0.28);
+
+  /* ─── Brand ────────────────────────────────────────────── */
+  --brand-orange: oklch(0.77 0.2 60deg);
+  --brand-orange-light: oklch(0.87 0.18 64deg);
+  --brand-orange-dark: oklch(0.67 0.22 56deg);
+  --themed-orange: oklch(0.77 0.2 60deg);
+  --themed-yellow: #fab795;
+  --accent-glow: rgb(89 225 227 / 0.45);
+
+  /* ─── Overlay & shadow ─────────────────────────────────── */
+  --overlay-scrim: rgb(0 0 0 / 0.7);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-md: 0 4px 12px rgb(0 0 0 / 0.4);
+  --shadow-lg: 0 16px 45px rgb(0 0 0 / 0.5);
+
+  /* ─── Sticky notes ─────────────────────────────────────── */
+  /* Light theme reaches for sun-yellow; dark theme reaches for twilight
+   * purple. Same shift pattern as light (page → paper picks up a hued
+   * surface that lifts off the background), just rotated to a cool hue
+   * that fits a night palette. */
+  --sticky-bg: oklch(0.32 0.13 295deg); /* deep twilight purple */
+  --sticky-fg: oklch(0.97 0.13 295deg); /* light lavender */
+  --sticky-fg-muted: oklch(0.97 0.13 295deg / 0.78);
+  --sticky-fg-soft: oklch(0.97 0.13 295deg / 0.55);
+  --sticky-bullet: oklch(0.97 0.13 295deg / 0.4);
+  --sticky-shadow:
+    0 6px 16px -3px rgb(0 0 0 / 0.6), 0 3px 6px -2px rgb(0 0 0 / 0.45);
+  --sticky-shadow-hover:
+    0 12px 26px -4px rgb(0 0 0 / 0.7), 0 5px 10px -3px rgb(0 0 0 / 0.5);
+}
+/*
+ * Sepia theme — warm light variant.
+ * Light family (no .dark class), easier on eyes for long reading sessions.
+ */
+
+.theme-sepia {
+  /* ─── Surfaces ─────────────────────────────────────────── */
+  --surface-0: #f6efe1; /* warm cream base */
+  --surface-1: #ede3d0; /* cards, sidebar */
+  --sidebar: var(--surface-1);
+  --surface-2: #fbf6ec; /* popover */
+  --surface-3: #f8f1df; /* modal */
+
+  /* ─── Text ─────────────────────────────────────────────── */
+  --text-primary: #3b2e1c;
+  --text-secondary: #6b5b3f;
+  --text-tertiary: #6b5b3f;
+
+  /* ─── Interactive states ───────────────────────────────── */
+  --hover: rgb(59 46 28 / 0.05);
+  --pressed: rgb(59 46 28 / 0.1);
+  --selected: rgb(59 46 28 / 0.1);
+  --selected-foreground: #3b2e1c;
+
+  --sidebar-item-hover: rgb(59 46 28 / 0.05);
+  --sidebar-item-selected: rgb(59 46 28 / 0.11);
+  --sidebar-item-selected-foreground: #3b2e1c;
+
+  /* ─── Borders & ring ───────────────────────────────────── */
+  --border-subtle: #d6c9ae;
+  --border-strong: #a8946a;
+  --focus-ring: #6b5b3f;
+
+  /* ─── Primary ──────────────────────────────────────────── */
+  --primary: #3b2e1c;
+  --primary-foreground: #f6efe1;
+
+  /* ─── Destructive ──────────────────────────────────────── */
+  --destructive: #b8444e;
+  --destructive-foreground: #f6efe1;
+
+  /* ─── Status ───────────────────────────────────────────── */
+  --status-info-bg: oklch(0.9 0.05 230deg / 0.6);
+  --status-info-fg: oklch(0.4 0.14 230deg);
+  --status-info-border: oklch(0.66 0.1 230deg / 0.72);
+  --status-success-bg: oklch(0.9 0.05 140deg / 0.6);
+  --status-success-fg: oklch(0.4 0.13 140deg);
+  --status-success-border: oklch(0.66 0.1 140deg / 0.72);
+  --status-warning-bg: oklch(0.92 0.08 80deg / 0.7);
+  --status-warning-fg: oklch(0.42 0.14 75deg);
+  --status-warning-border: oklch(0.7 0.13 80deg / 0.8);
+  --status-neutral-bg: oklch(0.9 0.02 80deg / 0.6);
+  --status-neutral-fg: oklch(0.4 0.02 80deg);
+  --status-neutral-border: oklch(0.68 0.02 80deg / 0.7);
+  --status-danger-bg: oklch(0.9 0.06 20deg / 0.6);
+  --status-danger-fg: oklch(0.42 0.17 20deg);
+  --status-danger-border: oklch(0.68 0.12 20deg / 0.72);
+  --status-brand-bg: oklch(0.88 0.1 55deg / 0.6);
+  --status-brand-fg: var(--themed-orange);
+  --status-brand-border: oklch(0.72 0.12 52deg / 0.72);
+
+  /* ─── Charts ───────────────────────────────────────────── */
+  --chart-1: oklch(0.58 0.18 45deg);
+  --chart-2: oklch(0.52 0.14 155deg);
+  --chart-3: oklch(0.62 0.14 85deg);
+  --chart-4: oklch(0.54 0.16 10deg);
+  --chart-5: oklch(0.5 0.14 220deg);
+
+  /* ─── Memory kinds ─────────────────────────────────────── */
+  --memory-person: #286c65;
+  --memory-organization: #7a5510;
+  --memory-project: #286879;
+  --memory-tool: #365f7a;
+  --memory-place: #366b4b;
+  --memory-fact: #8a491f;
+  --memory-preference: #8a365c;
+  --memory-episode: #62458a;
+  --memory-person-bg: #ccfbf1;
+  --memory-organization-bg: #fef3c7;
+  --memory-project-bg: #cffafe;
+  --memory-tool-bg: #e0f2fe;
+  --memory-place-bg: #d1fae5;
+  --memory-fact-bg: #ffedd5;
+  --memory-preference-bg: #fce7f3;
+  --memory-episode-bg: #ede9fe;
+
+  /* ─── Brand ────────────────────────────────────────────── */
+  --brand-orange: oklch(0.6 0.2 55deg);
+  --brand-orange-light: oklch(0.75 0.18 60deg);
+  --brand-orange-dark: oklch(0.5 0.22 50deg);
+  --themed-orange: oklch(0.6 0.2 55deg);
+  --themed-yellow: #b8894e;
+  --accent-glow: oklch(0.62 0.18 50deg / 0.5);
+
+  /* ─── Overlay & shadow ─────────────────────────────────── */
+  --overlay-scrim: rgb(59 46 28 / 0.45);
+  --shadow-sm: 0 1px 2px rgb(59 46 28 / 0.08);
+  --shadow-md: 0 4px 12px rgb(59 46 28 / 0.12);
+  --shadow-lg: 0 16px 45px rgb(59 46 28 / 0.15);
+
+  /* ─── Sticky notes (warm cream paper on tan) ───────────── */
+  --sticky-bg: #ecd9a0;
+  --sticky-fg: #3b2e1c;
+  --sticky-fg-muted: rgb(59 46 28 / 0.78);
+  --sticky-fg-soft: rgb(59 46 28 / 0.55);
+  --sticky-bullet: rgb(59 46 28 / 0.4);
+  --sticky-shadow:
+    0 4px 12px -2px rgb(59 46 28 / 0.18), 0 2px 4px -1px rgb(59 46 28 / 0.12);
+  --sticky-shadow-hover:
+    0 10px 22px -3px rgb(59 46 28 / 0.25), 0 4px 8px -2px rgb(59 46 28 / 0.18);
+}
+/*
+ * Dimmed theme — GitHub-style softer dark.
+ * Dark family (theme controller also applies .dark class so dark: prefix works).
+ * Less contrast than full dark, easier on the eyes for long sessions.
+ */
+
+.theme-dimmed {
+  /* ─── Surfaces ─────────────────────────────────────────── */
+  --surface-0: #22272e; /* page base */
+  --surface-1: #2d333b; /* cards, sidebar */
+  --sidebar: var(--surface-1);
+  --surface-2: #373e47; /* popover */
+  --surface-3: #444c56; /* modal */
+
+  /* ─── Text ─────────────────────────────────────────────── */
+  --text-primary: #adbac7;
+  --text-secondary: #909daa;
+  --text-tertiary: #909daa;
+
+  /* ─── Interactive states ───────────────────────────────── */
+  --hover: rgb(255 255 255 / 0.05);
+  --pressed: rgb(255 255 255 / 0.1);
+  --selected: rgb(255 255 255 / 0.09);
+  --selected-foreground: #cdd9e5;
+
+  --sidebar-item-hover: rgb(255 255 255 / 0.04);
+  --sidebar-item-selected: rgb(255 255 255 / 0.1);
+  --sidebar-item-selected-foreground: #cdd9e5;
+
+  /* ─── Borders & ring ───────────────────────────────────── */
+  --border-subtle: #444c56;
+  --border-strong: #636e7b;
+  --focus-ring: #909daa;
+
+  /* ─── Primary ──────────────────────────────────────────── */
+  --primary: #adbac7;
+  --primary-foreground: #22272e;
+
+  /* ─── Destructive ──────────────────────────────────────── */
+  --destructive: #e5536b;
+  --destructive-foreground: #ffffff;
+
+  /* ─── Status ───────────────────────────────────────────── */
+  --status-info-bg: oklch(0.38 0.07 258deg / 0.6);
+  --status-info-fg: oklch(0.82 0.09 258deg);
+  --status-info-border: oklch(0.62 0.07 258deg / 0.7);
+  --status-success-bg: oklch(0.38 0.07 155deg / 0.6);
+  --status-success-fg: oklch(0.82 0.08 155deg);
+  --status-success-border: oklch(0.62 0.07 155deg / 0.7);
+  --status-warning-bg: oklch(0.48 0.1 95deg / 0.55);
+  --status-warning-fg: oklch(0.88 0.14 95deg);
+  --status-warning-border: oklch(0.72 0.12 95deg / 0.76);
+  --status-neutral-bg: oklch(0.38 0.012 255deg / 0.55);
+  --status-neutral-fg: oklch(0.82 0.012 255deg);
+  --status-neutral-border: oklch(0.6 0.012 255deg / 0.68);
+  --status-danger-bg: oklch(0.4 0.1 15deg / 0.55);
+  --status-danger-fg: oklch(0.84 0.1 15deg);
+  --status-danger-border: oklch(0.62 0.1 15deg / 0.7);
+  --status-brand-bg: oklch(0.42 0.1 44deg / 0.55);
+  --status-brand-fg: var(--themed-orange);
+  --status-brand-border: oklch(0.63 0.1 46deg / 0.7);
+
+  /* ─── Charts ───────────────────────────────────────────── */
+  --chart-1: oklch(0.72 0.18 45deg);
+  --chart-2: oklch(0.7 0.17 155deg);
+  --chart-3: oklch(0.78 0.14 85deg);
+  --chart-4: oklch(0.7 0.18 350deg);
+  --chart-5: oklch(0.72 0.15 220deg);
+
+  /* ─── Memory kinds ─────────────────────────────────────── */
+  --memory-person: #5eead4;
+  --memory-organization: #fcd34d;
+  --memory-project: #67e8f9;
+  --memory-tool: #7dd3fc;
+  --memory-place: #6ee7b7;
+  --memory-fact: #fdba74;
+  --memory-preference: #f9a8d4;
+  --memory-episode: #c4b5fd;
+  --memory-person-bg: rgb(20 184 166 / 0.28);
+  --memory-organization-bg: rgb(245 158 11 / 0.28);
+  --memory-project-bg: rgb(6 182 212 / 0.28);
+  --memory-tool-bg: rgb(14 165 233 / 0.28);
+  --memory-place-bg: rgb(16 185 129 / 0.28);
+  --memory-fact-bg: rgb(249 115 22 / 0.28);
+  --memory-preference-bg: rgb(236 72 153 / 0.28);
+  --memory-episode-bg: rgb(139 92 246 / 0.28);
+
+  /* ─── Brand ────────────────────────────────────────────── */
+  --brand-orange: oklch(0.75 0.18 58deg);
+  --brand-orange-light: oklch(0.85 0.16 62deg);
+  --brand-orange-dark: oklch(0.65 0.2 54deg);
+  --themed-orange: oklch(0.75 0.18 58deg);
+  --themed-yellow: #e7b591;
+  --accent-glow: rgb(89 225 227 / 0.35);
+
+  /* ─── Overlay & shadow ─────────────────────────────────── */
+  --overlay-scrim: rgb(0 0 0 / 0.6);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.25);
+  --shadow-md: 0 4px 12px rgb(0 0 0 / 0.35);
+  --shadow-lg: 0 16px 45px rgb(0 0 0 / 0.45);
+
+  /* ─── Sticky notes (deep slate, slightly cooler than dark) ─ */
+  --sticky-bg: #2c3a4f;
+  --sticky-fg: #e6edf6;
+  --sticky-fg-muted: rgb(230 237 246 / 0.78);
+  --sticky-fg-soft: rgb(230 237 246 / 0.55);
+  --sticky-bullet: rgb(230 237 246 / 0.4);
+  --sticky-shadow:
+    0 6px 16px -3px rgb(0 0 0 / 0.5), 0 3px 6px -2px rgb(0 0 0 / 0.35);
+  --sticky-shadow-hover:
+    0 12px 26px -4px rgb(0 0 0 / 0.6), 0 5px 10px -3px rgb(0 0 0 / 0.4);
+}
+/*
+ * High-contrast theme — AAA-leaning accessibility.
+ * Light family. Maximizes contrast, uses strong borders over subtle fills.
+ */
+
+.theme-high-contrast {
+  /* ─── Surfaces ─────────────────────────────────────────── */
+  --surface-0: #ffffff;
+  --surface-1: #f5f5f5;
+  --sidebar: var(--surface-1);
+  --surface-2: #ffffff;
+  --surface-3: #f0f0f0;
+
+  /* ─── Text (maximum contrast) ──────────────────────────── */
+  --text-primary: #000000;
+  --text-secondary: #1a1a1a;
+  --text-tertiary: #3a3a3a;
+
+  /* ─── Interactive states ───────────────────────────────── */
+  --hover: #dcdcdc;
+  --pressed: #b8b8b8;
+  --selected: #000000;
+  --selected-foreground: #ffffff;
+
+  /* Sidebar-item (inverted fill — max glance-ability) */
+  --sidebar-item-hover: #dcdcdc;
+  --sidebar-item-selected: #000000;
+  --sidebar-item-selected-foreground: #ffffff;
+
+  /* ─── Borders & ring ───────────────────────────────────── */
+  --border-subtle: #000000;
+  --border-strong: #000000;
+  --focus-ring: #0066cc;
+
+  /* ─── Primary ──────────────────────────────────────────── */
+  --primary: #000000;
+  --primary-foreground: #ffffff;
+
+  /* ─── Destructive ──────────────────────────────────────── */
+  --destructive: #c1002b;
+  --destructive-foreground: #ffffff;
+
+  /* ─── Status (high-saturation, bold borders) ───────────── */
+  --status-info-bg: #ffffff;
+  --status-info-fg: #004080;
+  --status-info-border: #004080;
+  --status-success-bg: #ffffff;
+  --status-success-fg: #0a5c2e;
+  --status-success-border: #0a5c2e;
+  --status-warning-bg: #ffffff;
+  --status-warning-fg: #8a5200;
+  --status-warning-border: #8a5200;
+  --status-neutral-bg: #ffffff;
+  --status-neutral-fg: #000000;
+  --status-neutral-border: #000000;
+  --status-danger-bg: #ffffff;
+  --status-danger-fg: #c1002b;
+  --status-danger-border: #c1002b;
+  --status-brand-bg: #ffffff;
+  --status-brand-fg: #8a3800;
+  --status-brand-border: #8a3800;
+
+  /* ─── Charts (distinct, saturated) ─────────────────────── */
+  --chart-1: #c1002b;
+  --chart-2: #0a5c2e;
+  --chart-3: #8a5200;
+  --chart-4: #6a1b7a;
+  --chart-5: #004080;
+
+  /* ─── Memory kinds ─────────────────────────────────────── */
+  --memory-person: #005a52;
+  --memory-organization: #704200;
+  --memory-project: #00566b;
+  --memory-tool: #004f78;
+  --memory-place: #075c37;
+  --memory-fact: #7a3500;
+  --memory-preference: #8a174f;
+  --memory-episode: #4d2a8a;
+  --memory-person-bg: #ccfbf1;
+  --memory-organization-bg: #fef3c7;
+  --memory-project-bg: #cffafe;
+  --memory-tool-bg: #e0f2fe;
+  --memory-place-bg: #d1fae5;
+  --memory-fact-bg: #ffedd5;
+  --memory-preference-bg: #fce7f3;
+  --memory-episode-bg: #ede9fe;
+
+  /* ─── Brand ────────────────────────────────────────────── */
+  --brand-orange: #8a3800;
+  --brand-orange-light: #a84500;
+  --brand-orange-dark: #6b2a00;
+  --themed-orange: #8a3800;
+  --themed-yellow: #8a5200;
+  --accent-glow: transparent;
+
+  /* ─── Overlay & shadow ─────────────────────────────────── */
+  --overlay-scrim: rgb(0 0 0 / 0.75);
+  --shadow-sm: 0 0 0 1px #000000;
+  --shadow-md: 0 0 0 2px #000000;
+  --shadow-lg: 0 0 0 2px #000000;
+
+  /* ─── Sticky notes (saturated yellow + bold black border) ─ */
+  --sticky-bg: #ffec5c;
+  --sticky-fg: #000000;
+  --sticky-fg-muted: #1a1a1a;
+  --sticky-fg-soft: #1a1a1a;
+  --sticky-bullet: #000000;
+  --sticky-shadow: 0 0 0 2px #000000;
+  --sticky-shadow-hover: 0 0 0 3px #000000, 0 6px 0 -1px rgb(0 0 0 / 0.18);
+}
+/* Desktop presets inspired by T3 Code's featured themes. Each keeps the
+ * status, brand and note tokens from its base light or dark palette. */
+.theme-catppuccin-latte {
+  --surface-0: #eff1f5;
+  --surface-1: #e6e9ef;
+  --surface-2: #f5f6fa;
+  --surface-3: #eff1f5;
+  --text-primary: #4c4f69;
+  --text-secondary: #53566d;
+  --border-subtle: #c4c9d5;
+  --primary: #7829d6;
+}
+
+.theme-catppuccin-mocha {
+  --surface-0: #1e1e2e;
+  --surface-1: #181825;
+  --surface-2: #313244;
+  --surface-3: #262637;
+  --text-primary: #cdd6f4;
+  --text-secondary: #b5bdd8;
+  --border-subtle: #45475a;
+  --primary: #cba6f7;
+}
+
+.theme-dracula {
+  --surface-0: #282a36;
+  --surface-1: #21222c;
+  --surface-2: #343746;
+  --surface-3: #303241;
+  --text-primary: #f8f8f2;
+  --text-secondary: #b2bbda;
+  --border-subtle: #44475a;
+  --primary: #bd93f9;
+}
+
+.theme-nord {
+  --surface-0: #2e3440;
+  --surface-1: #292e39;
+  --surface-2: #3b4252;
+  --surface-3: #343b49;
+  --text-primary: #eceff4;
+  --text-secondary: #c2cbd9;
+  --border-subtle: #4c566a;
+  --primary: #88c0d0;
+}
+
+.theme-tokyo-night {
+  --surface-0: #1a1b26;
+  --surface-1: #16161e;
+  --surface-2: #24283b;
+  --surface-3: #1f2335;
+  --text-primary: #c0caf5;
+  --text-secondary: #a1acd1;
+  --border-subtle: #3b4261;
+  --primary: #7aa2f7;
+}
+
+.theme-catppuccin-latte,
+.theme-catppuccin-mocha,
+.theme-dracula,
+.theme-nord,
+.theme-tokyo-night {
+  --sidebar: var(--surface-1);
+  --text-tertiary: var(--text-secondary);
+  --primary-foreground: var(--surface-0);
+  --focus-ring: var(--primary);
+  --hover: color-mix(in srgb, var(--primary) 8%, transparent);
+  --pressed: color-mix(in srgb, var(--primary) 16%, transparent);
+  --selected: color-mix(in srgb, var(--primary) 14%, transparent);
+  --selected-foreground: var(--text-primary);
+  --sidebar-item-hover: var(--hover);
+  --sidebar-item-selected: var(--selected);
+  --sidebar-item-selected-foreground: var(--text-primary);
+}
+
+/*
+ * Shadcn-compatible token aliases.
+ *
+ * These are the canonical names shadcn/ui components reference
+ * (--background, --card, --popover, --muted, --accent, --border, etc.).
+ * They are theme-agnostic — each one points at a semantic token
+ * defined per-theme (--surface-*, --text-*, --hover, --selected, ...).
+ *
+ * To add a new theme: define the semantic tokens (surface-0..3, text-*,
+ * hover, selected, border-*, etc.) in a new theme file. These aliases
+ * resolve automatically — no need to rewrite them per theme.
+ */
+
+:root {
+  /* Surfaces → shadcn */
+  --background: var(--surface-0);
+  --card: var(--surface-1);
+  --popover: var(--surface-2);
+  --secondary: var(--surface-1);
+  --muted: var(--surface-1);
+  --input: var(--surface-1);
+
+  /* Text → shadcn */
+  --foreground: var(--text-primary);
+  --card-foreground: var(--text-primary);
+  --popover-foreground: var(--text-primary);
+  --secondary-foreground: var(--text-primary);
+  --muted-foreground: var(--text-secondary);
+  --accent-foreground: var(--text-primary);
+
+  /* Interactive → shadcn accent */
+  --accent: var(--hover);
+
+  /* Borders & ring */
+  --border: var(--border-subtle);
+  --ring: var(--focus-ring);
+
+  /* Sidebar family
+   * Note: --sidebar-accent drives both hover AND data-[active=true] in
+   * shadcn's sidebar. We override data-[active=true] in SidebarMenuButton
+   * to use --selected tokens directly, so --sidebar-accent stays as hover. */
+  --sidebar-foreground: var(--text-secondary);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--hover);
+  --sidebar-accent-foreground: var(--text-primary);
+  --sidebar-border: var(--border-subtle);
+  --sidebar-ring: var(--focus-ring);
+}

@@ -1,0 +1,17 @@
+@import "@beepky/ui/styles/beepky-theme";
+@import "@beepky/ui/styles/rich-editor";
+
+@font-face {
+  font-family: Inter;
+  src: url("@beepky/ui/assets/fonts/Inter-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+}
+@font-face {
+  font-family: Inter;
+  src: url("@beepky/ui/assets/fonts/Inter-Variable-Italic.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: italic;
+}
+body {
+  margin: 0;
+}

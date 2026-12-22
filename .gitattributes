@@ -1,0 +1,5 @@
+vendor/** linguist-vendored -whitespace
+*.woff2 binary
+*.icns binary
+*.png binary
+*.webp binary

@@ -1,0 +1,195 @@
+import { Dialog } from "@base-ui/react/dialog";
+import type { NodeViewRenderer } from "@tiptap/core";
+import "./styles/mermaid-code-block.css";
+import {
+  NodeViewContent,
+  NodeViewWrapper,
+  ReactNodeViewRenderer,
+  useEditorState,
+  type NodeViewProps,
+} from "@tiptap/react";
+import { Maximize2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { Mounted } from "pele/lazy";
+
+const diagramLabel = "Mermaid diagram";
+
+type Result = { source: string; error?: string };
+
+function MermaidDrawing({
+  source,
+  expanded = false,
+  onResult,
+}: {
+  source: string;
+  expanded?: boolean;
+  onResult?: (result: Result) => void;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const host = ref.current;
+    if (!host) return;
+    let cancelled = false;
+    let drawing: Mounted | undefined;
+    const fail = (error: unknown) => {
+      const message =
+        error instanceof Error ? error.message : "Unable to render diagram.";
+      onResult?.({ source, error: message.slice(0, 240) });
+      if (expanded) host.textContent = message.slice(0, 240);
+    };
+
+    const timer = window.setTimeout(
+      async () => {
+        try {
+          const [pele, { default: purifier }] = await Promise.all([
+            import("pele/lazy"),
+            import("dompurify"),
+          ]);
+          if (cancelled) return;
+          await pele.load(pele.detectType(source));
+          if (cancelled) return;
+          drawing = pele.mount(host, source, {
+            autoDirection: false,
+            links: false,
+            images: false,
+            maxEdges: 500,
+            zoom: expanded,
+            sanitize: (svg) =>
+              purifier.sanitize(svg, {
+                USE_PROFILES: { svg: true, svgFilters: true },
+                FORBID_TAGS: ["a", "image", "foreignObject", "style", "use"],
+                FORBID_ATTR: ["href", "xlink:href", "src", "srcset"],
+                RETURN_DOM_FRAGMENT: true,
+              }),
+            onRender: () => onResult?.({ source }),
+            onError: fail,
+          });
+        } catch (error) {
+          if (!cancelled) fail(error);
+        }
+      },
+      expanded ? 0 : 180,
+    ); // Don't parse intermediate editor/typewriter updates.
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      drawing?.destroy();
+      host.replaceChildren();
+    };
+  }, [source, expanded, onResult]);
+
+  return (
+    <span
+      ref={ref}
+      data-sensitive=""
+      className={`editor-mermaid-drawing ${expanded ? "editor-mermaid-expanded" : ""}`}
+    />
+  );
+}
+
+function MermaidCodeBlock({ editor, node }: NodeViewProps) {
+  const source = node.textContent;
+  const [showCode, setShowCode] = useState(false);
+  const [result, setResult] = useState<Result>();
+  const current = result?.source === source ? result : undefined;
+  const available = !!current && !current.error;
+  const selectionInCode = useEditorState({
+    editor,
+    selector: ({ editor }) => {
+      const { selection } = editor.state;
+      return (
+        (editor.isFocused || !selection.empty) &&
+        (selection.$from.parent === node || selection.$to.parent === node)
+      );
+    },
+  });
+  const showPreview = available && !showCode && !selectionInCode;
+
+  return (
+    <NodeViewWrapper className="editor-mermaid-block">
+      <div contentEditable={false} className="editor-mermaid-header">
+        <span>Mermaid</span>
+        {available && (
+          <button
+            type="button"
+            className="editor-mermaid-action"
+            onClick={() => setShowCode(showPreview)}
+          >
+            {showPreview ? "Show code" : "Show diagram"}
+          </button>
+        )}
+      </div>
+      {current?.error && (
+        <div
+          contentEditable={false}
+          role="status"
+          data-sensitive=""
+          className="editor-mermaid-error"
+        >
+          Couldn’t render diagram: {current.error}
+        </div>
+      )}
+      <NodeViewContent<"pre">
+        as="pre"
+        hidden={showPreview}
+        style={{ whiteSpace: "pre" }}
+      />
+      {!!source.trim() && (
+        <div contentEditable={false} hidden={!showPreview}>
+          <Dialog.Root>
+            <Dialog.Trigger
+              className="editor-mermaid-preview"
+              aria-label="Expand Mermaid diagram"
+            >
+              <MermaidDrawing source={source} onResult={setResult} />
+              <Maximize2
+                size={14}
+                strokeWidth={1.75}
+                className="editor-mermaid-expand-icon"
+                aria-hidden
+              />
+            </Dialog.Trigger>
+            <Dialog.Portal>
+              <Dialog.Backdrop className="editor-mermaid-backdrop" />
+              <Dialog.Popup className="editor-mermaid-dialog">
+                <div className="editor-mermaid-header">
+                  <Dialog.Title>{diagramLabel}</Dialog.Title>
+                  <Dialog.Description hidden>
+                    Zoom in to explore and pan across the diagram.
+                  </Dialog.Description>
+                  <Dialog.Close
+                    className="editor-mermaid-action"
+                    aria-label="Close diagram"
+                    title="Close diagram"
+                  >
+                    <X size={15} strokeWidth={1.75} />
+                  </Dialog.Close>
+                </div>
+                <MermaidDrawing source={source} expanded />
+              </Dialog.Popup>
+            </Dialog.Portal>
+          </Dialog.Root>
+        </div>
+      )}
+    </NodeViewWrapper>
+  );
+}
+
+export function mermaidNodeView(): NodeViewRenderer {
+  const view = ReactNodeViewRenderer(MermaidCodeBlock, {
+    contentDOMElementTag: "code",
+    update: ({ newNode, updateProps }) => {
+      if (String(newNode.attrs.language).toLowerCase() !== "mermaid")
+        return false;
+      updateProps();
+      return true;
+    },
+  });
+  // ProseMirror uses the schema's normal DOM when the node view provides none.
+  return (props) =>
+    String(props.node.attrs.language).toLowerCase() === "mermaid"
+      ? view(props)
+      : ({} as ReturnType<typeof view>);
+}

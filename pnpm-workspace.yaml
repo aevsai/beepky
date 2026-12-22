@@ -1,0 +1,28 @@
+packages:
+  - apps/*
+  - packages/*
+
+allowBuilds:
+  esbuild: true
+  sharp: true
+
+catalog:
+  react: ^19.2.6
+  react-dom: ^19.2.6
+  typescript: 5.8.3
+  '@types/react': ^19.2.0
+  '@types/react-dom': ^19.2.0
+
+minimumReleaseAge: 2880
+overrides:
+  'rollup@^4': ^4.59.0
+  'minimatch@^9': ^9.0.7
+  'minimatch@^10': ^10.2.3
+  'picomatch@^2': ^2.3.2
+  'picomatch@^4': ^4.0.4
+  'brace-expansion@^2': ^2.0.3
+  'js-yaml@^4': ^4.1.1
+  'mdast-util-to-hast@^13': ^13.2.1
+  'yaml@^2': ^2.8.3
+  'dompurify@^3': ^3.4.0
+  'postcss@^8': ^8.5.10

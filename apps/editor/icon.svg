@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-6 -6 140 140">
+  <title>Beepky</title>
+  <defs>
+    <linearGradient id="base" x2="0" y2="1">
+      <stop stop-color="#ffdc51"/>
+      <stop offset=".74" stop-color="#ffbc1d"/>
+      <stop offset="1" stop-color="#ee8b08"/>
+    </linearGradient>
+    <linearGradient id="key" x2=".16" y2="1">
+      <stop stop-color="#fff193"/>
+      <stop offset=".52" stop-color="#ffde53"/>
+      <stop offset="1" stop-color="#ffca30"/>
+    </linearGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="white" stop-opacity=".87"/>
+      <stop offset=".67" stop-color="#fff5a2" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#ffe985" stop-opacity=".68"/>
+    </linearGradient>
+    <linearGradient id="beak" x2="0" y2="1">
+      <stop stop-color="#ff8327"/>
+      <stop offset="1" stop-color="#f55412"/>
+    </linearGradient>
+  </defs>
+  <rect x="5" y="7" width="118" height="116" rx="31" fill="#d67b08"/>
+  <rect x="5" y="6" width="118" height="115" rx="31" fill="url(#base)"/>
+  <path d="M13 100 26 86H102L115 100Q110 121 91 121H37Q18 121 13 100Z" fill="#ffb619" opacity=".55"/>
+  <rect x="9" y="5" width="110" height="104" rx="28" fill="url(#key)" stroke="#e89905" stroke-width=".6"/>
+  <rect x="10" y="6" width="108" height="102" rx="27" fill="none" stroke="url(#rim)" stroke-width="1.7"/>
+  <path d="M56 33Q55 28 49 23Q63 21 65 30Q69 23 77 25Q72 29 71 33Q64 31 56 33Z" fill="#f2a81a"/>
+  <g fill="#251c18">
+    <rect x="29" y="46" width="12.5" height="19" rx="6.25"/>
+    <rect x="86.5" y="46" width="12.5" height="19" rx="6.25"/>
+  </g>
+  <path d="M51 67Q64 57 77 67L68 77Q64 81 60 77Z" fill="#dd460f"/>
+  <path d="M49 66Q64 52 79 66Q81 69 77 70Q64 74 51 70Q47 69 49 66Z" fill="url(#beak)"/>
+  <g fill="#ffa336" opacity=".75">
+    <ellipse cx="29" cy="72" rx="7.5" ry="3.6"/>
+    <ellipse cx="99" cy="72" rx="7.5" ry="3.6"/>
+  </g>
+</svg>

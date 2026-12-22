@@ -1,0 +1,215 @@
+.md-app .md-git {
+  width: min(760px, 94vw);
+  max-height: 92dvh;
+  margin: auto;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.md-app .md-git:has(fieldset) {
+  height: min(660px, 92dvh);
+  display: flex;
+  flex-direction: column;
+}
+.md-git fieldset {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.md-git header,
+.md-version-actions,
+.md-version-actions > span,
+.md-version-mark {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.md-git header .md-version-actions > span {
+  max-width: 35vw;
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--muted-foreground);
+}
+.md-version-actions svg {
+  vertical-align: middle;
+}
+.md-git .md-version-tabs {
+  margin-block: 12px 8px;
+  gap: 4px;
+}
+.md-git .md-version-actions > button,
+.md-git summary,
+.md-git fieldset button,
+.md-git .md-primary {
+  height: auto;
+  min-height: 30px;
+  padding: 5px 8px;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.md-git .md-version-actions [aria-pressed="true"],
+.md-git .md-github-patch button[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--selected-foreground);
+}
+.md-app .md-git .md-primary:enabled {
+  color: var(--background);
+  background: var(--foreground);
+  padding-inline: 12px;
+}
+.md-app .md-git .md-primary:enabled:hover {
+  opacity: 0.9;
+}
+.md-git .md-version-actions label {
+  gap: 4px;
+}
+.md-git input[type="number"] {
+  width: 74px;
+}
+.md-git summary {
+  display: flex;
+  justify-content: flex-start;
+  cursor: pointer;
+}
+.md-git summary::before {
+  content: "›";
+  width: 12px;
+  flex: none;
+  text-align: center;
+}
+.md-git details[open] > summary::before {
+  transform: rotate(90deg);
+}
+.md-git .md-version-row,
+.md-git .md-version-path {
+  display: flex;
+  width: 100%;
+  gap: 10px;
+  justify-content: flex-start;
+  padding-block: 8px;
+}
+.md-git .md-version-row > span {
+  flex: 1;
+  min-width: 0;
+}
+.md-git .md-version-row strong {
+  display: block;
+  font-weight: 500;
+}
+.md-git .md-version-row[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.md-git .md-timeline .md-version-path {
+  padding-left: 42px;
+}
+.md-git small,
+.md-git code,
+.md-version-mark,
+.md-app .md-history-button {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line);
+  font-weight: 400;
+}
+.md-git .md-version-row small {
+  margin-top: 2px;
+}
+.md-git p[role="status"] {
+  color: var(--status-success-fg);
+}
+.md-version-preview {
+  padding: 12px 8px;
+  overflow: auto;
+}
+.md-version-grid {
+  overflow: auto;
+}
+.md-version-grid table {
+  border-collapse: collapse;
+}
+.md-version-grid td {
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  white-space: pre-wrap;
+  min-width: 80px;
+}
+.md-git pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.md-git .md-github-patch button {
+  display: block;
+  white-space: pre-wrap;
+  font: inherit;
+  width: 100%;
+  justify-content: flex-start;
+  min-height: 24px;
+  padding: 2px;
+}
+.md-github-patch button[title] {
+  color: var(--status-success-fg);
+}
+.md-review-body {
+  white-space: pre-wrap;
+}
+.md-review-comment {
+  padding-block: 8px;
+}
+.md-author {
+  display: inline-grid;
+  place-items: center;
+  height: 24px;
+  width: 24px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--surface-1);
+  color: var(--muted-foreground);
+  font: 500 var(--type-meta-size)/var(--type-meta-line) var(--font-body);
+}
+.md-app .md-version-mark {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+}
+.md-version-mark .md-author {
+  width: 20px;
+  height: 20px;
+  font-size: var(--type-badge-size);
+}
+.md-version-mark i {
+  height: 6px;
+  width: 6px;
+  border-radius: 50%;
+  background: var(--brand-orange);
+}
+.md-app .md-locations .md-folder button.md-history-button {
+  width: 24px;
+}
+@media (hover: hover) {
+  .md-folder:not(:hover, :focus-within) .md-history-button:has(svg) {
+    opacity: 0;
+  }
+}
+@media (max-width: 540px) {
+  .md-app .md-git {
+    padding: 12px;
+  }
+  .md-version-row code {
+    display: none;
+  }
+  .md-git .md-version-tabs {
+    gap: 0;
+  }
+  .md-git .md-version-tabs > button {
+    padding-inline: 6px;
+  }
+}

@@ -1,0 +1,527 @@
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
+import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
+import { common, createLowlight } from "lowlight";
+import { MIN_OUTLINE_ITEMS, OutlineSlot } from "@beepky/ui/document-outline";
+import { mermaidNodeView } from "@beepky/ui/mermaid-code-block";
+import { csvTable, isCsv } from "@beepky/ui/csv";
+import { CsvEditor } from "@beepky/ui/csv-editor";
+import { CodeXml, Ellipsis, FileSliders, ListTree, Search } from "lucide-react";
+import { FindBar } from "./FindBar";
+import { Metadata } from "./Metadata";
+import { Formatting } from "./Formatting";
+import {
+  markdownHeadings,
+  splitMarkdownFrontmatter,
+} from "@beepky/ui/editor-markdown";
+import { RichEditor, type RichEditorInstance } from "@beepky/ui/rich-editor";
+import "./editor.css";
+
+// Use common grammars without guessing the language on every edit.
+export const scripts = CodeBlockLowlight.extend({
+  addNodeView: mermaidNodeView,
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      fence: { default: "```", rendered: false },
+      info: { default: null, rendered: false },
+    };
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    const language = node.attrs.language;
+    return [
+      "pre",
+      {
+        ...HTMLAttributes,
+        class: "editor-code-block",
+        "data-language": language,
+      },
+      ["code", language ? { class: `language-${language}` } : {}, 0],
+    ];
+  },
+}).configure({
+  lowlight: {
+    ...createLowlight(common),
+    highlightAuto: () => ({ children: [] }),
+  },
+  enableTabIndentation: true,
+});
+
+// A textarea exposes LF regardless of the file's line endings. Replace only the
+// edited span, retaining even mixed endings on either side of a source edit.
+function sourceEdit(original: string, next: string) {
+  const lf = original.replace(/\r\n?/g, "\n");
+  if (lf === original) return next;
+  let start = 0;
+  while (start < lf.length && lf[start] === next[start]) start++;
+  let end = 0;
+  while (
+    end < Math.min(lf.length, next.length) - start &&
+    lf.at(-end - 1) === next.at(-end - 1)
+  )
+    end++;
+  const eol = original.match(/\r\n?|\n/)![0];
+  const position = (index: number) => {
+    let raw = 0;
+    for (let i = 0; i < index; i++)
+      raw += original.startsWith("\r\n", raw) ? 2 : 1;
+    return raw;
+  };
+  return (
+    original.slice(0, position(start)) +
+    next.slice(start, next.length - end).replaceAll("\n", eol) +
+    original.slice(position(lf.length - end))
+  );
+}
+
+export function richSource(raw: string) {
+  const bom = raw.startsWith("\ufeff") ? "\ufeff" : "";
+  const { body, withBody } = splitMarkdownFrontmatter(raw.slice(bom.length));
+  const suffix = body.match(/(?:\r?\n)+$/)?.[0] ?? "";
+  const original = body.slice(0, body.length - suffix.length);
+  return {
+    content: original.replace(/\r\n?/g, "\n"),
+    encode: (text: string) =>
+      bom + withBody(sourceEdit(original, text) + suffix),
+  };
+}
+
+function SourceOutline({
+  value,
+  register,
+  jump,
+}: {
+  value: string;
+  register: Ref<HTMLElement>;
+  jump: (offset: number) => void;
+}) {
+  const headings = markdownHeadings(value);
+  if (headings.length < MIN_OUTLINE_ITEMS) return null;
+  const first = Math.min(...headings.map((item) => item.level));
+  return (
+    <nav ref={register} aria-label="Table of contents">
+      {headings.map(({ text, level, offset }) => (
+        <button
+          key={offset}
+          title={text}
+          style={{ paddingLeft: 12 + (level - first) * 12 }}
+          onClick={() => jump(offset)}
+        >
+          <span>{text}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+type Review = {
+  proposal: string;
+  changes: number;
+  accept?: () => void;
+  discard: () => void;
+};
+
+// Keep the real editor mounted underneath. Discard must restore its exact draft,
+// selection and undo history, not a document reconstructed from preview HTML.
+function DraftReview({
+  review,
+  original,
+  csv,
+}: {
+  review: Review;
+  original: string;
+  csv: boolean;
+}) {
+  const { proposal, changes } = review;
+  const [showDiff, setDiff] = useState(true);
+  const diff = showDiff || !review.accept;
+  const panel = useRef<HTMLDivElement>(null);
+  let first = 0,
+    last = 0;
+  while (first < original.length && original[first] === proposal[first])
+    first++;
+  while (
+    last < Math.min(original.length, proposal.length) - first &&
+    original.at(-1 - last) === proposal.at(-1 - last)
+  )
+    last++;
+  const before = original.slice(first, original.length - last);
+  const after = proposal.slice(first, proposal.length - last);
+  useLayoutEffect(() => {
+    const area = panel.current!;
+    if (diff)
+      area
+        .querySelector(".md-change-end")
+        ?.scrollIntoView?.({ block: "nearest" });
+    else if (proposal.startsWith(original)) area.scrollTop = area.scrollHeight;
+  }, [proposal, original, diff]);
+  return (
+    <>
+      <div className="md-sharing">
+        {review.accept ? (
+          <>
+            <span role="status">
+              {changes} {changes === 1 ? "edit" : "edits"} to review
+            </span>
+            <button onClick={() => setDiff(!diff)}>
+              {diff ? "Preview" : "Changes"}
+            </button>
+            <button onClick={review.discard}>Discard</button>
+            <button className="md-accept" onClick={review.accept}>
+              Accept
+            </button>
+          </>
+        ) : (
+          <>
+            <span role="status">Assistant is writing…</span>
+            <button onClick={review.discard}>Stop preview</button>
+          </>
+        )}
+      </div>
+      <div className="md-body">
+        <div
+          className="md-prose editor-document-scroll"
+          ref={panel}
+          tabIndex={0}
+          aria-label="Assistant proposal"
+          onClickCapture={(event) => {
+            if ((event.target as Element).closest("a")) event.preventDefault();
+          }}
+        >
+          {diff ? (
+            <pre className="md-draft-diff">
+              {original.slice(0, first)}
+              {before && <del>{before}</del>}
+              {after && <ins>{after}</ins>}
+              <span className="md-change-end" />
+              {original.slice(original.length - last)}
+            </pre>
+          ) : csv ? (
+            <pre className="md-draft-diff">{proposal}</pre>
+          ) : (
+            <RichEditor
+              key={changes}
+              content={richSource(proposal).content}
+              editable={false}
+              preserveSource
+              codeBlock={scripts}
+              placeholder=""
+              ariaLabel="Proposed Markdown"
+            />
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** Key by opened document, not by save version, to isolate selection and undo. */
+export function DocumentEditor({
+  name,
+  newCsv,
+  value,
+  onChange,
+  searchAction,
+  saveActions,
+  fileActions,
+  authors,
+  title,
+  notice,
+  review,
+  breadcrumbs,
+  navigation,
+  outlineButton,
+  findRequest,
+  onLink,
+  jump,
+}: {
+  name: string;
+  newCsv?: boolean;
+  value: string;
+  onChange: (value: string) => void;
+  searchAction?: ReactNode;
+  saveActions?: ReactNode;
+  authors?: (selection: string) => void;
+  fileActions?: (
+    editor: RichEditorInstance | null,
+    inTable: boolean,
+  ) => ReactNode;
+  title?: string;
+  notice?: ReactNode;
+  review?: Review;
+  breadcrumbs?: ReactNode;
+  navigation?: ReactNode;
+  outlineButton?: Ref<HTMLButtonElement>;
+  findRequest?: { query?: string };
+  onLink?: (href: string, wiki?: string) => void;
+  jump?: { anchor: string };
+}) {
+  const csv = isCsv(name);
+  const [grid, setGrid] = useState(() => (csv ? csvTable(value) : undefined));
+  const [rich, setRich] = useState(() => richSource(csv ? "" : value));
+  const [source, setSource] = useState(!!grid?.error);
+  const outlineId = useId();
+  const [outline, setOutline] = useState<HTMLDivElement | null>(null);
+  const [contents, setContents] = useState<HTMLElement | null>(null);
+  const [visible, setVisible] = useState(true);
+  const page = useRef<HTMLElement>(null);
+  const [area, setArea] = useState<HTMLTextAreaElement | null>(null);
+  const [editor, setEditor] = useState<RichEditorInstance | null>(null);
+  const [find, setFind] = useState(findRequest);
+  const [metadata, setMetadata] = useState(false);
+  const [inTable, setInTable] = useState(false);
+  const menuId = useId();
+  useEffect(() => {
+    if (findRequest) setFind(findRequest);
+  }, [findRequest]);
+  useEffect(() => {
+    if (!jump) return;
+    const frame = requestAnimationFrame(() => {
+      const headings = page.current?.querySelectorAll<HTMLElement>(
+        ".tiptap :is(h1,h2,h3,h4,h5,h6)",
+      );
+      const slug = (text: string) =>
+        text
+          .trim()
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+          .replace(/\s+/g, "-");
+      const seen = new Map<string, number>();
+      for (const heading of Array.from(headings ?? [])) {
+        const name = slug(heading.textContent ?? "");
+        const count = seen.get(name) ?? 0;
+        seen.set(name, count + 1);
+        if ((count ? `${name}-${count}` : name) === slug(jump.anchor)) {
+          heading.scrollIntoView({ block: "start" });
+          break;
+        }
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [jump]);
+  return (
+    <>
+      <section className="md-page" ref={page} aria-label={name}>
+        <header data-tauri-drag-region>
+          {breadcrumbs ?? (
+            <strong title={title ?? name} data-tauri-drag-region>
+              {name}
+            </strong>
+          )}
+          {find && !review && (
+            <FindBar
+              request={find}
+              editor={source ? null : editor}
+              field={source ? area : null}
+              value={value}
+              close={() => setFind(undefined)}
+            />
+          )}
+          <div className="md-actions" hidden={!!find || !!review}>
+            <button
+              aria-label="Find in document"
+              title="Find in document (⌘F)"
+              aria-keyshortcuts="Meta+F"
+              onClick={() => setFind({})}
+            >
+              <Search />
+            </button>
+            {searchAction}
+            {contents && (
+              <button
+                ref={outlineButton}
+                aria-label={visible ? "Hide outline" : "Show outline"}
+                aria-expanded={visible}
+                aria-controls={outlineId}
+                title="Toggle outline (⇧⌘L)"
+                aria-keyshortcuts="Shift+Meta+L"
+                onClick={() => setVisible(!visible)}
+              >
+                <ListTree />
+              </button>
+            )}
+            {source && (
+              <button
+                title="Return to editor"
+                onClick={() => {
+                  if (csv) {
+                    const next = csvTable(value);
+                    setGrid(next);
+                    if (next.error) return;
+                  } else setRich(richSource(value));
+                  setSource(false);
+                }}
+              >
+                Editor
+              </button>
+            )}
+            {saveActions}
+            <button
+              popoverTarget={menuId}
+              title="File actions"
+              aria-label="File actions"
+            >
+              <Ellipsis />
+            </button>
+            <div
+              id={menuId}
+              popover="auto"
+              aria-label="File actions menu"
+              onBeforeToggle={() => setInTable(!!editor?.isActive("table"))}
+              onClick={(event) => event.currentTarget.hidePopover?.()}
+            >
+              {!source && (
+                <button onClick={() => setSource(true)}>
+                  <CodeXml />
+                  Source
+                </button>
+              )}
+              {!csv && (
+                <button onClick={() => setMetadata(true)}>
+                  <FileSliders />
+                  Metadata…
+                </button>
+              )}
+              {fileActions?.(source || csv ? null : editor, inTable)}
+            </div>
+          </div>
+        </header>
+        {notice}
+        {review && <DraftReview review={review} original={value} csv={csv} />}
+        {!review && grid?.error && (
+          <div role="status" className="md-csv-warning">
+            {grid.error}. Editing the complete file in Source.
+          </div>
+        )}
+        <div className="md-body" hidden={!!review} inert={!!review}>
+          {source ? (
+            <textarea
+              ref={setArea}
+              autoFocus
+              aria-label={csv ? "CSV source" : "Markdown source"}
+              spellCheck={false}
+              value={value.replace(/\r\n?/g, "\n")}
+              onChange={(event) =>
+                onChange(sourceEdit(value, event.currentTarget.value))
+              }
+            />
+          ) : grid ? (
+            <div className="md-prose editor-document-scroll md-csv">
+              <CsvEditor
+                table={grid}
+                autoFocus={newCsv}
+                register={setEditor}
+                onChange={onChange}
+              />
+            </div>
+          ) : (
+            <div
+              className="md-prose editor-document-scroll"
+              onKeyDownCapture={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  (event.target as Element).matches("a[data-md-target]")
+                ) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  (event.target as HTMLElement).click();
+                }
+              }}
+              onClickCapture={(event) => {
+                if ((event.target as Element).closest(".file-image button"))
+                  return;
+                const link = (event.target as Element).closest("a");
+                const href =
+                  link?.dataset.mdTarget ?? link?.getAttribute("href");
+                if (href == null) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const raw = link?.dataset.mdRef;
+                if (raw?.startsWith("[^")) {
+                  const target = raw.endsWith(":")
+                    ? raw.slice(0, -1)
+                    : `${raw}:`;
+                  Array.from(
+                    event.currentTarget.querySelectorAll<HTMLAnchorElement>(
+                      "a[data-md-ref]",
+                    ),
+                  )
+                    .find((item) => item.dataset.mdRef === target)
+                    ?.scrollIntoView({ block: "center" });
+                  return;
+                }
+                if (raw?.startsWith("[[")) onLink?.(href, raw);
+                else onLink?.(href);
+              }}
+            >
+              <OutlineSlot.Provider
+                value={{
+                  container: outline,
+                  register: setContents,
+                  visible,
+                }}
+              >
+                <RichEditor
+                  ariaLabel="Document text"
+                  autoFocus={rich.content === ""}
+                  content={rich.content}
+                  preserveSource
+                  codeBlock={scripts}
+                  renderToolbar={(instance) => (
+                    <Formatting
+                      editor={instance}
+                      register={setEditor}
+                      authors={authors}
+                    />
+                  )}
+                  onChange={(text) => onChange(rich.encode(text))}
+                />
+              </OutlineSlot.Provider>
+            </div>
+          )}
+          {navigation}
+          <div
+            id={outlineId}
+            ref={setOutline}
+            hidden={!visible}
+            className="md-outline"
+          >
+            {source && !csv && (
+              <SourceOutline
+                value={value}
+                register={setContents}
+                jump={(offset) => {
+                  const field = area!;
+                  field.focus();
+                  field.setSelectionRange(offset, offset);
+                  const line =
+                    field.value.slice(0, offset).split("\n").length - 1;
+                  field.scrollTop =
+                    line * parseFloat(getComputedStyle(field).lineHeight);
+                }}
+              />
+            )}
+          </div>
+        </div>
+      </section>
+      {metadata && (
+        <Metadata
+          value={value}
+          close={() => setMetadata(false)}
+          apply={(next) => {
+            setRich(richSource(next));
+            onChange(next);
+            setMetadata(false);
+          }}
+        />
+      )}
+    </>
+  );
+}

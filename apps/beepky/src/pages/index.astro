@@ -1,0 +1,111 @@
+---
+import Demo from '../Demo';
+import { ArrowDown, ArrowUp, ArrowUpRight, Moon, Sun, FolderOpen, FileSpreadsheet, GitBranch, ListTree, SquareDashedMousePointer, FileCode2 } from 'lucide-react';
+import '../site.css';
+
+const download = import.meta.env.PUBLIC_BEEPKY_DMG_URL;
+if (download && new URL(download).protocol !== 'https:') throw new Error('Use an HTTPS download URL');
+const title = 'Beepky — Markdown editor for your own files';
+const platforms = download
+  ? 'For Apple silicon Macs. Windows, Linux, iOS, and Android are planned.'
+  : 'Planned for macOS, Windows, Linux, iOS, and Android.';
+const description = `Try Beepky’s Markdown editor in your browser. Switch between rich text and source, then download your file. ${platforms}`;
+const features = [
+  [FolderOpen, 'Your own folders', 'Open a single file or keep several projects side by side. Nothing to import.'],
+  [FileCode2, 'Two ways to write', 'Select text to format it, or switch to Source to see every character.'],
+  [ListTree, 'Folders into books', 'Browse a collection of notes by page title. Jump to any heading from the outline.'],
+  [FileSpreadsheet, 'Editable tables', 'Add a row to a Markdown table or open a CSV and work directly in the grid.'],
+  [GitBranch, 'History with Git', 'See who changed a paragraph, compare versions, and bring an earlier draft back.'],
+  [SquareDashedMousePointer, 'A little window', 'Keep a note above other apps while you read, research, or take a call.'],
+] as const;
+const questions = [
+  ['Where are my notes stored?', 'In the files you open on your device. Beepky works with ordinary .md, .markdown, and .csv files, so you can keep using your file manager and other editors.'],
+  ['Do I need an account?', 'No. Opening, editing, and saving files work offline. Connecting to GitHub or an assistant is optional.'],
+  ['Can I use Beepky with my team?', 'Yes, if your team shares a Git repository. Save a version locally, review incoming changes, and choose when to publish. It’s version history, not live co-editing.'],
+  ['Can my AI assistant read my drafts?', 'Only if you share one. You can connect an MCP client to a folder for read-only access to saved files. Sharing a live draft is a separate choice. Proposed edits are yours to accept or discard.'],
+  ['What happens to my edits here?', 'This demo runs in your browser. Changes disappear when you reload or close the page. Use the download icon in the editor to keep a Markdown copy.'],
+  ['Which platforms will Beepky support?', download ? `The current download is for Apple silicon Macs. Windows, Linux, iOS, and Android versions are planned.` : 'We’re building for macOS first, with Windows, Linux, iOS, and Android planned. The apps aren’t available to download yet. You can try the editor here in your browser.'],
+];
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={Astro.site} />
+    <link rel="icon" type="image/png" href="/beepky.png" />
+    <link rel="apple-touch-icon" href="/beepky.png" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={Astro.site} />
+    <meta property="og:image" content={new URL('/beepky.png', Astro.site)} />
+    <meta property="og:image:alt" content="Beepky’s yellow keycap chick" />
+    <script is:inline>
+      document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    </script>
+  </head>
+  <body id="top">
+    <header>
+      <nav aria-label="Main">
+        <a class="brand" href="#top" aria-label="Beepky home"><img src="/beepky.png" alt="" width="52" height="52" />beepky<span>.</span></a>
+        <a href="#features">Features</a>
+        <a href="#faq">FAQs</a>
+        <button id="theme" aria-label="Dark mode" title="Toggle dark mode"><Sun className="sun"/><Moon className="moon"/></button>
+        {download && <a class="key compact" href={download}>Download for Mac <ArrowDown size={16}/></a>}
+      </nav>
+    </header>
+    <main>
+      <section class="intro" aria-labelledby="title">
+        <h1 id="title">Markdown,<br/><mark>anywhere.</mark></h1>
+        <p>A little editor for the files you already have.</p>
+        <div class="actions">
+          {download && <a class="key" href={download}>Download for Mac <ArrowDown size={20}/></a>}
+          <a class:list={['key', { sunny: !download }]} href="#demo">Try Beepky <ArrowDown size={21} strokeWidth={2.6}/></a>
+        </div>
+        <small>{platforms}</small>
+      </section>
+      <section id="demo" aria-label="Interactive Markdown editor">
+        <div class="landscape">
+          <img class="wallpaper" src="/dusk.webp" alt="" width="2480" height="1420" fetchpriority="high" />
+          <Demo client:visible />
+        </div>
+        <p class="hint"><svg width="37" height="31" viewBox="0 0 37 31" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M35 26Q8 25 6 4M2 14 6 3l10 8"/></svg>Go ahead, edit it!</p>
+      </section>
+      <section id="features" aria-label="Beepky features">
+        {features.map(([Icon, title, description])=> <article>
+          <div class="feature-icon"><Icon size={48} strokeWidth={2.1} aria-hidden="true"/></div>
+          <h2>{title}</h2><p>{description}</p>
+        </article>)}
+      </section>
+      <section id="faq">
+        <h2>Good to know<span>.</span></h2>
+        {questions.map(([question, answer])=> <details><summary>{question}</summary><p>{answer}</p></details>)}
+      </section>
+    </main>
+    <footer>
+      <img src="/beepky.png" width="94" height="94" alt="Beepky" loading="lazy" />
+      {download ? <a class="key sunny" href={download}>Download for Mac <ArrowUpRight size={20}/></a> : <a class="key sunny" href="#demo">Back to the editor <ArrowUp size={20}/></a>}
+      <p>{platforms}</p>
+    </footer>
+    <script>
+      const toggle = document.querySelector<HTMLButtonElement>('#theme')!;
+      const root = document.documentElement;
+      function theme(dark: boolean) {
+        root.dataset.theme = dark ? 'dark' : 'light';
+        toggle.setAttribute('aria-pressed',String(dark));
+      }
+      theme(root.dataset.theme === 'dark');
+      toggle.onclick = () => theme(root.dataset.theme !== 'dark');
+      document.querySelectorAll('a[href="#demo"]').forEach(link => link.addEventListener('click', (event) => {
+        const editor = document.querySelector<HTMLElement>('.rich-editor-surface, .source');
+        if (!editor) return;
+        event.preventDefault();
+        document.getElementById('demo')?.scrollIntoView();
+        editor.focus({ preventScroll: true });
+      }));
+    </script>
+  </body>
+</html>

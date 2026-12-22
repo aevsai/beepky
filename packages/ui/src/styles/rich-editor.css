@@ -1,0 +1,186 @@
+/* Shared rich text editor typography. Targets the ProseMirror surface that
+ * TipTap renders (.rich-editor-surface). Kept intentionally close to the
+ * desktop editor prose styling so notes/docs read the same on every platform. */
+
+.rich-editor {
+  width: 100%;
+}
+
+.rich-editor-surface {
+  outline: none;
+  color: var(--foreground);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  word-break: break-word;
+}
+
+.rich-editor-surface > * + * {
+  margin-top: 0.65em;
+}
+
+.rich-editor-surface p {
+  margin: 0;
+}
+
+.rich-editor-surface h1,
+.rich-editor-surface h2,
+.rich-editor-surface h3 {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.rich-editor-surface h1 {
+  font-size: var(--type-heading-lg-size);
+  line-height: var(--type-heading-lg-line);
+  margin-top: 0.4em;
+}
+.rich-editor-surface h2 {
+  font-size: var(--type-heading-md-size);
+  line-height: var(--type-heading-md-line);
+  margin-top: 0.4em;
+}
+.rich-editor-surface h3 {
+  font-size: var(--type-heading-sm-size);
+  line-height: var(--type-heading-sm-line);
+  margin-top: 0.4em;
+}
+
+.rich-editor-surface strong {
+  font-weight: 600;
+}
+
+.rich-editor-surface a {
+  color: var(--brand-orange-light, var(--primary));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.rich-editor-surface ul,
+.rich-editor-surface ol {
+  padding-left: 1.35em;
+  margin: 0;
+}
+/* Tailwind's preflight resets lists to `list-style: none`, so restore the
+ * markers explicitly (matching the desktop editor) or bullets/numbers vanish. */
+.rich-editor-surface ul {
+  list-style-type: disc;
+}
+.rich-editor-surface ol {
+  list-style-type: decimal;
+}
+.rich-editor-surface ul ul {
+  list-style-type: circle;
+}
+.rich-editor-surface ul ul ul {
+  list-style-type: square;
+}
+.rich-editor-surface li {
+  margin: 0.15em 0;
+}
+.rich-editor-surface li > p {
+  margin: 0;
+}
+
+.rich-editor-surface ul[data-type="taskList"],
+.rich-editor-surface ul.task-list {
+  list-style: none;
+  padding-left: 0.1em;
+}
+.rich-editor-surface li[data-type="taskItem"],
+.rich-editor-surface li.task-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55em;
+}
+.rich-editor-surface li[data-type="taskItem"] > label {
+  margin-top: 0.28em;
+  user-select: none;
+}
+.rich-editor-surface li[data-type="taskItem"] input[type="checkbox"] {
+  width: 1.05em;
+  height: 1.05em;
+  accent-color: var(--primary);
+}
+.rich-editor-surface li[data-type="taskItem"] > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.rich-editor-surface blockquote {
+  margin: 0;
+  padding-left: 0.9em;
+  border-left: 3px solid var(--border);
+  color: var(--muted-foreground);
+}
+
+.rich-editor-surface code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+  padding: 0.1em 0.35em;
+  border-radius: var(--radius-sm, 6px);
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+
+.rich-editor-surface pre {
+  margin: 0;
+  padding: 0.85em 1em;
+  border-radius: var(--radius, 12px);
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  overflow-x: auto;
+}
+.rich-editor-surface pre code {
+  padding: 0;
+  background: transparent;
+  font-size: 0.9em;
+}
+
+.rich-editor-surface table,
+.rich-editor-surface .editor-table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.2em 0;
+  overflow: hidden;
+  border-radius: var(--radius-sm, 6px);
+  clip-path: inset(0 round var(--radius-sm, 6px));
+}
+.rich-editor-surface th,
+.rich-editor-surface td {
+  border: 1px solid var(--border);
+  padding: 0.4em 0.6em;
+  text-align: left;
+}
+.rich-editor-surface th {
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  font-weight: 600;
+}
+
+.rich-editor-surface hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 1em 0;
+}
+
+.rich-editor-surface .tiptap-mathematics-render[data-type="inline-math"] {
+  display: inline;
+  padding: 0.1em 0.25em;
+  border-radius: 4px;
+  background: var(--muted);
+}
+
+.rich-editor-surface .tiptap-mathematics-render[data-type="block-math"] {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+  overflow-x: auto;
+  padding: 1rem 0;
+  margin: 1rem 0;
+}
+
+/* Placeholder shown when the document is empty. */
+.rich-editor-surface p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--text-tertiary, var(--muted-foreground));
+}

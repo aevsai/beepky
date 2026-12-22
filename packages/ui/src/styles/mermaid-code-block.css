@@ -1,0 +1,152 @@
+/* Mermaid code blocks keep the source in the TipTap content DOM. */
+.editor-mermaid-block {
+  margin: 1em 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.editor-mermaid-header {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--muted);
+  font: 500 var(--type-meta-size) / var(--type-meta-line) var(--font-body);
+  color: var(--muted-foreground);
+}
+
+.editor-mermaid-action,
+.editor-mermaid-preview {
+  border: none;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+}
+
+.editor-mermaid-action {
+  display: inline-flex;
+  min-width: 28px;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  border-radius: calc(var(--radius) - 4px);
+  color: var(--muted-foreground);
+  font-size: var(--type-ui-size);
+  cursor: pointer;
+}
+
+.editor-mermaid-action:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+.editor-mermaid-action:focus-visible,
+.editor-mermaid-preview:focus-visible,
+.editor-mermaid-drawing :focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.tiptap .editor-mermaid-block pre[data-node-view-content] {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.editor-mermaid-error {
+  padding: 8px 12px;
+  color: var(--muted-foreground);
+  font-size: var(--type-ui-size);
+  overflow-wrap: anywhere;
+}
+
+.editor-mermaid-preview {
+  position: relative;
+  display: block;
+  width: 100%;
+  cursor: zoom-in;
+}
+
+.editor-mermaid-expand-icon {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  color: var(--muted-foreground);
+}
+
+.editor-mermaid-drawing {
+  --pele-bg: var(--background);
+  --pele-fg: var(--foreground);
+  --pele-muted: var(--muted-foreground);
+  --pele-line: var(--muted-foreground);
+  --pele-border: var(--border);
+  --pele-surface: var(--muted);
+  --pele-surface-alt: var(--accent);
+  --pele-font: var(--font-body);
+  --pele-font-mono: var(--font-mono);
+  display: block;
+  padding: 16px;
+}
+
+.editor-mermaid-drawing > svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
+}
+
+.editor-mermaid-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--overlay-scrim);
+}
+
+.editor-mermaid-dialog {
+  position: fixed;
+  inset: 50% 16px auto;
+  z-index: 60;
+  transform: translateY(-50%);
+  margin-inline: auto;
+  max-width: 72rem;
+  overflow: hidden;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: var(--shadow-lg);
+  outline: none;
+}
+
+.editor-mermaid-dialog h2 {
+  margin: 0;
+  font: 500 var(--type-ui-size) / var(--type-ui-line) var(--font-body);
+  color: var(--foreground);
+}
+
+.editor-mermaid-expanded {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  height: min(72vh, 48rem);
+  place-items: center;
+  overflow: hidden;
+}
+
+.editor-mermaid-expanded > svg {
+  max-height: 100%;
+}
+
+.editor-mermaid-expanded .pele-zoom button {
+  min-width: 28px;
+  min-height: 28px;
+}
+
+.editor-mermaid-expanded .pele-zoom button:hover:not(:disabled) {
+  background: var(--accent) !important;
+}

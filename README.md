@@ -1,0 +1,49 @@
+# Beepky
+
+A Markdown and CSV editor for the files you already have. Open one file or several folders, write in rich text or source, and save directly to disk. No account, server, or assistant required.
+
+The native app currently targets **macOS on Apple silicon**. Windows, Linux, iOS, and Android are planned, not supported builds. The [website](apps/beepky) includes a browser demo with editable sample files.
+
+[Editor guide](docs/editor.md) · [Release guide](apps/editor/RELEASE.md)
+
+## Run locally
+
+Use Node.js 22.23.4 (`.nvmrc`) and pnpm 11.13.1. For the native app, install Xcode Command Line Tools and Rust via rustup. The toolchain is pinned in `rust-toolchain.toml`.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev              # desktop app
+pnpm dev:beepky       # Astro website at http://localhost:4322
+```
+
+Run `pnpm dev:editor:preview` instead of `pnpm dev` for a separate app with its own preferences and folder grants. Both dev commands use port 1438.
+
+```sh
+pnpm build:editor --debug          # unsigned target/debug/bundle/macos/Beepky.app
+pnpm build:editor:preview --debug  # unsigned Beepky Preview.app
+pnpm build:beepky                  # static website in apps/beepky/dist
+```
+
+The website shows no installer link unless `PUBLIC_BEEPKY_DMG_URL` points to a public HTTPS download at build time. The demo’s download button only exports a local Markdown file.
+
+## Test
+
+```sh
+pnpm verify:editor                          # types, editor, releases, Git, filesystem, MCP
+pnpm --filter @beepky/site exec playwright install chromium
+pnpm test                                   # editor plus the built website and browser test
+node --test apps/editor/src-tauri/tests/pi-editor.mjs  # optional, requires Pi on PATH
+```
+
+Use a disposable folder for manual testing. Git operations are opt-in: trust the repository before enabling them, since hooks and filters can run programs. MCP reads saved files in a selected location; sharing an unsaved draft requires separate consent. Review proposals before accepting them. Only Save writes the draft.
+
+## Source map
+
+- `apps/editor` — React, Vite, and Tauri. Native commands, macOS integration, Git, and MCP live in `src-tauri`.
+- `apps/beepky` — Astro site and interactive demo.
+- `packages/ui` — editing components, Markdown and CSV conversion, styles, and fonts shared by the app and demo.
+- `crates/beepky-folders` — scoped file access, search, and conflict-checked writes.
+
+## Licensing
+
+The Rust workspace declares MIT. A project-wide license for the remaining original code and artwork has not yet been selected. Third-party components retain their own licenses; see [notices](THIRD_PARTY.md).

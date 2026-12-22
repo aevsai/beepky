@@ -1,0 +1,37 @@
+{
+  "name": "@beepky/editor",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tauri dev",
+    "tauri": "tauri",
+    "build": "vite build",
+    "check-types": "tsc --noEmit",
+    "test": "vitest run --environment jsdom --threads false"
+  },
+  "dependencies": {
+    "@beepky/ui": "workspace:*",
+    "@tauri-apps/api": "^2.11.1",
+    "@tauri-apps/plugin-dialog": "^2.7.1",
+    "@tiptap/extension-code-block-lowlight": "^3.13.0",
+    "diff": "8.0.4",
+    "lowlight": "^3.3.0",
+    "lucide-react": "^0.511.0",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "yaml": "^2.8.3"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.11.4",
+    "@testing-library/react": "^16.3.2",
+    "@testing-library/user-event": "^14.6.1",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "^4.0.3",
+    "jsdom": "^29.1.1",
+    "typescript": "catalog:",
+    "vite": "^4.4.4",
+    "vitest": "^0.34.6"
+  }
+}

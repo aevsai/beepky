@@ -1,0 +1,249 @@
+pub mod mcp;
+
+use beepky_folders::FolderStore;
+use serde_json::{Value, json};
+use std::{io::ErrorKind, path::PathBuf};
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
+
+use crate::platform::{Incoming, SmallWindow};
+
+#[tauri::command]
+pub async fn toggle_small_window(
+    window: tauri::WebviewWindow,
+    state: State<'_, SmallWindow>,
+) -> Result<bool, String> {
+    state.toggle(&window).map_err(|e| e.to_string())
+}
+
+fn document(path: &str) -> Result<(), String> {
+    if beepky_folders::is_editor_file(path) {
+        Ok(())
+    } else {
+        Err("Choose a .md, .markdown or .csv file.".into())
+    }
+}
+
+#[tauri::command]
+pub async fn open_folder(
+    app: AppHandle,
+    store: State<'_, FolderStore>,
+) -> Result<Option<Value>, String> {
+    let Some(folder) = app.dialog().file().blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let path = folder.into_path().map_err(|e| e.to_string())?;
+    let path = path.to_str().ok_or("Choose a folder with a UTF-8 path.")?;
+    let root = store
+        .remember_folder(path.to_owned())
+        .await
+        .map_err(|e| e.to_string())?;
+    root.map(Some)
+        .ok_or_else(|| "Choose a folder, not a link.".into())
+}
+
+#[tauri::command]
+pub async fn disconnect_folder(store: State<'_, FolderStore>, id: String) -> Result<(), String> {
+    store.disconnect_folder(id).await.map_err(|e| e.to_string())
+}
+
+async fn file_target(store: &FolderStore, file: PathBuf) -> Result<Value, String> {
+    let path = file
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("Choose a Markdown or CSV file.")?
+        .to_owned();
+    document(&path)?;
+    let root = store.remember_file(file).await.map_err(|e| e.to_string())?;
+    Ok(json!({"root":root,"path":path}))
+}
+
+#[tauri::command]
+pub async fn incoming_files(
+    store: State<'_, FolderStore>,
+    incoming: State<'_, Incoming>,
+) -> Result<Vec<Value>, String> {
+    let files = incoming.take()?;
+    let mut targets = Vec::new();
+    for path in files {
+        targets.push(file_target(&store, path).await?);
+    }
+    Ok(targets)
+}
+
+#[tauri::command]
+pub async fn open_file(
+    app: AppHandle,
+    store: State<'_, FolderStore>,
+) -> Result<Option<Value>, String> {
+    let Some(file) = app
+        .dialog()
+        .file()
+        .add_filter("Markdown and CSV", &["md", "markdown", "csv"])
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    file_target(&store, file.into_path().map_err(|e| e.to_string())?)
+        .await
+        .map(Some)
+}
+
+#[tauri::command]
+pub async fn save_destination(
+    app: AppHandle,
+    store: State<'_, FolderStore>,
+    name: String,
+    location: Option<String>,
+) -> Result<Option<Value>, String> {
+    let csv = name.to_ascii_lowercase().ends_with(".csv");
+    let picker = app.dialog().file().set_file_name(name);
+    let mut picker = if csv {
+        picker.add_filter("CSV", &["csv"])
+    } else {
+        picker.add_filter("Markdown", &["md", "markdown"])
+    };
+    if let Some(id) = location {
+        picker = picker.set_directory(store.root_path(&id).map_err(|e| e.to_string())?);
+    }
+    let Some(file) = picker.blocking_save_file() else {
+        return Ok(None);
+    };
+    let mut file = file.into_path().map_err(|e| e.to_string())?;
+    if file.extension().is_none() {
+        file.set_extension(if csv { "csv" } else { "md" });
+    }
+    if file
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("csv"))
+        != csv
+    {
+        return Err("Save using the original file format.".into());
+    }
+    let mut target = file_target(&store, file).await?;
+    let id = target["root"]["id"].as_str().ok_or("Missing file grant")?;
+    let path = target["path"].as_str().ok_or("Missing file name")?;
+    // Approval in the app is bound to the exact version observed here. Creation
+    // uses NOREPLACE and must never retry a failed read as an overwrite.
+    match store
+        .folder_files(id.to_owned(), path.to_owned(), None, true)
+        .await
+    {
+        Ok(existing) => target["version"] = existing["version"].clone(),
+        Err(error) if error.kind() == ErrorKind::NotFound => (),
+        Err(error) => return Err(error.to_string()),
+    }
+    Ok(Some(target))
+}
+
+#[tauri::command]
+pub async fn file_title(
+    store: State<'_, FolderStore>,
+    id: String,
+    path: String,
+) -> Result<Option<String>, String> {
+    document(&path)?;
+    store.file_title(id, path).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn find_files(
+    store: State<'_, FolderStore>,
+    id: String,
+    query: String,
+    titles: Option<bool>,
+    wiki_from: Option<String>,
+) -> Result<Value, String> {
+    if let Some(from) = wiki_from {
+        document(&from)?;
+        return store
+            .wiki_files(id, from, query)
+            .await
+            .map_err(|e| e.to_string());
+    }
+    store
+        .find_files(id, query, titles.unwrap_or_default())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn folder_files(
+    store: State<'_, FolderStore>,
+    id: String,
+    path: String,
+    read: bool,
+    query: Option<String>,
+    titles: Option<bool>,
+    hide_empty: Option<bool>,
+) -> Result<Value, String> {
+    if read {
+        document(&path)?;
+        store.folder_files(id, path, None, true).await
+    } else {
+        store
+            .editor_entries(
+                id,
+                path,
+                query,
+                titles.unwrap_or_default(),
+                hide_empty.unwrap_or(true),
+            )
+            .await
+    }
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn read_image(
+    store: State<'_, FolderStore>,
+    id: String,
+    path: String,
+) -> Result<tauri::ipc::Response, String> {
+    store
+        .read_image(id, path)
+        .await
+        .map(tauri::ipc::Response::new)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn save_folder_file(
+    store: State<'_, FolderStore>,
+    id: String,
+    path: String,
+    content: String,
+    version: Option<String>,
+) -> Result<Value, String> {
+    document(&path)?;
+    store
+        .save_folder_file(id, path, content, version)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn project_git(
+    store: State<'_, FolderStore>,
+    id: String,
+    action: crate::platform::git::Action,
+) -> Result<Value, String> {
+    crate::platform::git::project(&store, &id, action).await
+}
+
+#[tauri::command]
+pub async fn file_git(
+    store: State<'_, FolderStore>,
+    id: String,
+    path: String,
+    version: String,
+    message: Option<String>,
+    expected: crate::platform::git::Expected,
+) -> Result<Value, String> {
+    crate::platform::git::review(&store, id, path, version, message, expected).await
+}
+
+#[tauri::command]
+pub fn quit(app: AppHandle) {
+    app.exit(0);
+}

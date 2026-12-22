@@ -1,0 +1,23 @@
+{
+  "name": "beepky",
+  "private": true,
+  "packageManager": "pnpm@11.13.1",
+  "scripts": {
+    "dev:editor": "pnpm --filter @beepky/editor dev",
+    "dev:beepky": "pnpm --filter @beepky/site dev",
+    "build:beepky": "pnpm --filter @beepky/site build",
+    "dev:editor:preview": "pnpm --filter @beepky/editor tauri dev --config src-tauri/tauri.conf.preview.json",
+    "build:editor": "pnpm --filter @beepky/editor tauri build --bundles app --no-sign",
+    "build:editor:preview": "pnpm build:editor --config src-tauri/tauri.conf.preview.json",
+    "install:editor:local": "pnpm release:local editor main install",
+    "install:editor:local:preview": "pnpm release:local editor preview install",
+    "release:editor:local": "pnpm release:local editor main",
+    "release:editor:local:preview": "pnpm release:local editor preview",
+    "test:editor:release": "node --test scripts/editor-release.test.mjs",
+    "verify:editor": "pnpm --filter @beepky/editor check-types && pnpm --filter @beepky/editor test && pnpm test:editor:release && cargo test --locked -j 1 -p markdown-editor -p beepky-folders",
+    "release:local": "./scripts/release-local.sh",
+    "dev": "pnpm dev:editor",
+    "build": "pnpm build:editor",
+    "test": "pnpm verify:editor && pnpm --filter @beepky/site check-types && pnpm --filter @beepky/site test"
+  }
+}

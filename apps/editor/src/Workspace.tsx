@@ -1,0 +1,1454 @@
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  LocationIcon,
+  locationEmoji,
+  locationLogo,
+} from "@beepky/ui/location-icon";
+import { invoke } from "@tauri-apps/api/core";
+import { isCsv } from "@beepky/ui/csv";
+import { FileBadge, type TeamTree } from "./Versions";
+import {
+  BookOpen,
+  ChevronRight,
+  Copy,
+  Ellipsis,
+  FileText,
+  FileSpreadsheet,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  ImagePlus,
+  ListFilter,
+  History,
+  ListTree,
+  Plus,
+  Plug,
+  X,
+} from "lucide-react";
+
+export type Location = { id: string; path: string };
+export type Target = { root: Location; path: string };
+type Bookmark = { id: string; path: string; page: string };
+export const fullPath = ({ root, path }: Target) => `${root.path}/${path}`;
+export const basename = (path: string) => path.split("/").at(-1)!;
+export const defaultWorkspace = {
+  locations: [] as (Location & { icon?: string })[],
+  pins: [] as Target[],
+  recent: [] as Target[],
+  books: [] as Bookmark[],
+  sidebar: false,
+  sidebarWidth: 248,
+  docs: false,
+  hideEmpty: true,
+  scheme: "Auto",
+  light: "light",
+  dark: "dark",
+  size: "Standard",
+  width: "Standard",
+};
+type Workspace = typeof defaultWorkspace;
+type Update = (values: Partial<Workspace>) => void;
+
+export function useWorkspace() {
+  const [workspace, set] = useState<Workspace>(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem("workspace") ?? "{}");
+      return {
+        ...defaultWorkspace,
+        ...stored,
+        sidebar: window.innerWidth >= 760 && !!stored.sidebar,
+      };
+    } catch {
+      return defaultWorkspace;
+    }
+  });
+  const { scheme, light, dark } = workspace;
+  useEffect(() => {
+    const system = window.matchMedia("(prefers-color-scheme: dark)");
+    const root = document.documentElement;
+    function apply() {
+      const night = scheme === "Dark" || (scheme === "Auto" && system.matches);
+      root.classList.toggle("dark", night);
+      root.classList.add(`theme-${night ? dark : light}`);
+      root.style.colorScheme = night ? "dark" : "light";
+    }
+    function clear() {
+      root.classList.remove(`theme-${light}`, `theme-${dark}`);
+    }
+    function change() {
+      clear();
+      apply();
+    }
+    apply();
+    system.addEventListener("change", change);
+    return () => {
+      system.removeEventListener("change", change);
+      clear();
+    };
+  }, [scheme, light, dark]);
+  useEffect(() => {
+    try {
+      localStorage.setItem("workspace", JSON.stringify(workspace));
+    } catch {
+      window.alert(
+        "Could not save workspace preferences. Check local storage or remove a location logo.",
+      );
+    }
+  }, [workspace]);
+  const update: Update = (values) =>
+    set((current) => ({ ...current, ...values }));
+  return { workspace, update };
+}
+
+export function Settings({
+  workspace,
+  update,
+  close,
+}: {
+  workspace: Workspace;
+  update: Update;
+  close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  function select(
+    key: "light" | "dark" | "size" | "width",
+    label: string,
+    options: string[],
+  ) {
+    return (
+      <label>
+        {label}
+        <select
+          value={workspace[key]}
+          onChange={(event) => update({ [key]: event.target.value })}
+        >
+          {options.map((option) => (
+            <option value={option} key={option}>
+              {option.charAt(0).toUpperCase() +
+                option.slice(1).replaceAll("-", " ")}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+  return (
+    <dialog
+      ref={dialog}
+      onClose={close}
+      className="md-settings"
+      aria-labelledby="md-settings-title"
+    >
+      <header>
+        <h2 id="md-settings-title">Settings</h2>
+        <button
+          aria-label="Close settings"
+          title="Close settings"
+          onClick={() => dialog.current?.close()}
+        >
+          <X />
+        </button>
+      </header>
+      <h3>Appearance</h3>
+      <div className="md-schemes">
+        {["Auto", "Light", "Dark"].map((scheme) => (
+          <button
+            key={scheme}
+            aria-pressed={workspace.scheme === scheme}
+            onClick={() => update({ scheme })}
+          >
+            <span aria-hidden="true">
+              {scheme !== "Dark" && (
+                <i className={`theme-${workspace.light}`} />
+              )}
+              {scheme !== "Light" && (
+                <i className={`theme-${workspace.dark}`} />
+              )}
+            </span>
+            {scheme}
+          </button>
+        ))}
+      </div>
+      <div className="md-options">
+        {select("light", "Light palette", [
+          "light",
+          "sepia",
+          "catppuccin-latte",
+        ])}
+        {select("dark", "Dark palette", [
+          "dark",
+          "dimmed",
+          "nord",
+          "dracula",
+          "tokyo-night",
+          "catppuccin-mocha",
+        ])}
+      </div>
+      <h3>Writing</h3>
+      <div className="md-options">
+        {select("size", "Text size", ["Small", "Standard", "Large"])}
+        {select("width", "Page width", ["Narrow", "Standard", "Wide"])}
+      </div>
+    </dialog>
+  );
+}
+
+export function Breadcrumbs({
+  target,
+  reveal,
+}: {
+  target: Target;
+  reveal: (folder: Target) => void;
+}) {
+  const { root, path } = target;
+  const folders = path.split("/").slice(0, -1);
+  const trail = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = trail.current!;
+    const end = () => {
+      element.scrollLeft = element.scrollWidth;
+    };
+    end();
+    if (typeof ResizeObserver === "undefined") return;
+    const resize = new ResizeObserver(end);
+    resize.observe(element);
+    return () => resize.disconnect();
+  }, [path, root.path]);
+  return (
+    <div
+      ref={trail}
+      className="md-path"
+      role="group"
+      aria-label="Document path"
+      data-tauri-drag-region
+    >
+      {[basename(root.path), ...folders].map((label, index) => {
+        const folder = folders.slice(0, index).join("/");
+        return (
+          <span key={folder}>
+            <button
+              title={folder ? `${root.path}/${folder}` : root.path}
+              onClick={() => reveal({ root, path: folder })}
+            >
+              {label}
+            </button>
+            <ChevronRight />
+          </span>
+        );
+      })}
+      <strong
+        aria-current="page"
+        title={fullPath(target)}
+        data-tauri-drag-region
+      >
+        {basename(path)}
+      </strong>
+    </div>
+  );
+}
+
+const landingPage = /^(readme|index)\.(md|markdown)$/i;
+const pageLabel = (name: string) =>
+  name
+    .replace(/\.(md|markdown)$/i, "")
+    .replace(/^\d+[-_ ]+(?=\D)/, "")
+    .replace(/[-_]+/g, " ");
+
+export function documentLabel(path: string, title?: string | null) {
+  return isCsv(path) ? basename(path) : title || pageLabel(basename(path));
+}
+
+export type Listing = {
+  entries: {
+    path: string;
+    directory: boolean;
+    title?: string;
+    compactPath?: string;
+    snippet?: string | null;
+  }[];
+  truncated: boolean;
+};
+export type OpenTarget = Target & {
+  listing?: Listing;
+  bookPath?: string;
+  find?: string;
+};
+
+// Keep the full listing for book discovery, search and real file paths.
+function folderReadme(listing: Listing) {
+  for (const name of ["readme.md", "readme.markdown"]) {
+    const page = listing.entries.find(
+      (entry) =>
+        !entry.directory && basename(entry.path).toLowerCase() === name,
+    );
+    if (page) return page.path;
+  }
+}
+
+function orderedEntries(listing: Listing, docs: boolean) {
+  const priority = (entry: Listing["entries"][number]) =>
+    docs
+      ? Number(entry.directory || !landingPage.test(basename(entry.path)))
+      : Number(!entry.directory);
+  const order = new Intl.Collator(undefined, { numeric: true });
+  const entries = [...listing.entries];
+  if (entries.some((entry) => entry.compactPath)) {
+    // Keep distinct branches addressable when several end in e.g. "docs".
+    const names = new Set(
+      entries
+        .filter((entry) => entry.directory)
+        .map((entry) => basename(entry.path)),
+    );
+    for (const [i, entry] of entries.entries()) {
+      if (!entry.compactPath) continue;
+      const name = basename(entry.compactPath);
+      if (name !== basename(entry.path) && names.has(name))
+        entries[i] = { ...entry, compactPath: undefined };
+      else names.add(name);
+    }
+  }
+  const sortName = (entry: Listing["entries"][number]) =>
+    entry.directory || docs
+      ? basename(entry.compactPath ?? entry.path)
+      : entry.path;
+  return entries.sort(
+    (a, b) =>
+      priority(a) - priority(b) || order.compare(sortName(a), sortName(b)),
+  );
+}
+
+const parent = (path: string) =>
+  path.slice(0, Math.max(0, path.lastIndexOf("/")));
+
+function bookListing(id: string, path: string, hideEmpty: boolean) {
+  return invoke<Listing>("folder_files", {
+    id,
+    path,
+    read: false,
+    query: "",
+    titles: true,
+    hideEmpty,
+  });
+}
+
+export function useBook(
+  file: OpenTarget | undefined,
+  { docs, hideEmpty, books }: Workspace,
+  revision: number,
+  update: Update,
+) {
+  const id = file?.root.id;
+  const [directory, setDirectory] = useState<{
+    id: string;
+    path: string;
+    revision: number;
+    titles: boolean;
+    hideEmpty: boolean;
+    listing: Listing;
+  }>();
+  const page = file?.path;
+  const path =
+    file?.bookPath ??
+    books.find((b) => b.id === id && b.page === page)?.path ??
+    parent(page ?? "");
+  const saved = books.find((b) => b.id === id && b.path === path);
+  const cached =
+    directory?.id === id && directory?.path === path ? directory : undefined;
+  // Four direct pages discover a book. A known book stays a book as files move.
+  const qualifies = useMemo(
+    () =>
+      !!saved ||
+      (cached?.listing.entries.filter(
+        (entry) => !entry.directory && !isCsv(entry.path),
+      ).length ?? 0) >= 4,
+    [cached, saved],
+  );
+  useEffect(() => {
+    if (!id || !page || !qualifies || saved?.page === page) return;
+    update({
+      books: [{ id, path, page }, ...books.filter((b) => b !== saved)],
+    });
+  }, [books, id, page, path, qualifies, saved, update]);
+  const fresh =
+    cached?.revision === revision &&
+    (!qualifies || (cached.titles && cached.hideEmpty === hideEmpty));
+  // Pins, Finder and Markdown links can bypass the tree. Never enumerate a loose file's parent.
+  useEffect(() => {
+    if (!id || fresh) return;
+    let active = true;
+    bookListing(id, path, hideEmpty)
+      .then((result) => {
+        if (active)
+          setDirectory({
+            id,
+            path,
+            revision,
+            titles: true,
+            hideEmpty,
+            listing: result,
+          });
+      })
+      .catch(() => {
+        /* An unavailable directory must not prevent reading the open document. */
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, path, revision, fresh, hideEmpty]);
+  return {
+    book:
+      file && cached && qualifies
+        ? {
+            root: file.root,
+            path,
+            listing: cached.listing,
+            current: fullPath(file),
+            hideEmpty,
+            revision,
+          }
+        : undefined,
+    async resumeBook(
+      root: Location,
+      { path, page }: Bookmark,
+    ): Promise<OpenTarget> {
+      const listing = await bookListing(root.id, path, hideEmpty);
+      const readme = folderReadme(listing);
+      if (readme) return { root, path: readme, bookPath: path, listing };
+      // A subsection's page belongs to its own listing, not the book's direct pages.
+      const folder = parent(page);
+      const inSection = listing.entries.some(
+        (entry) => entry.directory && page.startsWith(`${entry.path}/`),
+      );
+      const pages =
+        folder !== path && inSection
+          ? await bookListing(root.id, folder, hideEmpty)
+          : listing;
+      const available = pages.entries.some(
+        (entry) => !entry.directory && entry.path === page,
+      );
+      const target =
+        available || pages.truncated
+          ? page
+          : orderedEntries(listing, true).find((entry) => !entry.directory)
+              ?.path;
+      if (!target)
+        throw Error("No pages found. Expand the folder to choose a file.");
+      return { root, path: target, bookPath: path, listing };
+    },
+    rememberListing(target: OpenTarget) {
+      if (target.listing)
+        setDirectory({
+          id: target.root.id,
+          path: target.bookPath ?? parent(target.path),
+          revision,
+          titles: target.bookPath !== undefined || docs,
+          hideEmpty,
+          listing: target.listing,
+        });
+    },
+  };
+}
+
+export function PageNavigation({
+  book,
+  open,
+  team,
+  history,
+}: {
+  team?: TeamTree;
+  history?: Navigation["history"];
+  book: NonNullable<ReturnType<typeof useBook>["book"]>;
+  open: (target: OpenTarget) => void;
+}) {
+  const { root, path, current, revision, listing } = book;
+  const readme = folderReadme(listing);
+  const home = readme && fullPath({ root, path: readme });
+  const label = pageLabel(basename(path || root.path));
+  const [expanded, setExpanded] = useState(false);
+  function select(page: string) {
+    setExpanded(false);
+    open({ root, path: page, bookPath: path });
+  }
+  const container = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!expanded) return;
+    container.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView?.({ block: "nearest" });
+    const outside = (event: PointerEvent) => {
+      if (!container.current?.contains(event.target as Node))
+        setExpanded(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [expanded]);
+  return (
+    <div
+      className="md-docs"
+      ref={container}
+      data-expanded={expanded}
+      onBlur={(event) => {
+        if (
+          event.relatedTarget &&
+          !event.currentTarget.contains(event.relatedTarget)
+        )
+          setExpanded(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && expanded) {
+          setExpanded(false);
+          container.current?.querySelector("button")?.focus();
+        }
+      }}
+    >
+      <button
+        aria-label="Folder pages"
+        title="Folder pages"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <BookOpen />
+      </button>
+      <nav aria-label="Documentation">
+        <h2>
+          {readme ? (
+            <button
+              data-nav-item=""
+              title={home}
+              aria-current={current === home ? "page" : undefined}
+              onClick={() => select(readme)}
+            >
+              {label}
+            </button>
+          ) : (
+            label
+          )}
+        </h2>
+        <Directory
+          root={root}
+          readme={readme}
+          listing={listing}
+          nav={{
+            current,
+            revision,
+            docs: true,
+            hideEmpty: book.hideEmpty,
+            team,
+            history,
+            open: ({ path: page }) => select(page),
+          }}
+        />
+      </nav>
+    </div>
+  );
+}
+
+type Navigation = {
+  team?: TeamTree;
+  history?: (target: Target) => void;
+  toggleChanges?: () => void;
+  current?: string;
+  reveal?: Target;
+  book?: Target;
+  books?: Bookmark[];
+  resume?: (root: Location, bookmark: Bookmark) => void;
+  docs: boolean;
+  hideEmpty: boolean;
+  open: (target: OpenTarget) => void;
+  revision: number;
+};
+
+function Directory({
+  root,
+  nav,
+  listing,
+  readme,
+}: {
+  root: Location;
+  nav: Navigation;
+  listing: Listing;
+  readme?: string;
+}) {
+  const docs = nav.docs;
+  const tree = nav.team?.id === root.id ? nav.team : undefined;
+  const entries = useMemo(() => orderedEntries(listing, docs), [docs, listing]);
+  const { current, reveal } = nav;
+  const active = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (current && !reveal && !active.current?.closest("[inert]"))
+      active.current?.scrollIntoView?.({ block: "nearest" });
+  }, [current, reveal, listing]);
+  return (
+    <div className="md-branch">
+      {entries.map((entry) => {
+        if (
+          entry.path === readme &&
+          !(tree?.only && tree.changed.has(entry.path))
+        )
+          return null;
+        if (
+          tree?.only &&
+          !(entry.directory ? tree.counts : tree.changed).has(entry.path)
+        )
+          return null;
+        const target = { root, path: entry.path };
+        return entry.directory ? (
+          <Branch
+            key={entry.compactPath ?? entry.path}
+            {...target}
+            compactPath={entry.compactPath}
+            nav={nav}
+          />
+        ) : (
+          <button
+            key={entry.path}
+            data-nav-item=""
+            ref={current === fullPath(target) ? active : undefined}
+            aria-current={current === fullPath(target) ? "page" : undefined}
+            title={fullPath(target)}
+            onClick={() => nav.open({ ...target, listing })}
+          >
+            {isCsv(entry.path) ? (
+              <FileSpreadsheet />
+            ) : (
+              !nav.docs && <FileText />
+            )}
+            <span>
+              {docs
+                ? documentLabel(entry.path, entry.title)
+                : basename(entry.path)}
+            </span>
+            {tree && <FileBadge tree={tree} path={entry.path} />}
+          </button>
+        );
+      })}
+      {!listing.entries.length && <p>No Markdown or CSV files</p>}
+      {listing.truncated && <p>Partial results</p>}
+    </div>
+  );
+}
+
+function Branch({
+  root,
+  path: start,
+  compactPath,
+  nav,
+  settings,
+  icon,
+}: Target & {
+  compactPath?: string;
+  icon?: ReactNode;
+  nav: Navigation;
+  settings?: () => void;
+}) {
+  const path = compactPath ?? start;
+  const folder = path ? `${root.path}/${path}` : root.path;
+  const tree = nav.team?.id === root.id ? nav.team : undefined;
+  const changes = tree?.counts.get(path);
+  const row = useRef<HTMLButtonElement>(null);
+  const book = nav.book?.root.id === root.id && nav.book.path === path;
+  const saved = nav.books?.find((b) => b.id === root.id && b.path === path);
+  const resume = saved && nav.resume;
+  const [listing, setListing] = useState<Listing>();
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const readme = useMemo(() => listing && folderReadme(listing), [listing]);
+  const selected = readme && nav.current === fullPath({ root, path: readme });
+  const leaf = readme && listing?.entries.length === 1 && !listing.truncated;
+  const split = resume || readme || !listing;
+  const [expanded, setExpanded] = useState(
+    !book && ((!path && !saved) || !!nav.current?.startsWith(`${folder}/`)),
+  );
+  const label = basename(path || root.path);
+  const { current, reveal } = nav;
+  // Only a name click can open a page. Expanding, revealing a breadcrumb or
+  // refreshing the tree must never navigate away from the editor.
+  const visit = useRef(false);
+  const loaded = useEffectEvent((result: Listing) => {
+    setListing(result);
+    setError("");
+    if (!visit.current) return;
+    visit.current = false;
+    const page = folderReadme(result);
+    if (page) nav.open({ root, path: page, listing: result });
+  });
+  const docs = nav.docs;
+  const hideEmpty = nav.hideEmpty;
+  const visible = expanded || book;
+  useEffect(() => {
+    if (!visible) return;
+    let active = true;
+    invoke<Listing>("folder_files", {
+      id: root.id,
+      path,
+      read: false,
+      query: "",
+      titles: docs,
+      hideEmpty,
+    })
+      .then((result) => {
+        if (active) loaded(result);
+      })
+      .catch((cause) => {
+        if (!active) return;
+        visit.current = false;
+        setError(String(cause));
+      });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- loaded is an Effect Event, not a reason to refetch.
+  }, [root.id, path, nav.revision, retry, docs, hideEmpty, visible]);
+  useEffect(() => {
+    visit.current = false;
+    if (current?.startsWith(`${folder}/`)) setExpanded(!book);
+  }, [current, folder, book]);
+  useEffect(() => {
+    if (selected && !reveal)
+      row.current?.scrollIntoView?.({ block: "nearest" });
+  }, [selected, reveal]);
+  function toggle() {
+    visit.current = false;
+    setExpanded(!expanded);
+  }
+  function activate() {
+    if (resume) return resume(root, saved);
+    if (expanded && listing && !readme) return toggle();
+    setExpanded(true);
+    if (expanded && readme) nav.open({ root, path: readme, listing });
+    else {
+      visit.current = true;
+      if (error) setRetry(retry + 1);
+    }
+  }
+  useEffect(() => {
+    if (
+      reveal?.root.id !== root.id ||
+      (start && start !== reveal.path && !reveal.path.startsWith(`${start}/`))
+    )
+      return;
+    visit.current = false;
+    setExpanded(true);
+    // A breadcrumb can refer to an ancestor represented by this same row.
+    if (path === reveal.path || path.startsWith(`${reveal.path}/`)) {
+      row.current?.focus({ preventScroll: true });
+      row.current?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [reveal, root.id, start, path]);
+  return (
+    <>
+      <div className="md-row md-folder">
+        {icon}
+        <button
+          ref={row}
+          data-nav-item=""
+          aria-current={book ? "location" : selected ? "page" : undefined}
+          title={folder}
+          aria-expanded={split ? undefined : expanded}
+          onClick={activate}
+        >
+          {!icon &&
+            (book || saved ? (
+              <BookOpen />
+            ) : (
+              !nav.docs && (expanded ? <FolderOpen /> : <Folder />)
+            ))}
+          <span>{path && nav.docs ? pageLabel(label) : label}</span>
+          {!split && <ChevronRight />}
+        </button>
+        {nav.history && (tree || !path) && (
+          <button
+            className="md-history-button"
+            aria-label={`Activity for ${label}`}
+            title={`${changes ? `${changes} changed documents · ` : ""}View activity for ${label}`}
+            onClick={() => nav.history?.({ root, path })}
+          >
+            {changes || <History />}
+          </button>
+        )}
+        {split && !leaf && (
+          <button
+            aria-label={`${expanded ? "Collapse" : "Expand"} ${label}`}
+            aria-expanded={expanded}
+            onClick={toggle}
+          >
+            <ChevronRight />
+          </button>
+        )}
+        {settings && (
+          <button
+            className="md-secondary"
+            aria-label={`Location settings for ${label}`}
+            title="Location settings"
+            aria-haspopup="dialog"
+            onClick={settings}
+          >
+            <Ellipsis />
+          </button>
+        )}
+      </div>
+      <div className="md-children" inert={!expanded} aria-hidden={!expanded}>
+        <div>
+          {visible &&
+            (error ? (
+              <button title={error} onClick={() => setRetry(retry + 1)}>
+                Unavailable · Retry
+              </button>
+            ) : listing ? (
+              <Directory
+                root={root}
+                listing={listing}
+                readme={readme}
+                nav={nav}
+              />
+            ) : (
+              <p>Loading…</p>
+            ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function McpDialog({
+  locations,
+  current,
+  add,
+  close,
+}: {
+  locations: Location[];
+  current?: string;
+  add?: () => void;
+  close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [selected, setSelected] = useState(current);
+  const location =
+    locations.find((root) => root.id === selected) ?? locations[0];
+  const [client, setClient] = useState("Claude Desktop");
+  const custom = client === "Custom";
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  function reset() {
+    setMessage("");
+    setError("");
+  }
+  async function install() {
+    if (!location || busy) return;
+    setBusy(true);
+    reset();
+    try {
+      const created = await invoke<boolean | null>("install_mcp", {
+        id: location.id,
+        client,
+      });
+      if (created === null) return;
+      const next =
+        client === "Pi"
+          ? "Run /reload in Pi."
+          : custom
+            ? "Restart your client."
+            : `Quit and reopen ${client}.`;
+      setMessage(`${created ? "Installed" : "Already installed"}. ${next}`);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <dialog
+      ref={dialog}
+      className="md-settings md-inspector md-mcp"
+      aria-label="Install MCP"
+      onClose={(event) => {
+        event.stopPropagation();
+        close();
+      }}
+      onCancel={(event) => {
+        if (busy) event.preventDefault();
+      }}
+    >
+      <header>
+        <h2>Install MCP</h2>
+        <button aria-label="Close MCP setup" onClick={close} disabled={busy}>
+          <X />
+        </button>
+      </header>
+      {location ? (
+        <>
+          <label>
+            Location
+            <select
+              value={location.id}
+              disabled={busy}
+              onChange={(event) => {
+                setSelected(event.target.value);
+                reset();
+              }}
+            >
+              {locations.map((root) => (
+                <option key={root.id} value={root.id}>
+                  {root.path}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div role="group" aria-label="Assistant">
+            {["Claude Desktop", "Codex", "Pi", "Custom"].map((name) => (
+              <button
+                key={name}
+                disabled={busy}
+                aria-pressed={client === name}
+                onClick={() => {
+                  setClient(name);
+                  reset();
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+          <p>
+            {custom ? "Your client" : client} can read saved Markdown and CSV
+            files throughout this folder and send them to its provider.
+            Disconnect the location to revoke access.
+          </p>
+          <p>
+            Unsaved edits stay private until you choose{" "}
+            <strong>Share draft with MCP</strong>.
+          </p>
+          {custom && (
+            <p>
+              Choose an existing JSON file with <code>mcpServers</code> or a
+              TOML file with <code>mcp_servers</code>. The editor will add this
+              folder to it.
+            </p>
+          )}
+          {error && <p role="alert">{error}</p>}
+          {message ? (
+            <p role="status">{message}</p>
+          ) : (
+            <button className="md-install" disabled={busy} onClick={install}>
+              <Plug />
+              {busy
+                ? "Installing…"
+                : custom
+                  ? "Install in config file…"
+                  : `Install in ${client}`}
+            </button>
+          )}
+          <ManualMcp
+            key={`${location.id}:${client}`}
+            id={location.id}
+            client={client}
+          />
+        </>
+      ) : (
+        <>
+          <p>Add a folder to choose which documents your assistant can read.</p>
+          <button className="md-install" onClick={add}>
+            <FolderPlus />
+            Add location…
+          </button>
+        </>
+      )}
+    </dialog>
+  );
+}
+
+function ManualMcp({ id, client }: { id: string; client: string }) {
+  type Config = { command: string; args: string[]; pi: string | null };
+  const [config, setConfig] = useState<Config>();
+  const [error, setError] = useState("");
+  const key = `documents-${id.slice(0, 8)}`;
+  const [format, setFormat] = useState("JSON");
+  const [copied, setCopied] = useState("");
+  const custom = client === "Custom";
+  const text = !config
+    ? ""
+    : client === "Codex" || format === "TOML"
+      ? `[mcp_servers.${key}]\ncommand = ${JSON.stringify(config.command)}\nargs = ${JSON.stringify(config.args)}`
+      : format === "Command"
+        ? config.command
+        : format === "Arguments"
+          ? JSON.stringify(config.args)
+          : JSON.stringify(
+              {
+                mcpServers: {
+                  [key]: { command: config.command, args: config.args },
+                },
+              },
+              null,
+              2,
+            );
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(format);
+      setError("");
+    } catch {
+      setError("Couldn’t copy. Select the text below and press ⌘C.");
+    }
+  }
+  return (
+    <details
+      open={custom}
+      onToggle={(event) => {
+        if (event.currentTarget.open && !config) {
+          setError("");
+          void invoke<Config>("mcp_config", { id })
+            .then(setConfig)
+            .catch((e) => setError(String(e)));
+        }
+      }}
+    >
+      <summary>
+        {custom
+          ? "Copy settings for a local stdio client"
+          : client === "Pi"
+            ? "Manual setup and live streaming"
+            : "Manual setup"}
+      </summary>
+      {error && <p role="alert">{error}</p>}
+      {config && (
+        <>
+          {custom ? (
+            <div className="md-mcp-copy">
+              <select
+                aria-label="Configuration format"
+                value={format}
+                onChange={(event) => {
+                  setFormat(event.target.value);
+                  setCopied("");
+                  setError("");
+                }}
+              >
+                {["JSON", "TOML", "Command", "Arguments"].map((name) => (
+                  <option key={name}>{name}</option>
+                ))}
+              </select>
+              <button onClick={copy} aria-live="polite">
+                <Copy />
+                {copied === format ? "Copied" : `Copy ${format}`}
+              </button>
+            </div>
+          ) : (
+            <p>
+              {client === "Pi"
+                ? "Merge into ~/.pi/agent/mcp.json and run /reload."
+                : client === "Codex"
+                  ? "Add to ~/.codex/config.toml and restart Codex."
+                  : "Merge into claude_desktop_config.json and restart Claude Desktop."}
+            </p>
+          )}
+          <textarea
+            aria-label="MCP configuration"
+            readOnly
+            rows={custom ? 3 : 6}
+            onFocus={(e) => e.target.select()}
+            value={text}
+          />
+          {client === "Pi" && config.pi && (
+            <>
+              <p>
+                For live previews as Pi writes, launch Pi with the optional
+                draft extension:
+              </p>
+              <textarea
+                aria-label="Pi streaming command"
+                readOnly
+                rows={3}
+                onFocus={(e) => e.target.select()}
+                value={`pi -e '${config.pi.replaceAll("'", "'\\''")}' --editor-location '${id.replaceAll("'", "'\\''")}'`}
+              />
+            </>
+          )}
+        </>
+      )}
+    </details>
+  );
+}
+
+function LocationSettings({
+  location,
+  save,
+  remove,
+  close,
+}: {
+  location: Workspace["locations"][number];
+  save: (icon?: string) => void;
+  remove: () => void;
+  close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const upload = useRef<HTMLInputElement>(null);
+  const [emoji, setEmoji] = useState("");
+  const [mcp, setMcp] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      onClose={close}
+      className="md-settings md-icon-settings"
+      aria-labelledby="icon-heading"
+    >
+      <header>
+        <h2 id="icon-heading">{basename(location.path)}</h2>
+        <button title="Close" aria-label="Close icon settings" onClick={close}>
+          <X />
+        </button>
+      </header>
+      <h3>Location icon</h3>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (emoji.trim()) save(locationEmoji(emoji));
+        }}
+      >
+        <input
+          autoFocus
+          aria-label="Emoji"
+          placeholder="Paste an emoji"
+          maxLength={100}
+          value={emoji}
+          onChange={(event) => setEmoji(event.currentTarget.value)}
+        />
+        <button disabled={!emoji.trim()}>Set emoji</button>
+      </form>
+      <input
+        hidden
+        ref={upload}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        aria-label="Choose logo"
+        onChange={async (event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (!file) return;
+          try {
+            const icon = await locationLogo(file);
+            if (dialog.current?.open) save(icon);
+          } catch (cause) {
+            setError(cause instanceof Error ? cause.message : String(cause));
+          }
+        }}
+      />
+      <button onClick={() => upload.current?.click()}>
+        <ImagePlus /> Choose logo…
+      </button>
+      {location.icon && <button onClick={() => save()}>Reset icon</button>}
+      {error && <p role="alert">{error}</p>}
+      <div className="md-assistant">
+        <button onClick={() => setMcp(true)}>
+          <Plug />
+          Install MCP…
+        </button>
+      </div>
+      {mcp && <McpDialog locations={[location]} close={() => setMcp(false)} />}
+      <div className="md-disconnect">
+        <button
+          aria-label={`Disconnect ${basename(location.path)}`}
+          onClick={remove}
+        >
+          Disconnect location…
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+export function SidebarDivider({
+  width,
+  max,
+  resize,
+}: {
+  width: number;
+  max: number;
+  resize: (width: number) => void;
+}) {
+  const drag = useRef<{ offset: number; width: number } | null>(null);
+  const clamp = (value: number) =>
+    Math.round(Math.max(180, Math.min(max, value)));
+  return (
+    <div
+      className="md-divider"
+      role="separator"
+      aria-label="Resize sidebar"
+      aria-orientation="vertical"
+      aria-valuemin={180}
+      aria-valuemax={max}
+      aria-valuenow={width}
+      tabIndex={0}
+      title="Drag to resize · Double-click to reset"
+      onKeyDown={(event) => {
+        const target = {
+          ArrowLeft: width - 10,
+          ArrowRight: width + 10,
+          Home: 180,
+          End: max,
+        }[event.key];
+        if (target === undefined) return;
+        event.preventDefault();
+        resize(clamp(target));
+      }}
+      onDoubleClick={() => resize(defaultWorkspace.sidebarWidth)}
+      onPointerDown={(event) => {
+        if (event.button !== 0 || !event.isPrimary) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { offset: event.clientX - width, width };
+      }}
+      onPointerMove={(event) => {
+        if (
+          !drag.current ||
+          !event.currentTarget.hasPointerCapture(event.pointerId)
+        )
+          return;
+        drag.current.width = clamp(event.clientX - drag.current.offset);
+        event.currentTarget.parentElement!.style.setProperty(
+          "--drag-width",
+          `${drag.current.width}px`,
+        );
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+      }}
+      onLostPointerCapture={(event) => {
+        event.currentTarget.parentElement!.style.removeProperty("--drag-width");
+        if (drag.current && drag.current.width !== width)
+          resize(drag.current.width);
+        drag.current = null;
+      }}
+    />
+  );
+}
+
+// Recent and pinned files can sit outside any listed directory. Fetch only
+// their title, never their siblings or a full document just to label a row.
+function SavedPageTitle({
+  file,
+  revision,
+}: {
+  file: Target;
+  revision: number;
+}) {
+  const {
+    root: { id },
+    path,
+  } = file;
+  const [title, setTitle] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    invoke<string | null>("file_title", { id, path })
+      .catch(() => null)
+      .then((result) => {
+        if (active) setTitle(result);
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, path, revision]);
+  return documentLabel(path, title);
+}
+
+export function Sidebar({
+  workspace,
+  update,
+  nav,
+  add,
+  remove,
+  pick,
+}: {
+  workspace: Workspace;
+  update: Update;
+  nav: Navigation;
+  add: () => void;
+  remove: (root: Location) => void;
+  pick: () => void;
+}) {
+  const [editing, setEditing] = useState<Workspace["locations"][number]>();
+  function group(label: "Pinned" | "Recent", files: Target[]) {
+    if (!files.length) return null;
+    const recent = label === "Recent";
+    return (
+      <details open className={recent ? "md-recent" : undefined}>
+        <summary>
+          {label}
+          <ChevronRight />
+        </summary>
+        <div className={recent ? "md-sidebar-scroll" : undefined}>
+          {files.map((file) => (
+            <button
+              key={fullPath(file)}
+              data-nav-item=""
+              title={fullPath(file)}
+              aria-current={nav.current === fullPath(file) ? "page" : undefined}
+              onClick={() => nav.open(file)}
+            >
+              {isCsv(file.path) ? (
+                <FileSpreadsheet />
+              ) : (
+                !nav.docs && <FileText />
+              )}
+              <span>
+                {nav.docs && !isCsv(file.path) ? (
+                  <SavedPageTitle file={file} revision={nav.revision} />
+                ) : (
+                  basename(file.path)
+                )}
+              </span>
+              <small>{fullPath(file).split("/").at(-2)}</small>
+            </button>
+          ))}
+        </div>
+      </details>
+    );
+  }
+  return (
+    <>
+      {editing && (
+        <LocationSettings
+          location={editing}
+          remove={() => {
+            setEditing(undefined);
+            remove(editing);
+          }}
+          close={() => setEditing(undefined)}
+          save={(icon) => {
+            update({
+              locations: workspace.locations.map((item) =>
+                item.id === editing.id ? { ...item, icon } : item,
+              ),
+            });
+            setEditing(undefined);
+          }}
+        />
+      )}
+      <nav
+        className="md-locations"
+        aria-label="Locations"
+        data-docs={workspace.docs}
+      >
+        <div className="md-sidebar-scroll">
+          <button onClick={pick} aria-keyshortcuts="Meta+O">
+            <FolderOpen />
+            Open file…
+          </button>
+          {group("Pinned", workspace.pins)}
+          <div className="md-row md-group">
+            <span>Locations</span>
+            {nav.team && nav.toggleChanges && (
+              <button
+                title="Changed files only in the active Git location"
+                aria-label="Changed files only"
+                aria-pressed={nav.team.only}
+                onClick={nav.toggleChanges}
+              >
+                <ListTree />
+              </button>
+            )}
+            {workspace.locations.length > 0 && (
+              <button
+                aria-label="Hide folders without Markdown or CSV files"
+                aria-pressed={workspace.hideEmpty}
+                title={
+                  workspace.hideEmpty
+                    ? "Show all folders"
+                    : "Hide folders without Markdown or CSV files"
+                }
+                onClick={() => update({ hideEmpty: !workspace.hideEmpty })}
+              >
+                <ListFilter />
+              </button>
+            )}
+            {(workspace.locations.length > 0 ||
+              workspace.pins.length > 0 ||
+              workspace.recent.length > 0) && (
+              <button
+                aria-label="Documentation view"
+                aria-pressed={workspace.docs}
+                title={
+                  workspace.docs
+                    ? "Show filenames"
+                    : "Documentation view · Show page titles"
+                }
+                onClick={() => update({ docs: !workspace.docs })}
+              >
+                <BookOpen />
+              </button>
+            )}
+            {workspace.locations.length > 0 && (
+              <button
+                aria-label="Add location"
+                title="Add location (⇧⌘O)"
+                aria-keyshortcuts="Shift+Meta+O"
+                onClick={add}
+              >
+                <Plus />
+              </button>
+            )}
+          </div>
+          {!workspace.locations.length && (
+            <button onClick={add} aria-keyshortcuts="Shift+Meta+O">
+              <FolderPlus />
+              Add location…
+            </button>
+          )}
+          {workspace.locations.map((root) => (
+            <Branch
+              key={root.id}
+              root={{ id: root.id, path: root.path }}
+              path=""
+              icon={
+                <button
+                  className="md-location-icon"
+                  aria-haspopup="dialog"
+                  aria-label={`Change icon for ${basename(root.path)}`}
+                  title="Change icon or logo"
+                  onClick={() => setEditing(root)}
+                >
+                  {!root.icon &&
+                  ((nav.book?.root.id === root.id && !nav.book.path) ||
+                    workspace.books.some(
+                      (b) => b.id === root.id && !b.path,
+                    )) ? (
+                    <BookOpen />
+                  ) : (
+                    <LocationIcon icon={root.icon} />
+                  )}
+                </button>
+              }
+              nav={nav}
+              settings={() => setEditing(root)}
+            />
+          ))}
+        </div>
+        {group(
+          "Recent",
+          workspace.recent.filter(
+            (item) =>
+              fullPath(item) !== nav.current &&
+              !workspace.pins.some((pin) => fullPath(pin) === fullPath(item)),
+          ),
+        )}
+      </nav>
+    </>
+  );
+}
