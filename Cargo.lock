@@ -108,6 +108,7 @@ name = "beepky-folders"
 version = "0.1.0"
 dependencies = [
  "ignore",
+ "libc",
  "rustix",
  "serde",
  "serde_json",

@@ -39,6 +39,49 @@ async fn disconnect_revokes_duplicate_grants_without_touching_originals() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn mac_grants_survive_device_renumbering_but_not_replacement() -> io::Result<()> {
+    let root = std::env::temp_dir()
+        .canonicalize()?
+        .join(Uuid::new_v4().to_string());
+    let docs = root.join("docs");
+    fs::create_dir_all(&docs)?;
+    let store = FolderStore::new(root.join("grants"));
+    let register = || store.register(docs.to_str().unwrap()).map(Option::unwrap);
+    let location = register()?;
+    let id = location["id"].as_str().unwrap();
+    let record = store.0.join(id);
+    let mut grant = store.grant(id)?;
+    let volume = grant.volume.clone().expect("test volume must have a UUID");
+    let write = |g: &Grant| fs::write(&record, serde_json::to_vec(g).unwrap());
+
+    grant.volume = None;
+    grant.device ^= 1;
+    write(&grant)?;
+    assert!(store.root_path(id).is_err());
+    assert!(store.grant(id)?.volume.is_none());
+    grant.device ^= 1;
+    write(&grant)?;
+    assert_eq!(store.root_path(id)?, docs);
+    assert_eq!(store.grant(id)?.volume.as_ref(), Some(&volume));
+
+    grant.volume = Some(Uuid::new_v4().to_string());
+    write(&grant)?;
+    assert!(store.root_path(id).is_err());
+    grant.volume = Some(volume);
+    grant.device ^= 1;
+    write(&grant)?;
+    assert_eq!(store.root_path(id)?, docs);
+    assert_eq!(register()?, location);
+    fs::rename(&docs, root.join("old"))?;
+    fs::create_dir(&docs)?;
+    assert!(store.root_path(id).is_err());
+    store.disconnect_folder(id.to_owned()).await?;
+    assert!(!record.exists());
+    fs::remove_dir_all(root)
+}
+
 #[tokio::test]
 async fn wiki_pages_prefer_siblings_then_the_nearest_matching_subtree() -> io::Result<()> {
     let root = std::env::temp_dir()

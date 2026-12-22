@@ -31,15 +31,28 @@ const READ: OFlags = OFlags::RDONLY
     .union(OFlags::NOFOLLOW)
     .union(OFlags::NONBLOCK);
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 struct Grant {
     path: PathBuf,
+    #[cfg(target_os = "macos")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    volume: Option<String>,
     device: u64,
     inode: u64,
     // Single-file grants pin the parent directory across atomic file replacements,
     // but never authorize listing it or accessing another name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     only: Option<String>,
+}
+
+impl Grant {
+    fn same_volume(&self, other: &Self) -> bool {
+        #[cfg(target_os = "macos")]
+        if let (Some(a), Some(b)) = (&self.volume, &other.volume) {
+            return a == b;
+        }
+        self.device == other.device
+    }
 }
 
 impl FolderStore {
@@ -62,6 +75,8 @@ impl FolderStore {
         }
         let grant = Grant {
             path,
+            #[cfg(target_os = "macos")]
+            volume: path::volume_uuid(&root),
             device,
             inode,
             only,
@@ -82,7 +97,7 @@ impl FolderStore {
             let id = entry?.file_name().to_string_lossy().into_owned();
             if self.grant(&id).is_ok_and(|g| {
                 g.path == target.path
-                    && g.device == target.device
+                    && g.same_volume(target)
                     && g.inode == target.inode
                     && g.only == target.only
             }) {
@@ -93,20 +108,23 @@ impl FolderStore {
     }
 
     pub fn root_path(&self, id: &str) -> io::Result<PathBuf> {
-        let grant = self.authorized(id, None)?;
-        Folder::open_root(&grant)?;
-        Ok(grant.path)
+        let (path, _) = self.authorized(id, None)?;
+        Ok(path)
     }
 
     /// Starting point for a native picker only. A loose file grants no sibling access.
     pub fn document_directory(&self, id: &str, path: &str) -> io::Result<PathBuf> {
-        let grant = self.authorized(id, Some(path))?;
-        let root = grant.path.clone();
-        let (parent, _) = Folder::open(grant)?.parent(path)?;
+        let (root, dir) = self.authorized(id, Some(path))?;
+        let (parent, _) = Folder::open(dir)?.parent(path)?;
         Ok(root.join(parent.path))
     }
 
-    fn authorized(&self, id: &str, file: Option<&str>) -> io::Result<Grant> {
+    fn authorized(&self, id: &str, file: Option<&str>) -> io::Result<(PathBuf, Directory)> {
+        #[cfg(target_os = "macos")]
+        let (name, original) = self.grant_text(id)?;
+        #[cfg(target_os = "macos")]
+        let grant: Grant = serde_json::from_str(&original)?;
+        #[cfg(not(target_os = "macos"))]
         let grant = self.grant(id)?;
         if grant.only.is_some() && grant.only.as_deref() != file {
             return Err(io::Error::new(
@@ -114,12 +132,50 @@ impl FolderStore {
                 "Only the selected file is available",
             ));
         }
-        Ok(grant)
+        let dir = open_dir(&grant.path)?;
+        let (device, inode) = identity(&dir)?;
+        #[cfg(not(target_os = "macos"))]
+        let same_volume = device == grant.device;
+        #[cfg(target_os = "macos")]
+        let volume = path::volume_uuid(&dir);
+        #[cfg(target_os = "macos")]
+        let same_volume = match &grant.volume {
+            Some(uuid) => volume.as_ref() == Some(uuid),
+            None => device == grant.device,
+        };
+        if inode != grant.inode || !same_volume {
+            return Err(io::Error::other("Folder changed. Open it again."));
+        }
+        // Only upgrade legacy records after the original device AND inode checks pass.
+        #[cfg(target_os = "macos")]
+        if grant.volume.is_none() && volume.is_some() {
+            let upgraded = Grant { volume, ..grant };
+            // Never recreate a revoked grant; another reader may have upgraded it first.
+            if let Err(error) = write_at(
+                &open_dir(&self.0)?,
+                &name,
+                &serde_json::to_string(&upgraded)?,
+                Some(&version(&original)),
+            ) && self.grant(id)? != upgraded
+            {
+                return Err(error);
+            }
+            return Ok((upgraded.path, dir));
+        }
+        Ok((grant.path, dir))
+    }
+    fn folder(&self, id: &str, file: Option<&str>) -> io::Result<Folder> {
+        let (_, dir) = self.authorized(id, file)?;
+        Folder::open(dir)
+    }
+    fn grant_text(&self, id: &str) -> io::Result<(String, String)> {
+        let name = Uuid::parse_str(id).map_err(io::Error::other)?.to_string();
+        let file = open_absolute(&self.0.join(&name), false)?;
+        Ok((name, text(file, 16384)?))
     }
     fn grant(&self, id: &str) -> io::Result<Grant> {
-        let id = Uuid::parse_str(id).map_err(io::Error::other)?;
-        let file = open_absolute(&self.0.join(id.to_string()), false)?;
-        Ok(serde_json::from_reader(file.take(16384))?)
+        let (_, raw) = self.grant_text(id)?;
+        Ok(serde_json::from_str(&raw)?)
     }
 }
 
@@ -201,15 +257,8 @@ struct Folder {
     rules: Vec<Gitignore>,
 }
 impl Folder {
-    fn open_root(grant: &Grant) -> io::Result<Directory> {
-        let dir = open_dir(&grant.path)?;
-        if identity(&dir)? != (grant.device, grant.inode) {
-            return Err(io::Error::other("Folder changed. Open it again."));
-        }
-        Ok(dir)
-    }
-    fn open(grant: Grant) -> io::Result<Self> {
-        Self::new(Self::open_root(&grant)?, PathBuf::new(), vec![])
+    fn open(dir: Directory) -> io::Result<Self> {
+        Self::new(dir, PathBuf::new(), vec![])
     }
     fn new(dir: Directory, path: PathBuf, mut rules: Vec<Gitignore>) -> io::Result<Self> {
         match child(&dir, ".gitignore", false) {
@@ -685,7 +734,7 @@ impl FolderStore {
             return self.entries(id, path, query, Listing::All).await;
         }
         let store = self.clone();
-        run(move || Folder::open(store.authorized(&id, Some(&path))?)?.read(&path)).await
+        run(move || store.folder(&id, Some(&path))?.read(&path)).await
     }
 
     /// Image previews require a folder grant, never a loose document grant.
@@ -693,7 +742,7 @@ impl FolderStore {
         const MAX_IMAGE: u64 = 10 * 1024 * 1024;
         let store = self.clone();
         run(move || {
-            let root = Folder::open(store.authorized(&id, None)?)?;
+            let root = store.folder(&id, None)?;
             let (dir, name) = root.parent(&path)?;
             if !matches!(
                 name.rsplit_once('.')
@@ -719,7 +768,7 @@ impl FolderStore {
     pub async fn file_title(&self, id: String, path: String) -> io::Result<Option<String>> {
         let store = self.clone();
         run(move || {
-            let root = Folder::open(store.authorized(&id, Some(&path))?)?;
+            let root = store.folder(&id, Some(&path))?;
             let (dir, name) = root.parent(&path)?;
             if name.to_ascii_lowercase().ends_with(".csv") {
                 return Ok(None);
@@ -781,7 +830,7 @@ impl FolderStore {
     ) -> io::Result<Value> {
         let store = self.clone();
         run(move || {
-            let root = Folder::open(store.authorized(&id, None)?)?;
+            let root = store.folder(&id, None)?;
             let original = query.unwrap_or_default();
             let query = original.trim().to_lowercase();
             if query.len() > 512 {
@@ -846,11 +895,9 @@ impl FolderStore {
     ) -> io::Result<Value> {
         let store = self.clone();
         run(move || {
-            Folder::open(store.authorized(&id, Some(&path))?)?.save(
-                &path,
-                &content,
-                version.as_deref(),
-            )
+            store
+                .folder(&id, Some(&path))?
+                .save(&path, &content, version.as_deref())
         })
         .await
     }

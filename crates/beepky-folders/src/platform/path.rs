@@ -3,6 +3,44 @@ use std::fs::File;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+// macOS can reassign st_dev on reboot. Query the pinned descriptor, not a path
+// that could have been replaced since open_absolute returned.
+#[cfg(target_os = "macos")]
+pub(super) fn volume_uuid(dir: &File) -> Option<String> {
+    use std::os::fd::AsRawFd;
+
+    let mut attrs = libc::attrlist {
+        bitmapcount: libc::ATTR_BIT_MAP_COUNT,
+        volattr: libc::ATTR_VOL_INFO | libc::ATTR_VOL_UUID,
+        reserved: 0,
+        commonattr: 0,
+        dirattr: 0,
+        fileattr: 0,
+        forkattr: 0,
+    };
+    #[repr(C)]
+    struct Volume {
+        length: u32,
+        uuid: [u8; 16],
+    }
+    let mut result = Volume {
+        length: 0,
+        uuid: [0; 16],
+    };
+    // SAFETY: the single requested attribute follows the four-byte length.
+    let status = unsafe {
+        libc::fgetattrlist(
+            dir.as_raw_fd(),
+            (&raw mut attrs).cast(),
+            (&raw mut result).cast(),
+            size_of::<Volume>(),
+            0,
+        )
+    };
+    (status == 0 && result.length as usize == size_of::<Volume>() && result.uuid != [0; 16])
+        .then(|| uuid::Uuid::from_bytes(result.uuid).to_string())
+}
+
 pub fn absolute_path(raw: &str) -> io::Result<PathBuf> {
     let invalid = |reason| io::Error::new(io::ErrorKind::InvalidInput, reason);
     if raw.is_empty() || raw.len() > 4096 || raw.chars().any(char::is_control) {
