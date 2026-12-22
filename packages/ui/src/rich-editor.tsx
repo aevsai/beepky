@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from "react";
 import {
   EditorContent,
   useEditor,
@@ -42,8 +48,10 @@ export interface RichEditorProps {
   content?: string;
   /** Called with markdown whenever the document changes. */
   onChange?: (markdown: string) => void;
-  /** Uncontrolled file session: retain original source per block. Remount to open a different file. */
+  /** Editable files are uncontrolled; read-only previews follow content updates. */
   preserveSource?: boolean;
+  /** Bring the block containing this Markdown offset into view in a preview. */
+  revealOffset?: number;
   /** Optional host syntax highlighter in place of StarterKit's plain code block. */
   codeBlock?: Node;
   ariaLabel?: string;
@@ -64,6 +72,7 @@ export function RichEditor({
   content = "",
   onChange,
   preserveSource = false,
+  revealOffset,
   codeBlock,
   ariaLabel,
   editable = true,
@@ -186,6 +195,27 @@ export function RichEditor({
     selector: ({ transactionNumber }) =>
       renderToolbar ? transactionNumber : null,
   });
+
+  // Keep the preview mounted as partial tool arguments arrive, without adding
+  // every snapshot to undo history or disturbing the editable file session.
+  const preview = useRef(content);
+  useLayoutEffect(() => {
+    if (!editor || editable || !preserveSource) return;
+    if (preview.current !== content) {
+      preview.current = content;
+      file.current = fileDocument(content, editor.schema);
+      editor
+        .chain()
+        .setMeta("addToHistory", false)
+        .setContent(file.current.content, { emitUpdate: false })
+        .run();
+      file.current.bind(editor.state.doc);
+    }
+    if (revealOffset !== undefined && file.current) {
+      const index = file.current.blockAt(revealOffset);
+      editor.view.dom.children[index]?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [editor, editable, preserveSource, content, revealOffset]);
 
   // Apply *external* content changes only. While the editor is focused the user
   // is typing, and the incoming `content` is just our own onChange echoing back

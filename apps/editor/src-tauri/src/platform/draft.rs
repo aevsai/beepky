@@ -1,4 +1,4 @@
-//! One local socket per explicitly shared location. Only the webview owns the draft.
+//! One local socket for the open draft’s location. Only the webview owns the draft.
 use beepky_folders::FolderStore;
 use serde_json::{Value, json};
 use std::{

@@ -87,6 +87,7 @@ export function richSource(raw: string) {
   const suffix = body.match(/(?:\r?\n)+$/)?.[0] ?? "";
   const original = body.slice(0, body.length - suffix.length);
   return {
+    metadata: raw.slice(0, raw.length - body.length),
     content: original.replace(/\r\n?/g, "\n"),
     encode: (text: string) =>
       bom + withBody(sourceEdit(original, text) + suffix),
@@ -121,8 +122,29 @@ function SourceOutline({
   );
 }
 
+export function CsvPreview({ text }: { text: string }) {
+  const grid = csvTable(text);
+  if (grid.error) return <pre className="md-draft-diff">{text}</pre>;
+  return (
+    <div className="md-version-grid">
+      <table>
+        <tbody>
+          {grid.rows.map((row, i) => (
+            <tr key={i}>
+              {row.map((cell, j) => (
+                <td key={j}>{cell}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 type Review = {
   proposal: string;
+  newName?: string;
   changes: number;
   accept?: () => void;
   discard: () => void;
@@ -140,49 +162,54 @@ function DraftReview({
   csv: boolean;
 }) {
   const { proposal, changes } = review;
-  const [showDiff, setDiff] = useState(true);
-  const diff = showDiff || !review.accept;
+  const [diff, setDiff] = useState(false);
+  const markdown = csv ? undefined : richSource(proposal);
+  const metadataChanged =
+    markdown && markdown.metadata !== richSource(original).metadata;
   const panel = useRef<HTMLDivElement>(null);
   let first = 0,
     last = 0;
   while (first < original.length && original[first] === proposal[first])
     first++;
   while (
+    diff &&
     last < Math.min(original.length, proposal.length) - first &&
     original.at(-1 - last) === proposal.at(-1 - last)
   )
     last++;
-  const before = original.slice(first, original.length - last);
-  const after = proposal.slice(first, proposal.length - last);
+  const before = diff && original.slice(first, original.length - last);
+  const after = diff && proposal.slice(first, proposal.length - last);
+  const appended = !review.newName && first === original.length;
   useLayoutEffect(() => {
     const area = panel.current!;
     if (diff)
       area
         .querySelector(".md-change-end")
         ?.scrollIntoView?.({ block: "nearest" });
-    else if (proposal.startsWith(original)) area.scrollTop = area.scrollHeight;
-  }, [proposal, original, diff]);
+    else if (appended) area.scrollTop = area.scrollHeight;
+  }, [proposal, appended, diff]);
   return (
     <>
       <div className="md-sharing">
+        <span role="status">
+          {review.newName && `New file: ${review.newName} · `}
+          {review.accept
+            ? `${changes} ${changes === 1 ? "edit" : "edits"} to review`
+            : "Assistant is writing…"}
+          {metadataChanged && " · Metadata changed"}
+        </span>
+        <button onClick={() => setDiff(!diff)}>
+          {diff ? "Preview" : "Changes"}
+        </button>
         {review.accept ? (
           <>
-            <span role="status">
-              {changes} {changes === 1 ? "edit" : "edits"} to review
-            </span>
-            <button onClick={() => setDiff(!diff)}>
-              {diff ? "Preview" : "Changes"}
-            </button>
             <button onClick={review.discard}>Discard</button>
             <button className="md-accept" onClick={review.accept}>
               Accept
             </button>
           </>
         ) : (
-          <>
-            <span role="status">Assistant is writing…</span>
-            <button onClick={review.discard}>Stop preview</button>
-          </>
+          <button onClick={review.discard}>Stop preview</button>
         )}
       </div>
       <div className="md-body">
@@ -203,12 +230,18 @@ function DraftReview({
               <span className="md-change-end" />
               {original.slice(original.length - last)}
             </pre>
-          ) : csv ? (
-            <pre className="md-draft-diff">{proposal}</pre>
+          ) : !markdown ? (
+            <CsvPreview text={proposal} />
           ) : (
             <RichEditor
-              key={changes}
-              content={richSource(proposal).content}
+              content={markdown.content}
+              revealOffset={
+                appended || metadataChanged
+                  ? undefined
+                  : proposal
+                      .slice(markdown.metadata.length, first)
+                      .replace(/\r\n?/g, "\n").length
+              }
               editable={false}
               preserveSource
               codeBlock={scripts}
@@ -394,7 +427,13 @@ export function DocumentEditor({
           </div>
         </header>
         {notice}
-        {review && <DraftReview review={review} original={value} csv={csv} />}
+        {review && (
+          <DraftReview
+            review={review}
+            original={review.newName ? "" : value}
+            csv={review.newName ? isCsv(review.newName) : csv}
+          />
+        )}
         {!review && grid?.error && (
           <div role="status" className="md-csv-warning">
             {grid.error}. Editing the complete file in Source.

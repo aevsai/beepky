@@ -35,7 +35,7 @@ const features = [
     ['small', 'Floating note', 'A compact packing checklist in a small editor window'],
     ['settings', 'Appearance', 'Beepky settings showing the Nord dark palette and writing preferences'],
   ]],
-  [Plug, 'An optional assistant', 'Connect an MCP client to one folder. Share a draft separately and review edits before accepting them.', [
+  [Plug, 'An optional assistant', 'Connect an MCP client to one folder. Review proposed edits in the formatted document before accepting them.', [
     ['mcp', 'Connect', 'Location permissions and setup options for Claude Desktop, Codex, Pi and custom clients'],
     ['review', 'Review edits', 'A suggested rewrite with Preview, Discard and Accept controls'],
   ]],
@@ -44,7 +44,7 @@ const questions = [
   ['Where are my notes stored?', 'In the files you open on your device. Beepky works with ordinary .md, .markdown, and .csv files, so you can keep using your file manager and other editors.'],
   ['Do I need an account?', 'No. Opening, editing, and saving files work offline. Connecting to GitHub or an assistant is optional.'],
   ['Can I use Beepky with my team?', 'Yes, if your team shares a Git repository. Save a version locally, review incoming changes, and choose when to publish. It’s version history, not live co-editing.'],
-  ['Can my AI assistant read my drafts?', 'Only if you share one. You can connect an MCP client to a folder for read-only access to saved files. On macOS and Linux, you can also share a live draft and review proposed edits before accepting them.'],
+  ['Can my AI assistant read my drafts?', 'An MCP client can read saved files in the folder you connect. On macOS and Linux, it can also read the open file’s unsaved edits by default. You can pause live access from File actions. Only you can accept and save proposed changes.'],
   ['What happens to my edits here?', 'This demo runs in your browser. Changes disappear when you reload or close the page. Use the download icon in the editor to keep a Markdown copy.'],
   ['Which platforms does Beepky support?', 'Beepky runs on Apple silicon Macs. Experimental builds are available for Windows x64 and Debian-based Linux on amd64. iOS and Android are planned.'],
 ];

@@ -750,8 +750,8 @@ export function GitDialog({
                   ) : null}
                   {(locked || data.dirty) && (
                     <p>
-                      Save drafts, end sharing and commit or move local changes
-                      before getting updates.
+                      Finish reviewing proposals, save drafts and commit or move
+                      local changes before getting updates.
                     </p>
                   )}
                   {data.behind > 0 && (

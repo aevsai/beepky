@@ -213,6 +213,13 @@ export function fileDocument(source: string, schema: Schema) {
   const initial = schema.topNodeType.create(null, nodes);
   return {
     content: initial.toJSON(),
+    blockAt(offset: number) {
+      for (const [index, block] of blocks.entries()) {
+        offset -= block.before.length + block.raw.length;
+        if (offset < 0) return index;
+      }
+      return blocks.length - 1;
+    },
     bind(doc: Node) {
       doc.forEach((node, _, index) => {
         const block = blocks[index];

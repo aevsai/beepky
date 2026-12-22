@@ -8,7 +8,7 @@ alt: Beepky’s MCP setup showing the selected folder and available clients, inc
 
 ## Connect your research folder
 
-Add the folder as a location in Beepky. Choose **File actions → Install MCP…**, select the folder and click **Install in Claude Desktop**. Quit and reopen Claude Desktop. This connection lets Claude read saved Markdown and CSV files in that folder, not unsaved drafts. Only choose files you’re comfortable sharing with the provider.
+Add the folder as a location in Beepky. Choose **File actions → Install MCP…**, select the folder and click **Install in Claude Desktop**. Quit and reopen Claude Desktop. Claude can read saved Markdown and CSV files in that folder. On macOS and Linux, it can also read the open file’s unsaved edits by default. Only connect a folder you’re comfortable sharing with the provider.
 
 ## Ask for an outline you can check
 
@@ -18,4 +18,4 @@ In Claude Desktop, give the post a specific audience and ask for filenames along
 
 ## Check the sources
 
-Open the cited notes in Beepky and verify details such as distances and opening hours. Copy the sections you want into a new Markdown draft. You don’t need to share the draft to keep working on it.
+Open the cited notes in Beepky and verify details such as distances and opening hours. Copy the sections you want into a new Markdown draft. Untitled drafts stay private unless you choose a location to share them with.

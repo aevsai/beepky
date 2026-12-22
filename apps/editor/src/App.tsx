@@ -185,17 +185,13 @@ export function App() {
   const pending = useRef(false);
   const incoming = useRef<Target[]>([]);
   const [newCsv, setNewCsv] = useState(false);
+  const [origin, setOrigin] = useState<{ beside: Target; name?: string }>();
   const [saving, setSaving] = useState(false);
-  const dirty = (file?.content ?? (newCsv ? blankCsv : "")) !== draft;
+  const dirty =
+    !!origin?.name || (file?.content ?? (newCsv ? blankCsv : "")) !== draft;
   const name = file
     ? basename(file.path)
-    : newCsv
-      ? "Untitled.csv"
-      : "Untitled";
-  const sharing = useSharedDraft(draft, name, pending, setError);
-  const { live } = sharing;
-  const reviewText = live?.preview?.text ?? live?.proposal;
-  const reviewing = reviewText !== undefined;
+    : (origin?.name ?? (newCsv ? "Untitled.csv" : "Untitled"));
   const current = file && fullPath(file);
   const pinned = pins.some((item) => fullPath(item) === current);
 
@@ -246,6 +242,17 @@ export function App() {
 
   const id = projectFile?.root.id;
   const documentPath = projectFile?.path;
+  const sharing = useSharedDraft(
+    draft,
+    name,
+    projectFile,
+    dirty,
+    pending,
+    setError,
+  );
+  const { live } = sharing;
+  const reviewText = live?.preview?.text ?? live?.proposal;
+  const reviewing = reviewText !== undefined;
   const project = teams.find((item) => item.id === id)?.project;
   const changedPath = dirty && team?.id === id ? documentPath : undefined;
   const tree = useMemo(
@@ -328,9 +335,11 @@ export function App() {
   }
 
   function show(document?: Document, csv = false) {
-    sharing.stop();
+    if (document && fullPath(document) === current) sharing.reset();
+    else sharing.switched();
     setGit(undefined);
     setNewCsv(csv);
+    setOrigin(undefined);
     setBrowsing(false);
     setReveal(undefined);
     setJump(undefined);
@@ -447,7 +456,7 @@ export function App() {
     const active = file?.root.id === root.id;
     if (
       !(await confirm(
-        `Disconnect ${root.path}? Files will stay on disk.${active && dirty ? " Your unsaved changes will be discarded." : ""}`,
+        `Disconnect ${root.path}? Files will stay on disk.${active && dirty ? " Your unsaved changes will be discarded." : ""}${live?.id === root.id && reviewing ? " The assistant proposal will be discarded." : ""}`,
         {
           title: "Disconnect location",
           kind: "warning",
@@ -457,19 +466,10 @@ export function App() {
       ))
     )
       return;
-    if (
-      live?.id === root.id &&
-      reviewing &&
-      !active &&
-      !(await confirm("Discard the assistant proposal and disconnect?", {
-        kind: "warning",
-      }))
-    )
-      return;
     await invoke("disconnect_folder", { id: root.id });
     setTeam(root.id, undefined);
-    if (live?.id === root.id) sharing.stop();
     if (active) show();
+    else if (live?.id === root.id) sharing.switched();
     update({
       locations: locations.filter((item) => item.id !== root.id),
       expanded: Object.fromEntries(
@@ -490,15 +490,15 @@ export function App() {
     if (file && !as && !dirty) return;
     let target: (Target & { version?: string }) | null = file ?? null;
     if (!file || as) {
+      const beside =
+        action === "save-icloud" ? undefined : (file ?? origin?.beside);
       target = await invoke<(Target & { version?: string }) | null>(
         "save_destination",
         {
-          name: file || newCsv ? name : "Untitled.md",
+          name: file || newCsv || origin?.name ? name : "Untitled.md",
           icloud: action === "save-icloud",
-          location:
-            locations.find((root) => root.id === file?.root.id)?.id ??
-            locations[0]?.id ??
-            null,
+          location: beside?.root.id ?? locations[0]?.id ?? null,
+          beside: beside?.path,
         },
       );
       if (!target) return;
@@ -533,7 +533,8 @@ export function App() {
       bookPath: target === file ? file.bookPath : undefined,
     });
     if (!file || as) {
-      sharing.stop();
+      setOrigin(undefined);
+      if (fullPath(target) !== current) sharing.switched();
       setReveal(undefined);
       remember(target);
     }
@@ -558,9 +559,18 @@ export function App() {
     }
   }
 
+  function startDraft(csv: boolean, suggestedName?: string) {
+    const beside = file ?? origin?.beside;
+    show(undefined, csv);
+    if (beside) {
+      const { root, path } = beside;
+      setOrigin({ beside: { root, path }, name: suggestedName });
+    }
+  }
+
   function newDocument(csv = false) {
     void run(async () => {
-      if (await canLeave()) show(undefined, csv);
+      if (await canLeave()) startDraft(csv);
     });
   }
 
@@ -745,7 +755,7 @@ export function App() {
             cloudRevision={cloudRevision}
             teams={teams}
             sync={sync}
-            locked={dirty || !!live || saving}
+            locked={dirty || reviewing || saving}
             workspace={workspace}
             update={update}
             nav={{
@@ -775,7 +785,7 @@ export function App() {
           <DocumentEditor
             key={session}
             name={name}
-            newCsv={newCsv && !file}
+            newCsv={newCsv && !file && !origin?.name}
             title={current}
             breadcrumbs={
               !file && !dirty && !newCsv ? (
@@ -820,14 +830,20 @@ export function App() {
               live && reviewing
                 ? {
                     proposal: reviewText,
+                    newName: live.newName,
                     changes: live.changes,
-                    discard: live.preview ? sharing.edited : sharing.stop,
+                    discard: live.preview ? sharing.edited : sharing.reset,
                     accept: live.preview
                       ? undefined
                       : () => {
-                          sharing.stop();
+                          if (live.newName) {
+                            startDraft(isCsv(live.newName), live.newName);
+                            sharing.share(live.id);
+                          } else {
+                            sharing.reset();
+                            setSession((value) => value + 1);
+                          }
                           setDraft(reviewText);
-                          setSession((value) => value + 1);
                           setError("");
                         },
                   }
@@ -835,13 +851,6 @@ export function App() {
             }
             notice={
               <>
-                {live && !reviewing && (
-                  <div className="md-sharing">
-                    <Plug />
-                    <span>Sharing draft via MCP</span>
-                    <button onClick={sharing.stop}>Stop sharing</button>
-                  </div>
-                )}
                 {error && (
                   <div role="alert">
                     {error}
@@ -923,10 +932,14 @@ export function App() {
                 <button onClick={() => setMcp(true)}>
                   <Plug /> Install MCP…
                 </button>
-                {canShareDraft && !live && (
-                  <button onClick={sharing.choose}>
+                {canShareDraft && (id || !file) && (
+                  <button onClick={sharing.toggle}>
                     <Share />
-                    Share draft with MCP…
+                    {live
+                      ? "Pause MCP for this draft"
+                      : id
+                        ? "Resume MCP for this draft"
+                        : "Share draft with MCP…"}
                   </button>
                 )}
                 {editor && (
@@ -1042,9 +1055,9 @@ export function App() {
       {sharing.choosing && (
         <ShareDialog
           name={name}
-          locations={file ? (location ? [location] : []) : locations}
-          share={(id) => sharing.share(id, documentPath)}
-          close={sharing.stop}
+          locations={locations}
+          share={sharing.share}
+          close={sharing.close}
         />
       )}
       {git && (
@@ -1062,7 +1075,7 @@ export function App() {
                 }
               : undefined
           }
-          locked={dirty || !!live}
+          locked={dirty || reviewing}
           open={(path) => {
             if (git.root) {
               setGit(undefined);
@@ -1073,7 +1086,7 @@ export function App() {
             if (!(await canLeave())) return;
             if (copyPath) show(undefined, isCsv(copyPath));
             else {
-              sharing.stop();
+              sharing.reset();
               setSession((value) => value + 1);
               setGit(undefined);
             }
@@ -1091,6 +1104,7 @@ export function App() {
             try {
               const data = await readFile(file);
               if (data.version !== file.version) {
+                sharing.reset();
                 setFile({ ...file, ...data });
                 setDraft(data.content);
                 setSession((value) => value + 1);
@@ -1109,7 +1123,7 @@ export function App() {
           icon={icon}
           version={version}
           updater={updater}
-          installLocked={dirty || !!live || saving || busy || !!git}
+          installLocked={dirty || reviewing || saving || busy || !!git}
           install={() => void run(() => updater.perform("install"))}
           workspace={workspace}
           update={update}

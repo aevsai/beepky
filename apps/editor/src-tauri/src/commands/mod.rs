@@ -170,6 +170,7 @@ pub async fn save_destination(
     store: State<'_, FolderStore>,
     name: String,
     location: Option<String>,
+    beside: Option<String>,
     icloud: Option<bool>,
 ) -> Result<Option<Value>, String> {
     let csv = name.to_ascii_lowercase().ends_with(".csv");
@@ -183,7 +184,14 @@ pub async fn save_destination(
     if let Some(dir) = &drive {
         picker = picker.set_directory(dir).set_title("Save to iCloud Drive");
     } else if let Some(id) = location {
-        picker = picker.set_directory(store.root_path(&id).map_err(|e| e.to_string())?);
+        // A moved or disconnected origin must not prevent saving the new draft.
+        let directory = match beside {
+            Some(path) => store.document_directory(&id, &path),
+            None => store.root_path(&id),
+        };
+        if let Ok(dir) = directory {
+            picker = picker.set_directory(dir);
+        }
     }
     let Some(file) = picker.blocking_save_file() else {
         return Ok(None);

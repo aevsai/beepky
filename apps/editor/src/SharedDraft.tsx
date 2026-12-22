@@ -8,7 +8,12 @@ import {
 import { flushSync } from "react-dom";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { isCsv } from "@beepky/ui/csv";
-import { basename, type Location } from "./Workspace";
+import {
+  basename,
+  canShareDraft,
+  type Location,
+  type Target,
+} from "./Workspace";
 
 export type DraftRequest = {
   token: string;
@@ -22,6 +27,7 @@ type Share = {
   path?: string;
   revision: string;
   proposal?: string;
+  newName?: string;
   preview?: { id: string; text: string };
   changes: number;
 };
@@ -37,7 +43,11 @@ function propose({ name, args }: DraftRequest, content: string) {
       throw Error("old_text must match exactly once.");
     next =
       content.slice(0, start) + replacement + content.slice(start + old.length);
-  } else if (name === "append_document" || name === "write_document") {
+  } else if (
+    name === "append_document" ||
+    name === "write_document" ||
+    name === "create_document"
+  ) {
     if (
       typeof args.content !== "string" ||
       (name === "append_document" && !args.content)
@@ -55,14 +65,21 @@ function propose({ name, args }: DraftRequest, content: string) {
 export function useSharedDraft(
   draft: string,
   name: string,
+  file: Target | undefined,
+  dirty: boolean,
   pending: RefObject<boolean>,
   report: (error: string) => void,
 ) {
-  const [live, setLive] = useState<Share>();
+  const [untitled, setUntitled] = useState<string>();
+  const [paused, setPaused] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const key = live?.key,
-    id = live?.id,
-    path = live?.path;
+  const path = file?.path;
+  const id = canShareDraft && !paused ? (file?.root.id ?? untitled) : undefined;
+  const [session, setLive] = useState<Share>();
+  // Invalidate the previous channel immediately, before effect cleanup runs.
+  const live =
+    session?.id === id && session?.path === path ? session : undefined;
+  const closed = useRef(Promise.resolve());
   const request = useEffectEvent((session: string, req: DraftRequest) => {
     let data;
     try {
@@ -81,9 +98,13 @@ export function useSharedDraft(
         );
       else if (req.name === "current_document") {
         data = {
-          path: live.path ?? null,
-          name,
-          format: isCsv(name) ? "csv" : "markdown",
+          path:
+            live.newName && live.path
+              ? live.path.slice(0, live.path.lastIndexOf("/") + 1) +
+                live.newName
+              : (live.path ?? null),
+          name: live.newName ?? name,
+          format: isCsv(live.newName ?? name) ? "csv" : "markdown",
           revision: live.revision,
           content: live.proposal ?? draft,
           pendingReview: live.proposal !== undefined,
@@ -93,6 +114,31 @@ export function useSharedDraft(
           throw Error(
             "Draft changed. Read current_document before editing again.",
           );
+        let newName = live.newName;
+        if (req.name === "create_document") {
+          if (
+            !live.path ||
+            dirty ||
+            live.proposal !== undefined ||
+            live.preview ||
+            req.preview !== undefined
+          )
+            throw Error(
+              "Save the open file and finish reviewing edits before creating a sibling.",
+            );
+          const filename = req.args.name;
+          if (
+            typeof filename !== "string" ||
+            filename.startsWith(".") ||
+            !/\.(md|markdown|csv)$/i.test(filename) ||
+            /[/\\:\p{Cc}\p{Cf}]/u.test(filename) ||
+            filename.toLowerCase() === name.toLowerCase()
+          )
+            throw Error(
+              "Provide a different .md, .markdown or .csv filename without folders.",
+            );
+          newName = filename;
+        }
         // Each partial argument is a snapshot, not another append. Always
         // recompute against the last complete proposal (or the user's draft).
         const proposal = propose(req, live.proposal ?? draft);
@@ -116,6 +162,7 @@ export function useSharedDraft(
               ...live,
               preview: undefined,
               proposal,
+              newName,
               revision,
               changes: live.changes + 1,
             }),
@@ -146,50 +193,70 @@ export function useSharedDraft(
     return () => window.clearTimeout(timer);
   }, [preview]);
   useEffect(() => {
-    if (!key || !id) return;
+    if (!id) {
+      setLive(undefined);
+      return;
+    }
+    const key = crypto.randomUUID();
+    setLive({ key, id, path, revision: crypto.randomUUID(), changes: 0 });
     let active = true;
-    const channel = new Channel<DraftRequest>((req) => {
-      if (active) request(key, req);
-    });
-    const start = invoke("share_draft", {
-      key,
-      id,
-      path: path ?? null,
-      channel,
-    });
-    void start.catch((e) => {
-      if (active) {
-        setLive(undefined);
-        report(String(e));
+    // Files in one location reuse a socket. Finish the previous stop before binding it.
+    const start = closed.current.then(async () => {
+      if (!active) return;
+      const channel = new Channel<DraftRequest>((req) => {
+        if (active) request(key, req);
+      });
+      try {
+        await invoke("share_draft", { key, id, path: path ?? null, channel });
+        return true;
+      } catch (e) {
+        if (active) {
+          setPaused(true);
+          report(`MCP draft unavailable: ${String(e)}`);
+        }
       }
     });
     return () => {
       active = false;
-      void start.then(
-        () => invoke("stop_sharing", { key }).catch((e) => report(String(e))),
-        () => {},
-      );
+      closed.current = start
+        .then((started) =>
+          started ? invoke<void>("stop_sharing", { key }) : undefined,
+        )
+        .catch((e) => report(String(e)));
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- request is an Effect Event, not a reason to reconnect per keystroke.
-  }, [key, id, path, report]);
-  function stop() {
-    setLive(undefined);
-    setChoosing(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- request reads the latest draft without reconnecting per keystroke.
+  }, [id, path, report]);
+  function reset() {
+    if (live)
+      setLive({
+        ...live,
+        preview: undefined,
+        proposal: undefined,
+        newName: undefined,
+        changes: 0,
+        revision: crypto.randomUUID(),
+      });
   }
   return {
     live,
     choosing,
-    stop,
-    choose: () => setChoosing(true),
-    share(id: string, path?: string) {
+    reset,
+    switched() {
+      reset();
       setChoosing(false);
-      setLive({
-        id,
-        path,
-        key: crypto.randomUUID(),
-        revision: crypto.randomUUID(),
-        changes: 0,
-      });
+      setPaused(false);
+      setUntitled(undefined);
+    },
+    toggle() {
+      if (file) setPaused(!paused);
+      else if (live) setUntitled(undefined);
+      else setChoosing(true);
+    },
+    close: () => setChoosing(false),
+    share(id: string) {
+      setChoosing(false);
+      setPaused(false);
+      setUntitled(id);
     },
     edited() {
       if (live)
@@ -246,15 +313,12 @@ export function ShareDialog({
             contents to their providers.
           </p>
           <p>
-            You review changes before accepting. Only you can save. Switching
-            documents stops sharing.
+            Only you can accept and save changes. Opening another document ends
+            access to this draft.
           </p>
         </>
       ) : (
-        <p>
-          Add the document’s folder as a location first. For an untitled draft,
-          add a location to choose its MCP connection.
-        </p>
+        <p>Add a location to choose its MCP connection for this draft.</p>
       )}
       <footer>
         <button onClick={close}>Cancel</button>

@@ -1103,7 +1103,7 @@ test("authorship never guesses repeated lines, review suggestions follow right-s
   expect(apply).toHaveBeenCalledWith("A\r\n$&\r\ntheirs\r\nB\r\n");
 });
 
-test("MCP setup installs only the selected location and client, never sharing the draft", async () => {
+test("MCP setup installs only the selected location and client, keeping Untitled private", async () => {
   const roots = [
     { id: "first", path: "/one/Notes" },
     { id: "second", path: "/two/Notes" },
@@ -1222,16 +1222,12 @@ test("MCP streams revision-checked changes into review without overwriting the d
   });
   render(<App />);
   await screen.findByRole("heading", { name: "Ferry" });
-  const share = () => {
-    fireEvent.click(screen.getByText("Share draft with MCP…"));
-    fireEvent.click(screen.getByText("Share draft"));
-  };
+  await waitFor(() => expect(receive).toBeTypeOf("function"));
   const call = (name: string, args = {}, preview?: string) => {
     act(() => receive({ token: "request", name, args, preview }));
     return reply;
   };
-  expect(invoke).not.toHaveBeenCalledWith("share_draft", expect.anything());
-  share();
+  expect(screen.queryByText("Share draft with MCP…")).toBeNull();
   expect(invoke).toHaveBeenCalledWith(
     "share_draft",
     expect.objectContaining({ id: root.id, path }),
@@ -1244,6 +1240,13 @@ test("MCP streams revision-checked changes into review without overwriting the d
     call("write_document", { revision: stale.revision, content: "lost" }).error,
   ).toContain("Draft changed");
   const initial = call("current_document");
+  expect(
+    call("create_document", {
+      revision: initial.revision,
+      name: "other.md",
+      content: "new",
+    }).error,
+  ).toContain("Save the open file");
   call(
     "write_document",
     { revision: initial.revision, content: "partial" },
@@ -1271,28 +1274,36 @@ test("MCP streams revision-checked changes into review without overwriting the d
     old_text: "Go Go!",
     new_text: "Wait",
   });
+  const rendered = screen.getByLabelText("Proposed Markdown");
+  expect(rendered.getAttribute("contenteditable")).toBe("false");
+  expect(rendered.querySelector("h1")?.textContent).toBe("Ferry");
+  expect(rendered.querySelector("p")?.textContent).toBe("Wait");
+  const scroll = vi.mocked(HTMLElement.prototype.scrollIntoView);
+  expect(scroll.mock.instances).toContain(rendered.querySelector("p"));
+  fireEvent.click(screen.getByText("Changes"));
   expect(
     screen.getByLabelText("Assistant proposal").querySelector("del")
       ?.textContent,
   ).toBe("Go Go!");
+  fireEvent.click(screen.getByText("Preview"));
   expect(
     call("append_document", { revision, content: "stale" }).error,
   ).toContain("Draft changed");
   const partial = (text: string) =>
     call("append_document", { revision: edit.revision, content: text }, "pi");
   partial(" f");
-  partial(" for 🌊");
+  const preview = screen.getByLabelText("Proposed Markdown");
+  expect(preview.querySelector("p")?.textContent).toBe("Wait f");
+  partial(" for **🌊**");
   call("cancel_preview", {}, "unrelated");
-  expect(
-    screen.getByLabelText("Assistant proposal").querySelector("ins")
-      ?.textContent,
-  ).toBe("Wait for 🌊");
+  expect(preview.querySelector("strong")?.textContent).toBe("🌊");
   expect(screen.queryByText("Accept")).toBeNull();
   expect(call("current_document")).toMatchObject({
     revision: edit.revision,
     content: "# Ferry\r\n\r\nWait",
   });
   call("cancel_preview", {}, "pi");
+  expect(preview.querySelector("p")?.textContent).toBe("Wait");
   expect(screen.getByText("1 edit to review")).toBeTruthy();
   partial(" fo");
   const chunk = call("append_document", {
@@ -1307,7 +1318,6 @@ test("MCP streams revision-checked changes into review without overwriting the d
     content: "# Ferry\r\n\r\nWait for **me**.",
   });
   expect(field.value).toBe("# Ferry\n\nGo Go!");
-  fireEvent.click(screen.getByText("Preview"));
   expect(
     screen.getByLabelText("Proposed Markdown").querySelector("strong")
       ?.textContent,
@@ -1319,11 +1329,9 @@ test("MCP streams revision-checked changes into review without overwriting the d
   );
   fireEvent.click(screen.getByText("Discard"));
   expect(screen.getByLabelText("Markdown source")).toBe(field);
-  await waitFor(() =>
-    expect(invoke).toHaveBeenCalledWith("stop_sharing", expect.anything()),
-  );
-  share();
+  expect(invoke).not.toHaveBeenCalledWith("stop_sharing", expect.anything());
   const current = call("current_document");
+  expect(current.pendingReview).toBe(false);
   expect(current.content).toBe(content);
   call("write_document", {
     revision: current.revision,
@@ -1331,6 +1339,10 @@ test("MCP streams revision-checked changes into review without overwriting the d
   });
   fireEvent.click(screen.getByText("Accept"));
   await screen.findByRole("heading", { name: "Final" });
+  expect(call("current_document")).toMatchObject({
+    content: "# Final\r\n",
+    pendingReview: false,
+  });
   expect(invoke).not.toHaveBeenCalledWith(
     "save_folder_file",
     expect.anything(),
@@ -1345,6 +1357,137 @@ test("MCP streams revision-checked changes into review without overwriting the d
     }),
   );
   expect(localStorage.getItem("workspace")).not.toContain("Final");
+});
+
+test("MCP proposes a sibling in the open file’s subfolder without replacing it", async () => {
+  const root = { id: "notes", path: "/Notes" };
+  const path = "trips/oslo/guide.md";
+  localStorage.setItem("workspace", JSON.stringify({ locations: [root] }));
+  let receive!: (request: import("./SharedDraft").DraftRequest) => void;
+  let reply!: { revision: string; error?: string };
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [{ root, path }];
+    if (cmd === "folder_files")
+      return (args as { read: boolean }).read
+        ? { content: "# Guide", version: "1" }
+        : { entries: [] };
+    if (cmd === "share_draft")
+      receive = (args as { channel: { onmessage: typeof receive } }).channel
+        .onmessage;
+    if (cmd === "draft_reply") reply = (args as { data: typeof reply }).data;
+    if (cmd === "save_destination") return null;
+  });
+  render(<App />);
+  await waitFor(() => expect(receive).toBeTypeOf("function"));
+  const call = (name: string, args = {}) => {
+    act(() => receive({ token: "request", name, args }));
+    return reply;
+  };
+  const { revision } = call("current_document");
+  const content = "Day,Cost\nMonday,15";
+  for (const name of ["../escape.md", "guide.md", "other.txt", "C:\\bad.csv"])
+    expect(
+      call("create_document", { revision, name, content }).error,
+    ).toBeTruthy();
+  const name = "budget.csv";
+  call("create_document", { revision, name, content });
+  expect(call("current_document")).toMatchObject({
+    path: "trips/oslo/budget.csv",
+    name,
+    format: "csv",
+    content,
+  });
+  expect(screen.getByText(/New file: budget.csv/)).toBeTruthy();
+  expect(screen.getByRole("cell", { name: "Monday" })).toBeTruthy();
+  fireEvent.click(screen.getByText("Discard"));
+  const original = call("current_document");
+  expect(original).toMatchObject({ path, content: "# Guide" });
+  call("create_document", { revision: original.revision, name, content });
+  fireEvent.click(screen.getByText("Accept"));
+  await screen.findByText(name);
+  expect(invoke).not.toHaveBeenCalledWith(
+    "save_destination",
+    expect.anything(),
+  );
+  await act(async () => menu({ payload: "save" }));
+  expect(invoke).toHaveBeenCalledWith("save_destination", {
+    name,
+    location: root.id,
+    beside: path,
+    icloud: false,
+  });
+  expect(invoke).not.toHaveBeenCalledWith(
+    "save_folder_file",
+    expect.anything(),
+  );
+  expect(screen.getByText("Unsaved")).toBeTruthy();
+});
+
+test("MCP follows open files without overlapping sockets or exposing unrelated drafts", async () => {
+  const root = { id: "notes", path: "/Notes" };
+  localStorage.setItem("workspace", JSON.stringify({ locations: [root] }));
+  let next = { root, path: "first.md" };
+  type Receive = (request: import("./SharedDraft").DraftRequest) => void;
+  const channels: Receive[] = [];
+  let stopped!: () => void;
+  const closing = new Promise<void>((resolve) => {
+    stopped = resolve;
+  });
+  let reply!: { revision: string; path: string; error?: string };
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [next];
+    if (cmd === "folder_files")
+      return (args as { read: boolean }).read
+        ? { content: "Item,Count\nTea,2", version: "1" }
+        : { entries: [] };
+    if (cmd === "share_draft") {
+      channels.push(
+        (args as { channel: { onmessage: Receive } }).channel.onmessage,
+      );
+      return;
+    }
+    if (cmd === "stop_sharing") return closing;
+    if (cmd === "draft_reply") reply = (args as { data: typeof reply }).data;
+  });
+  render(<App />);
+  await waitFor(() => expect(channels).toHaveLength(1));
+  const read = { token: "r", name: "current_document", args: {} };
+  act(() => channels[0](read));
+  const first = reply;
+  next = { root, path: "items.csv" };
+  await act(async () => menu({ payload: "incoming" }));
+  await screen.findByLabelText("CSV table");
+  act(() => channels[0](read));
+  expect(reply).toBe(first);
+  expect(channels).toHaveLength(1);
+  await act(async () => stopped());
+  expect(channels).toHaveLength(2);
+  act(() => channels[1](read));
+  expect(reply.path).toBe("items.csv");
+  const write = (revision: string) =>
+    act(() =>
+      channels[1]({
+        token: "w",
+        name: "write_document",
+        args: { revision, content: 'Item,Count\n"Tea, iced",3' },
+      }),
+    );
+  const current = reply;
+  write(first.revision);
+  expect(reply.error).toContain("Draft changed");
+  write(current.revision);
+  const proposal = within(screen.getByLabelText("Assistant proposal"));
+  expect(proposal.getByRole("cell", { name: "Tea, iced" })).toBeTruthy();
+  fireEvent.click(screen.getByText("Discard"));
+  fireEvent.click(screen.getByText("Pause MCP for this draft"));
+  await screen.findByText("Resume MCP for this draft");
+  fireEvent.click(screen.getByText("Resume MCP for this draft"));
+  await waitFor(() => expect(channels).toHaveLength(3));
+  next = { root: { id: "loose", path: "/Notes-private" }, path: "secret.md" };
+  await act(async () => menu({ payload: "incoming" }));
+  await screen.findByTitle("/Notes-private/secret.md");
+  expect(channels).toHaveLength(3);
+  expect(screen.queryByText("Pause MCP for this draft")).toBeNull();
 });
 
 test("app updates respect the local stream and never restart over an unsaved draft", async () => {
@@ -1513,6 +1656,7 @@ test("iCloud saves switch to the chosen file and incoming changes never replace 
     if (command === "save_destination") return { root, path: "a.md" };
     if (command === "save_folder_file") return { version: "saved" };
     if (command === "open_folder") return { ...root, id: "cloud-folder" };
+    if (command === "share_draft" || command === "stop_sharing") return;
     if (command === "folder_files") {
       const { id, read } = args as { id: string; read: boolean };
       if (!read)
@@ -1567,6 +1711,33 @@ test("iCloud saves switch to the chosen file and incoming changes never replace 
     within(screen.getByRole("alert")).getByText("Reload from disk…"),
   );
   await screen.findByText("Remote");
+});
+
+test("New Markdown and CSV remember a loose file’s folder through cancelled saves", async () => {
+  const root = { id: "loose", path: "/Notes/Trips" };
+  const path = "Guide.md";
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files") return [{ root, path }];
+    if (cmd === "folder_files") return { content: "# Guide", version: "1" };
+    if (cmd === "save_destination") return null;
+    throw Error(cmd);
+  });
+  render(<App />);
+  await screen.findByText("Guide");
+  for (const [payload, name] of [
+    ["new", "Untitled.md"],
+    ["new-csv", "Untitled.csv"],
+  ]) {
+    await act(async () => menu({ payload }));
+    await act(async () => menu({ payload: "save" }));
+    expect(invoke).toHaveBeenCalledWith("save_destination", {
+      name,
+      location: root.id,
+      beside: path,
+      icloud: false,
+    });
+  }
+  expect(invoke).not.toHaveBeenCalledWith("share_draft", expect.anything());
 });
 
 test("Finder opens only the requested document and Save As requires approval for an existing target", async () => {
@@ -2685,6 +2856,7 @@ test("typing during save stays dirty and the next save uses the new version", as
       content: "<!-- notes -->\r\nA",
       version: "v1",
     })
+    .mockResolvedValueOnce(undefined) // share_draft
     .mockReturnValueOnce(
       new Promise((resolve) => {
         finish = resolve;

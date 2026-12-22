@@ -84,6 +84,7 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
             ("search_documents", true),
             ("read_document", true),
             ("current_document", true),
+            ("create_document", false),
             ("write_document", false),
             ("append_document", false),
             ("edit_document", false)
@@ -154,6 +155,10 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
         "{snapshot}"
     );
     for (name, args) in [
+        (
+            "create_document",
+            json!({"revision":"1","name":"second.md","content":"new"}),
+        ),
         ("write_document", json!({"revision":"1","content":"first"})),
         (
             "append_document",

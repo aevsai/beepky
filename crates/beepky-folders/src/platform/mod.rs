@@ -98,6 +98,14 @@ impl FolderStore {
         Ok(grant.path)
     }
 
+    /// Starting point for a native picker only. A loose file grants no sibling access.
+    pub fn document_directory(&self, id: &str, path: &str) -> io::Result<PathBuf> {
+        let grant = self.authorized(id, Some(path))?;
+        let root = grant.path.clone();
+        let (parent, _) = Folder::open(grant)?.parent(path)?;
+        Ok(root.join(parent.path))
+    }
+
     fn authorized(&self, id: &str, file: Option<&str>) -> io::Result<Grant> {
         let grant = self.grant(id)?;
         if grant.only.is_some() && grant.only.as_deref() != file {

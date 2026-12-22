@@ -3,8 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { diffLines, diffWordsWithSpace } from "diff";
 import { ArrowDown, ArrowUp, RefreshCw } from "lucide-react";
 import { RichEditor } from "@beepky/ui/rich-editor";
-import { csvTable, isCsv } from "@beepky/ui/csv";
-import { richSource, scripts } from "./DocumentEditor";
+import { isCsv } from "@beepky/ui/csv";
+import { CsvPreview, richSource, scripts } from "./DocumentEditor";
 import "./versions.css";
 
 export type Commit = {
@@ -102,7 +102,7 @@ export function SyncControls({
       <button
         title={
           locked || data.dirty
-            ? "Save drafts, end sharing and commit or move local changes before pulling"
+            ? "Finish reviewing proposals, save drafts and commit or move local changes before pulling"
             : `Pull from origin/${data.branch}`
         }
         aria-label={compact ? `Pull · ${data.behind} incoming` : undefined}
@@ -271,25 +271,7 @@ export function Comparison({
   );
 }
 export function VersionPreview({ path, text }: { path: string; text: string }) {
-  if (isCsv(path)) {
-    const grid = csvTable(text);
-    if (grid.error || grid.truncated) return <pre>{text}</pre>;
-    return (
-      <div className="md-version-grid">
-        <table>
-          <tbody>
-            {grid.rows.map((row, i) => (
-              <tr key={i}>
-                {row.map((cell, j) => (
-                  <td key={j}>{cell}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    );
-  }
+  if (isCsv(path)) return <CsvPreview text={text} />;
   return (
     <div
       className="md-prose md-version-preview"

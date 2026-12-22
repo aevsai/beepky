@@ -257,7 +257,10 @@ export function Settings({
                 : updater.status}
             </p>
             {updater.ready && installLocked && (
-              <p>Save your changes and end draft sharing before restarting.</p>
+              <p>
+                Finish reviewing proposals and save your changes before
+                restarting.
+              </p>
             )}
             {select("updates", "App updates", [
               "Manual",
@@ -1104,8 +1107,8 @@ export function McpDialog({
           </p>
           {canShareDraft && (
             <p>
-              Unsaved edits stay private until you choose{" "}
-              <strong>Share draft with MCP</strong>.
+              It can also read the open file’s unsaved edits in this folder and
+              propose changes. Only you can accept and save them.
             </p>
           )}
           {custom && (
@@ -1353,8 +1356,8 @@ function LocationSettings({
             <SyncControls project={project} locked={locked} act={sync} />
             {(locked || project.dirty) && (
               <p>
-                Save drafts, end sharing and commit or move local changes before
-                pulling.
+                Finish reviewing proposals, save drafts and commit or move local
+                changes before pulling.
               </p>
             )}
           </>

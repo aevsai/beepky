@@ -34,14 +34,14 @@
 - **Write in rich text or [Markdown source](apps/beepky/public/screens/source.webp).** Follow wiki links, add images, and preview Mermaid diagrams without leaving the document.
 - **Edit tables.** Work with Markdown tables or open a [CSV grid](apps/beepky/public/screens/csv.webp). Formulas stay plain text.
 - **Review changes with Git.** [Compare versions](apps/beepky/public/screens/changes.webp), restore an earlier draft, or review GitHub pull requests. Saving a file doesn’t commit or publish it.
-- **Connect an assistant if you want to.** Give an MCP client read access to one folder. Share a draft separately and [review proposed edits](apps/beepky/public/screens/review.webp) before saving.
+- **Connect an assistant if you want to.** Connect an MCP client to one folder. On macOS and Linux, it can read the open draft, including unsaved edits. [Review proposed edits](apps/beepky/public/screens/review.webp) before saving.
 
 ## Use cases
 
 - **[Documentation as code](https://beepky.app/use-cases/documentation-as-code/).** Open the repository root and switch to **Documentation view** to browse `docs/` by page title. Update a guide on the feature branch so reviewers can check the examples and code in the same pull request.
 - **[Blogs as code](https://beepky.app/use-cases/blogs-as-code/).** Write a post in your site’s Markdown folder, such as `src/content/blog/`. Use **Metadata** to edit the title and date in YAML frontmatter. Commit and push the post through your existing publishing workflow.
-- **[Plan a post with Claude](https://beepky.app/use-cases/claude/).** Use **Install MCP…** to connect Claude Desktop to your research folder. Ask Claude to outline a post and cite the saved notes behind each point. The connection gives read-only access to saved Markdown and CSV files in that folder.
-- **[Update docs with Codex](https://beepky.app/use-cases/codex/).** After changing a command in Codex, connect it to your project with **Install MCP…**. On macOS or Linux, choose **Share draft with MCP…** and ask Codex to update the guide’s examples. [Review the proposal](apps/beepky/public/screens/review.webp) before accepting and saving it.
+- **[Plan a post with Claude](https://beepky.app/use-cases/claude/).** Use **Install MCP…** to connect Claude Desktop to your research folder. Ask Claude to outline a post and cite the saved notes behind each point. Claude can read saved Markdown and CSV files throughout that folder.
+- **[Update docs with Codex](https://beepky.app/use-cases/codex/).** After changing a command in Codex, connect it to your project with **Install MCP…**. On macOS or Linux, open the guide in Beepky and ask Codex to update the guide’s examples. [Review the proposal](apps/beepky/public/screens/review.webp) before accepting and saving it.
 
 ## Run locally
 
@@ -87,7 +87,7 @@ pnpm test                                   # editor plus the built website and 
 node --test apps/editor/src-tauri/tests/pi-editor.mjs  # optional, requires Pi on PATH
 ```
 
-Use a disposable folder for manual testing. Git operations are opt-in: trust the repository before enabling them, since hooks and filters can run programs. MCP reads saved files in a selected location; sharing an unsaved draft requires separate consent. Review proposals before accepting them. Only Save writes the draft.
+Use a disposable folder for manual testing. Git operations are opt-in: trust the repository before enabling them, since hooks and filters can run programs. MCP reads saved files in a selected location. On macOS and Linux, it also reads the open draft in that location by default. Use **File actions → Pause MCP for this draft** to pause live access. Review rendered proposals or inspect the source diff before accepting them. Only Save writes the draft.
 
 ## Project structure
 

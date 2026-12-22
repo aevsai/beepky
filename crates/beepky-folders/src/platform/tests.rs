@@ -105,6 +105,13 @@ async fn loose_file_never_authorizes_its_parent_or_siblings() -> io::Result<()> 
         .to_owned();
     assert_ne!(id, folder);
     fs::create_dir(docs.join("images"))?;
+    assert_eq!(store.document_directory(&id, "one.md")?, docs);
+    assert!(store.document_directory(&id, "other.md").is_err());
+    assert!(store.document_directory(&folder, "../one.md").is_err());
+    assert_eq!(
+        store.document_directory(&folder, "images/notes.md")?,
+        docs.join("images")
+    );
     fs::write(docs.join("images/photo.PNG"), [0, 255, 1])?;
     fs::write(docs.join(".gitignore"), "ignored.png\n")?;
     fs::write(docs.join("ignored.png"), "private")?;
