@@ -44,9 +44,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         &action("open", "Open File…", "CmdOrCtrl+O")?,
                         &action("files", "Find File…", "CmdOrCtrl+P")?,
                         &action("add-location", "Add Location…", "CmdOrCtrl+Shift+O")?,
+                        &MenuItem::with_id(
+                            app,
+                            "add-icloud",
+                            "Add iCloud Drive Folder…",
+                            true,
+                            None::<&str>,
+                        )?,
                         &PredefinedMenuItem::separator(app)?,
                         &action("save", "Save", "CmdOrCtrl+S")?,
                         &action("save-as", "Save As…", "CmdOrCtrl+Shift+S")?,
+                        &MenuItem::with_id(
+                            app,
+                            "save-icloud",
+                            "Save to iCloud Drive…",
+                            true,
+                            None::<&str>,
+                        )?,
                         &PredefinedMenuItem::separator(app)?,
                     ])?;
                 } else if title == "Edit" {
@@ -77,7 +91,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     | "open"
                     | "save"
                     | "save-as"
+                    | "save-icloud"
                     | "add-location"
+                    | "add-icloud"
                     | "sidebar"
                     | "outline"
                     | "small-window"

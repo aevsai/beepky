@@ -13,6 +13,7 @@ import previewIcon from "../src-tauri/icons/preview/icon.png";
 import { listen } from "@tauri-apps/api/event";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import {
+  Cloud,
   FileSearch,
   GitBranch,
   Plug,
@@ -47,6 +48,8 @@ import {
   basename,
   Breadcrumbs,
   fullPath,
+  inICloudDrive,
+  locationIcon,
   McpDialog,
   PageNavigation,
   Settings,
@@ -64,6 +67,10 @@ const blankCsv = ",,\n,,\n,,\n";
 type FileData = { content: string; version: string };
 type Document = Target & FileData & { bookPath?: string };
 
+function readFile({ root, path }: Target) {
+  return invoke<FileData>("folder_files", { id: root.id, path, read: true });
+}
+
 function relativePath(document: string, path: string) {
   if (/^(?:[a-z][a-z\d+.-]*:|\/)/i.test(path) || path.includes("\\"))
     throw Error("Expected a relative path.");
@@ -78,7 +85,7 @@ function relativePath(document: string, path: string) {
 }
 
 export function App() {
-  const { workspace, update } = useWorkspace();
+  const { workspace, update, disclosure } = useWorkspace();
   const workspaceElement = useRef<HTMLDivElement>(null);
   useEffect(() => navigationShortcuts(workspaceElement.current!), []);
   const { locations, pins, recent } = workspace;
@@ -169,6 +176,36 @@ export function App() {
   const reviewing = reviewText !== undefined;
   const current = file && fullPath(file);
   const pinned = pins.some((item) => fullPath(item) === current);
+
+  // Refresh listings, but never replace a draft or its undo history on focus.
+  const [cloudRevision, setCloudRevision] = useState(0);
+  const cloudFolders = locations.some((root) => inICloudDrive(root.path));
+  useEffect(() => {
+    const cloudFile = file && inICloudDrive(fullPath(file)) ? file : undefined;
+    if (!cloudFile && !cloudFolders) return;
+    let active = true;
+    const check = async () => {
+      if (pending.current) return;
+      if (cloudFolders) setCloudRevision((value) => value + 1);
+      if (!cloudFile) return;
+      let notice: string;
+      try {
+        const { version } = await readFile(cloudFile);
+        if (version === cloudFile.version) return;
+        notice =
+          "This file changed in iCloud Drive. Reload to see the changes or use Save as to keep your draft.";
+      } catch (cause) {
+        notice = `Couldn’t check iCloud Drive. ${String(cause)}`;
+      }
+      if (active && !pending.current) setError((message) => message || notice);
+    };
+    window.addEventListener("focus", check);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", check);
+    };
+  }, [file, cloudFolders]);
+
   // Finder and Save As issue file-only grants. Use an existing location for
   // navigation, never the loose file's parent or a similarly named sibling.
   const location =
@@ -219,7 +256,7 @@ export function App() {
   const { book, rememberListing, resumeBook } = useBook(
     projectFile,
     workspace,
-    revision,
+    location && inICloudDrive(location.path) ? revision + cloudRevision : revision,
     update,
   );
   // Reserve writing space on both sides of the window center, not the pane center.
@@ -311,11 +348,7 @@ export function App() {
     }
     if (!(await canLeave())) return;
     const { root, path } = target;
-    const data = await invoke<FileData>("folder_files", {
-      id: root.id,
-      path,
-      read: true,
-    });
+    const data = await readFile(target);
     rememberListing(target);
     show({ root, path, ...data, bookPath: target.bookPath });
     if (target.find) setFindRequest({ query: target.find });
@@ -373,8 +406,8 @@ export function App() {
     await open({ ...target, bookPath }, false, anchor);
   }
 
-  async function addLocation() {
-    const root = await invoke<Location | null>("open_folder");
+  async function addLocation(icloud = false) {
+    const root = await invoke<Location | null>("open_folder", { icloud });
     if (!root) return;
     const existing = locations.find((item) => item.id === root.id);
     update({
@@ -416,13 +449,19 @@ export function App() {
     if (active) show();
     update({
       locations: locations.filter((item) => item.id !== root.id),
+      expanded: Object.fromEntries(
+        Object.entries(workspace.expanded).filter(
+          ([key]) => !key.startsWith(`${root.id}/`),
+        ),
+      ),
       books: workspace.books.filter((item) => item.id !== root.id),
       pins: pins.filter((item) => item.root.id !== root.id),
       recent: recent.filter((item) => item.root.id !== root.id),
     });
   }
 
-  async function save(as = false) {
+  async function save(action: "save" | "save-as" | "save-icloud" = "save") {
+    const as = action !== "save";
     if (reviewing)
       throw Error("Accept or discard the assistant changes before saving.");
     if (file && !as && !dirty) return;
@@ -432,6 +471,7 @@ export function App() {
         "save_destination",
         {
           name: file || newCsv ? name : "Untitled.md",
+          icloud: action === "save-icloud",
           location:
             locations.find((root) => root.id === file?.root.id)?.id ??
             locations[0]?.id ??
@@ -536,12 +576,13 @@ export function App() {
         })
         .catch((cause) => setError(String(cause)));
     }
-    if (action === "save" || action === "save-as")
-      void run(() => save(action === "save-as"), true);
+    if (action === "save" || action === "save-as" || action === "save-icloud")
+      void run(() => save(action), true);
     if (action === "new" || action === "new-csv")
       newDocument(action === "new-csv");
     if (action === "open") pick();
-    if (action === "add-location") void run(addLocation);
+    if (action === "add-location" || action === "add-icloud")
+      void run(() => addLocation(action === "add-icloud"));
     if (action === "settings") setSettings(true);
     if (action === "small-window") toggleWindow();
     if (action === "sidebar") showSidebar(!sidebar);
@@ -667,11 +708,14 @@ export function App() {
         )}
         {sidebar && (
           <Sidebar
+            cloudRevision={cloudRevision}
             workspace={workspace}
             update={update}
             nav={{
+              disclosure,
               current,
               reveal,
+              clearReveal: () => setReveal(undefined),
               team: tree,
               history: activity,
               toggleChanges: () =>
@@ -685,7 +729,7 @@ export function App() {
               revision,
               open: (target) => void run(() => open(target)),
             }}
-            add={() => void run(addLocation)}
+            add={(icloud) => void run(() => addLocation(icloud))}
             pick={pick}
             remove={(root) => void run(() => disconnect(root))}
           />
@@ -702,9 +746,10 @@ export function App() {
                   <img className="md-keycap" src={icon} width="23" height="23" alt="Beepky" />
                   {name}
                 </strong>
-              ) : projectFile && (
+              ) : projectFile && location && (
                 <Breadcrumbs
                   target={projectFile}
+                  icon={locationIcon(location, workspace.books, book)}
                   reveal={(folder) => {
                     setReveal(folder);
                     showSidebar(true);
@@ -716,6 +761,7 @@ export function App() {
               book &&
               (!sidebar || both) && (
                 <PageNavigation
+                  disclosure={disclosure}
                   book={book}
                   team={tree}
                   history={activity}
@@ -855,9 +901,16 @@ export function App() {
                   <Table2 />
                   New CSV
                 </button>
-                <button onClick={() => void run(() => save(true), true)}>
+                <button onClick={() => void run(() => save("save-as"), true)}>
                   <Save />
                   Save as…
+                </button>
+                <button
+                  title="Save a copy and keep editing it in iCloud Drive"
+                  onClick={() => void run(() => save("save-icloud"), true)}
+                >
+                  <Cloud />
+                  Save to iCloud Drive…
                 </button>
                 {file && (
                   <>
@@ -982,11 +1035,7 @@ export function App() {
             )
               return;
             try {
-              const data = await invoke<FileData>("folder_files", {
-                id: file.root.id,
-                path: file.path,
-                read: true,
-              });
+              const data = await readFile(file);
               if (data.version !== file.version) {
                 setFile({ ...file, ...data });
                 setDraft(data.content);

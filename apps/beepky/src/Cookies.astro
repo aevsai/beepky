@@ -1,55 +1,85 @@
 ---
-const token = import.meta.env.PUBLIC_POSTHOG_PROJECT_TOKEN;
-const region = import.meta.env.PUBLIC_POSTHOG_REGION;
+const token = import.meta.env.PUBLIC_POSTHOG_PROJECT_TOKEN ??
+  (import.meta.env.PROD ? 'phc_uFxKuSt3KW59cxq3EAuaLrwCmhiNpUZMXEzregCHXxhM' : '');
+const region = import.meta.env.PUBLIC_POSTHOG_REGION ?? 'us';
 if (token && (!/^phc_[a-zA-Z0-9_-]+$/.test(token) || !['us', 'eu'].includes(region))) {
   throw new Error('Use a PostHog project token and region us or eu');
 }
 ---
-<button id="preferences" aria-controls="cookies" aria-expanded="false">Cookie settings</button>
-<aside id="cookies" aria-label="Cookie settings" data-token={token} data-region={region} hidden>
-  {token ? <>
-    <strong>Allow analytics cookies?</strong>
-    <p>With your permission, PostHog counts visits and clicks on the demo and download buttons. We never send your writing or record your screen.</p>
-    <p>One cookie remembers your choice for 180 days. If you accept, it also holds a random visitor ID. Change your mind anytime in Cookie settings.</p>
-    <div><button id="decline">Decline</button><button id="accept">Accept</button></div>
-  </> : <>
-    <strong>Cookie settings</strong>
-    <p>Analytics is off. This site isn’t using analytics cookies.</p>
-    <button id="dismiss">Close</button>
-  </>}
-</aside>
+<button id="preferences" aria-haspopup="dialog">Cookie settings</button>
+{token && <aside id="cookies" aria-label="Cookie consent" hidden>
+  <strong>We use cookies</strong>
+  <p>We remember your choice for 180 days. With your permission, PostHog counts visits and clicks on the demo and download buttons. We never send your writing or record your screen.</p>
+  <div>
+    <button data-choice="accept">Accept all</button>
+    <button data-choice="reject">Reject all</button>
+    <button id="manage" aria-haspopup="dialog">Manage preferences</button>
+  </div>
+</aside>}
+<dialog aria-labelledby="cookie-title" id="cookie-settings" data-token={token} data-region={region}>
+  <form method="dialog">
+    <div><strong id="cookie-title">Cookie preferences</strong><button aria-label="Close">×</button></div>
+    {token ? <>
+      <label>Strictly necessary cookies <input type="checkbox" checked disabled /></label>
+      <p>We store your choice for 180 days. You can change it anytime in Cookie settings.</p>
+      <label>Analytics cookies <input id="analytics" type="checkbox" /></label>
+      <p>PostHog uses random IDs to count visits and clicks on the demo and download buttons. Your visitor ID lasts 180 days. Your session cookie expires after 30 minutes of inactivity. We never send your writing or record your screen.</p>
+      <div>
+        <button data-choice="accept">Accept all</button>
+        <button data-choice="reject">Reject all</button>
+        <button data-choice="save">Save preferences</button>
+      </div>
+    </> : <p>Analytics is off. This site isn’t using analytics cookies.</p>}
+  </form>
+</dialog>
 <script>
-  const panel = document.querySelector<HTMLElement>('#cookies')!;
+  const settings = document.querySelector<HTMLDialogElement>('#cookie-settings')!;
+  const { token, region } = settings.dataset;
   const preferences = document.querySelector<HTMLButtonElement>('#preferences')!;
-  const { token, region } = panel.dataset;
-  function show(open: boolean) {
-    panel.hidden = !open;
-    preferences.setAttribute('aria-expanded', String(open));
-  }
-  preferences.onclick = () => show(panel.hidden);
-  panel.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      show(false);
-      preferences.focus();
-    }
-  });
   if (!token) {
-    document.querySelector<HTMLButtonElement>('#dismiss')!.onclick = () => show(false);
+    preferences.onclick = () => settings.showModal();
   } else {
+    const panel = document.querySelector<HTMLElement>('#cookies')!;
+    const analytics = document.querySelector<HTMLInputElement>('#analytics')!;
+    function openSettings() {
+      const id = choice();
+      analytics.checked = !!id && id !== 'off';
+      settings.showModal();
+    }
+    preferences.onclick = openSettings;
+    document.querySelector<HTMLButtonElement>('#manage')!.onclick = openSettings;
     const key = '__Host-beepky-analytics=';
+    const sessionKey = '__Host-beepky-session=';
+    const attributes = 'Path=/; SameSite=Lax; Secure';
+    function cookie(name: string) {
+      return document.cookie.split('; ').find(c => c.startsWith(name))?.slice(name.length);
+    }
     function choice() {
-      const value = document.cookie.split('; ').find(c => c.startsWith(key))?.slice(key.length);
+      const value = cookie(key);
       return value && (value === 'off' || /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value)) ? value : null;
+    }
+    function sessionId(now: number) {
+      // PostHog Web Analytics requires UUIDv7 sessions lasting at most 24 hours.
+      let id = cookie(sessionKey);
+      const start = id && /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
+        ? parseInt(id.slice(0, 13).replace('-', ''), 16) : 0;
+      if (!id || start > now || now - start >= 86_400_000) {
+        const time = now.toString(16).padStart(12, '0');
+        id = `${time.slice(0, 8)}-${time.slice(8)}-7${crypto.randomUUID().slice(15)}`;
+      }
+      document.cookie = `${sessionKey}${id}; Max-Age=1800; ${attributes}`;
+      return id;
     }
     function capture(event: string) {
       // Check consent on every click, including changes made in another tab.
       const id = choice();
       if (!id || id === 'off') return;
+      const now = Date.now();
       void fetch(`https://${region}.i.posthog.com/i/v0/e/`, {
         method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', keepalive: true,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: token, event, distinct_id: id, properties: {
-          $process_person_profile: false, $geoip_disable: true, $ip: null,
+        body: JSON.stringify({ api_key: token, event, distinct_id: id, timestamp: new Date(now).toISOString(), properties: {
+          $session_id: sessionId(now), $process_person_profile: false, $geoip_disable: true, $ip: null,
           $current_url: 'https://beepky.app/', $host: 'beepky.app', $pathname: '/',
         }}),
       }).catch(() => {});
@@ -58,25 +88,28 @@ if (token && (!/^phc_[a-zA-Z0-9_-]+$/.test(token) || !['us', 'eu'].includes(regi
       const previous = choice();
       const active = previous && previous !== 'off';
       const value = accept ? (active ? previous : crypto.randomUUID()) : 'off';
-      document.cookie = `${key}${value}; Path=/; Max-Age=15552000; SameSite=Lax; Secure`;
+      document.cookie = `${key}${value}; Max-Age=15552000; ${attributes}`;
+      if (!accept || !active) document.cookie = `${sessionKey}; Max-Age=0; ${attributes}`;
       if (accept && !active) capture('$pageview');
-      show(false);
+      panel.hidden = true;
     }
-    document.querySelector<HTMLButtonElement>('#decline')!.onclick = () => choose(false);
-    document.querySelector<HTMLButtonElement>('#accept')!.onclick = () => choose(true);
-    show(!choice());
+    document.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach(button => {
+      const action = button.dataset.choice;
+      button.onclick = () => choose(action === 'accept' || (action === 'save' && analytics.checked));
+    });
+    panel.hidden = !!choice();
     capture('$pageview');
     document.querySelectorAll<HTMLAnchorElement>('a[data-event]').forEach(link =>
       link.addEventListener('click', () => capture(link.dataset.event!)));
   }
 </script>
 <style>
-  aside {
+  aside, dialog {
     position: fixed;
-    z-index: 6;
-    bottom: 16px;
-    right: 16px;
-    width: min(390px, 100% - 32px);
+    inset-inline: 0;
+    margin-inline: auto;
+    width: min(560px, 100% - 32px);
+    color: var(--ink);
     max-height: calc(100dvh - 32px);
     overflow: auto;
     text-align: left;
@@ -87,8 +120,19 @@ if (token && (!/^phc_[a-zA-Z0-9_-]+$/.test(token) || !['us', 'eu'].includes(regi
     border-radius: 20px;
     box-shadow: 0 10px 40px #23191322;
   }
-  aside p { text-align: left; margin: 8px 0 14px; text-wrap: pretty; }
-  aside div { display: flex; gap: 10px; }
-  aside button { background: var(--tint); flex: 1; border-radius: 12px; min-height: 44px; padding: 0 16px; }
-  aside button:hover { background: var(--edge); }
+  aside { z-index: 6; bottom: 16px; }
+  dialog { overscroll-behavior: contain; }
+  dialog::backdrop { background: #18141080; }
+  p { text-align: left; margin: 8px 0 14px; text-wrap: pretty; }
+  div, label { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+  label { min-height: 44px; border-top: 1px solid var(--edge); cursor: pointer; }
+  input { width: 20px; height: 20px; }
+  div button { background: var(--tint); border-radius: 12px; min-height: 44px; padding: 0 12px; }
+  div button:hover { background: var(--edge); }
+  [aria-label="Close"] { font-size: 24px; width: 44px; }
+  [data-choice] { flex: 1; }
+  #manage, [data-choice="save"] { flex: 1 0 auto; }
+  @media (max-width: 500px) {
+    #manage, [data-choice="save"] { flex-basis: 100%; }
+  }
 </style>

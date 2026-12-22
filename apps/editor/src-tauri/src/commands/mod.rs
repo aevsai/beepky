@@ -2,7 +2,10 @@ pub mod mcp;
 
 use beepky_folders::FolderStore;
 use serde_json::{Value, json};
-use std::{io::ErrorKind, path::PathBuf};
+use std::{
+    io::ErrorKind,
+    path::{Component, Path, PathBuf},
+};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -24,15 +27,45 @@ fn document(path: &str) -> Result<(), String> {
     }
 }
 
+// macOS syncs ordinary files here. Never create a local stand-in for a missing Drive.
+fn icloud_drive() -> Result<PathBuf, String> {
+    let drive = dirs::home_dir()
+        .ok_or("Missing home folder")?
+        .join("Library/Mobile Documents/com~apple~CloudDocs");
+    beepky_folders::open_absolute(&drive, true).map_err(|_| {
+        "iCloud Drive is unavailable. Enable iCloud Drive in System Settings and check access in Finder."
+    })?;
+    Ok(drive)
+}
+
+// The native picker can navigate away from its starting directory.
+fn check_destination(path: &Path, drive: Option<&Path>) -> Result<(), String> {
+    if let Some(drive) = drive
+        && (!path.starts_with(drive) || path.components().any(|c| c == Component::ParentDir))
+    {
+        return Err("Choose a destination inside iCloud Drive.".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn open_folder(
     app: AppHandle,
     store: State<'_, FolderStore>,
+    icloud: Option<bool>,
 ) -> Result<Option<Value>, String> {
-    let Some(folder) = app.dialog().file().blocking_pick_folder() else {
+    let drive = icloud.unwrap_or_default().then(icloud_drive).transpose()?;
+    let mut picker = app.dialog().file();
+    if let Some(dir) = &drive {
+        picker = picker
+            .set_directory(dir)
+            .set_title("Add iCloud Drive Folder");
+    }
+    let Some(folder) = picker.blocking_pick_folder() else {
         return Ok(None);
     };
     let path = folder.into_path().map_err(|e| e.to_string())?;
+    check_destination(&path, drive.as_deref())?;
     let path = path.to_str().ok_or("Choose a folder with a UTF-8 path.")?;
     let root = store
         .remember_folder(path.to_owned())
@@ -95,6 +128,7 @@ pub async fn save_destination(
     store: State<'_, FolderStore>,
     name: String,
     location: Option<String>,
+    icloud: Option<bool>,
 ) -> Result<Option<Value>, String> {
     let csv = name.to_ascii_lowercase().ends_with(".csv");
     let picker = app.dialog().file().set_file_name(name);
@@ -103,7 +137,10 @@ pub async fn save_destination(
     } else {
         picker.add_filter("Markdown", &["md", "markdown"])
     };
-    if let Some(id) = location {
+    let drive = icloud.unwrap_or_default().then(icloud_drive).transpose()?;
+    if let Some(dir) = &drive {
+        picker = picker.set_directory(dir).set_title("Save to iCloud Drive");
+    } else if let Some(id) = location {
         picker = picker.set_directory(store.root_path(&id).map_err(|e| e.to_string())?);
     }
     let Some(file) = picker.blocking_save_file() else {
@@ -113,6 +150,7 @@ pub async fn save_destination(
     if file.extension().is_none() {
         file.set_extension(if csv { "csv" } else { "md" });
     }
+    check_destination(&file, drive.as_deref())?;
     if file
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("csv"))
@@ -246,4 +284,13 @@ pub async fn file_git(
 #[tauri::command]
 pub fn quit(app: AppHandle) {
     app.exit(0);
+}
+
+#[test]
+fn icloud_picker_stays_in_drive_without_restricting_local_pickers() {
+    let drive = Some(Path::new("/Drive"));
+    assert!(check_destination(Path::new("/Drive/Notes/a.md"), drive).is_ok());
+    assert!(check_destination(Path::new("/Drive Copy/a.md"), drive).is_err());
+    assert!(check_destination(Path::new("/Drive/../a.md"), drive).is_err());
+    assert!(check_destination(Path::new("/Local/a.md"), None).is_ok());
 }

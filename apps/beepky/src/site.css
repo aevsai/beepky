@@ -238,7 +238,7 @@ footer p {
   overflow: hidden;
   border-radius: clamp(24px, 3vw, 42px);
   padding: clamp(54px, 6.2vw, 86px) 0;
-  background: #c48399;
+  background: #a45e32;
   box-shadow: 0 18px 30px -22px #60383287;
 }
 .wallpaper {
@@ -248,7 +248,7 @@ footer p {
   height: 100%;
   inset: 0;
   object-fit: cover;
-  object-position: center 42%;
+  object-position: center top;
   transition: filter 200ms var(--ease);
 }
 [data-theme="dark"] .wallpaper {
@@ -354,7 +354,6 @@ footer p {
 .page {
   height: 100%;
   overflow: auto;
-  overscroll-behavior: contain;
 }
 .source,
 .paper {
@@ -757,11 +756,10 @@ footer p a {
   .landscape {
     margin-inline: -2vw;
     padding: 92px 14px 30px;
-    background: #23234b;
+    background: #291a11;
   }
   .wallpaper {
     height: 275px;
-    object-position: 94% center;
     mask-image: linear-gradient(black 85%, transparent);
   }
   .window {

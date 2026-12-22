@@ -1288,6 +1288,72 @@ test("launch is a focused blank editor; first save creates a loose file without 
   expect(prefs).not.toContain("private text");
 });
 
+test("iCloud saves switch to the chosen file and incoming changes never replace a draft", async () => {
+  const drive = "/Users/me/Library/Mobile Documents/com~apple~CloudDocs";
+  const root = { id: "cloud-file", path: `${drive}/Notes` };
+  let synced = false;
+  const original = { root: { id: "local", path: "/docs" }, path: "a.md" };
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "incoming_files") return [original];
+    if (command === "save_destination") return { root, path: "a.md" };
+    if (command === "save_folder_file") return { version: "saved" };
+    if (command === "open_folder") return { ...root, id: "cloud-folder" };
+    if (command === "folder_files") {
+      const { id, read } = args as { id: string; read: boolean };
+      if (!read)
+        return {
+          entries: synced ? [{ path: "new.md", directory: false }] : [],
+          truncated: false,
+        };
+      return id === "local"
+        ? { content: "# Original", version: "local" }
+        : { content: "# Remote", version: "remote" };
+    }
+    throw Error(command);
+  });
+  render(<App />);
+  await screen.findByText("Original");
+  fireEvent.click(screen.getByText("Save to iCloud Drive…"));
+  await screen.findByTitle(`${root.path}/a.md`);
+  expect(invoke).toHaveBeenCalledWith("save_destination", {
+    name: "a.md",
+    icloud: true,
+    location: null,
+  });
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: root.id,
+    path: "a.md",
+    content: "# Original",
+    version: null,
+  });
+  expect(JSON.parse(localStorage.getItem("workspace")!).locations).toEqual([]);
+  fireEvent.click(screen.getByLabelText("Show locations"));
+  fireEvent.click(screen.getByLabelText("Add iCloud Drive folder"));
+  await screen.findByLabelText("Location settings for Notes");
+  expect(invoke).toHaveBeenCalledWith("open_folder", { icloud: true });
+  fireEvent.click(screen.getByText("Source"));
+  const source = screen.getByLabelText("Markdown source") as HTMLTextAreaElement;
+  fireEvent.change(source, { target: { value: "my draft" } });
+  await act(async () => menu({ payload: "save" }));
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: root.id,
+    path: "a.md",
+    content: "my draft",
+    version: "saved",
+  });
+  fireEvent.change(source, { target: { value: "unsaved" } });
+  synced = true;
+  fireEvent.focus(window);
+  await screen.findByText("new.md");
+  await screen.findByText(/This file changed in iCloud Drive/);
+  expect(source.value).toBe("unsaved");
+  vi.mocked(confirm).mockResolvedValueOnce(true);
+  fireEvent.click(
+    within(screen.getByRole("alert")).getByText("Reload from disk…"),
+  );
+  await screen.findByText("Remote");
+});
+
 test("Finder opens only the requested document and Save As requires approval for an existing target", async () => {
   const original = { root: { id: "loose", path: "/docs" }, path: "a.md" };
   const copy = {
@@ -1462,6 +1528,7 @@ test("search scopes, text snippets, result shortcuts and file paths use separate
   const trail = screen.getByLabelText("Document path");
   expect(trail.closest("header")?.querySelector(".md-find")).toBeTruthy();
   expect(trail.textContent).toContain("b.md");
+  expect(within(trail).getByTitle("/Beta").querySelector("img")?.src).toBe(logo);
   act(() => menu({ payload: "search" }));
   expect(screen.getByLabelText("Search scope").textContent).toBe("Beta");
   fireEvent.keyDown(window, { key: "p", metaKey: true });
@@ -1795,6 +1862,61 @@ test("Command hints match visible rows, skip collapsed children and respect dirt
   expect(screen.queryByLabelText("Locations")).toBeNull();
 });
 
+test("sidebar disclosures survive navigation, hiding, parent collapse and restart", async () => {
+  const root = { id: "one", path: "/one" };
+  const other = { id: "two", path: "/two" };
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({
+      sidebar: true,
+      locations: [root, other],
+      pins: [{ root, path: "guides/b.md" }],
+      recent: [{ root: other, path: "old.md" }],
+    }),
+  );
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [];
+    if (cmd !== "folder_files") throw Error(cmd);
+    const { path, read } = args as { path: string; read: boolean };
+    if (read) return { content: `# Reading ${path}`, version: "1" };
+    return {
+      entries: path
+        ? [{ path: "guides/a.md" }, { path: "guides/b.md" }]
+        : [{ path: "guides", directory: true }],
+    };
+  });
+  const view = render(<App />);
+  const tree = () => within(screen.getByLabelText("Locations"));
+  await tree().findByTitle("/two/guides");
+  fireEvent.click(tree().getByTitle("/two"));
+  fireEvent.click(await tree().findByTitle("/one/guides"));
+  fireEvent.click(await tree().findByTitle("/one/guides/a.md"));
+  await screen.findByText("Reading guides/a.md");
+  fireEvent.click(tree().getByTitle("/one/guides"));
+  fireEvent.click(tree().getByTitle("/one/guides/b.md"));
+  await screen.findByText("Reading guides/b.md");
+  expect(tree().getByTitle("/one/guides").getAttribute("aria-expanded")).toBe(
+    "false",
+  );
+  fireEvent.click(
+    within(screen.getByLabelText("Document path")).getByText("guides"),
+  );
+  fireEvent.click(tree().getByTitle("/one"));
+  fireEvent.click(tree().getByText("Recent"));
+  fireEvent.click(tree().getByText("Pinned"));
+  fireEvent.click(screen.getByLabelText("Hide locations"));
+  fireEvent.click(screen.getByLabelText("Show locations"));
+  expect(tree().getByLabelText("Expand one")).toBeTruthy();
+  fireEvent.click(tree().getByLabelText("Expand one"));
+  await tree().findByTitle("/one/guides/a.md");
+  view.unmount();
+  render(<App />);
+  await tree().findByTitle("/one/guides/a.md");
+  expect(tree().getByLabelText("Expand two")).toBeTruthy();
+  for (const group of ["Pinned", "Recent"])
+    expect(tree().getByText(group).closest("details")!.open).toBe(false);
+});
+
 test("the sidebar remembers its width and filters empty folders by default", async () => {
   const root = { id: "project", path: "/project" };
   vi.mocked(invoke).mockImplementation(async (cmd, args) => {
@@ -2064,7 +2186,12 @@ test("four Markdown siblings select the book and show titled navigation beside t
   ).toBe("quick start");
   fireEvent.click(navigation().getByText("Review"));
   await screen.findByText("Reading chapters/03.md");
+  await navigation().findByText("quick start");
   expect(screen.queryByLabelText("Locations")).toBeNull();
+  act(() => menu({ payload: "sidebar" }));
+  await within(screen.getByLabelText("Locations")).findByLabelText(
+    "Collapse chapters",
+  );
   expect(
     JSON.stringify(JSON.parse(localStorage.getItem("workspace")!).recent),
   ).not.toContain("entries");
@@ -2207,6 +2334,7 @@ test("books survive navigation and restart, resume a subsection and fall back wh
   await waitFor(() =>
     expect(JSON.parse(localStorage.getItem("workspace")!).books).toEqual([]),
   );
+  expect(JSON.parse(localStorage.getItem("workspace")!).expanded).toEqual({});
 });
 
 test("search uses the full parent folder for book order, not the matching subset", async () => {

@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useEffectEvent,
   useMemo,
@@ -17,6 +18,7 @@ import { FileBadge, type TeamTree } from "./Versions";
 import {
   BookOpen,
   ChevronRight,
+  Cloud,
   Copy,
   Ellipsis,
   FileText,
@@ -37,13 +39,18 @@ export type Location = { id: string; path: string };
 export type Target = { root: Location; path: string };
 type Bookmark = { id: string; path: string; page: string };
 export const fullPath = ({ root, path }: Target) => `${root.path}/${path}`;
-export const basename = (path: string) => path.split("/").at(-1)!;
+const drivePath = "/Library/Mobile Documents/com~apple~CloudDocs";
+export const basename = (path: string) =>
+  path.endsWith(drivePath) ? "iCloud Drive" : path.split("/").at(-1)!;
+export const inICloudDrive = (path: string) =>
+  path.endsWith(drivePath) || path.includes(`${drivePath}/`);
 export const defaultWorkspace = {
   locations: [] as (Location & { icon?: string })[],
   pins: [] as Target[],
   recent: [] as Target[],
   books: [] as Bookmark[],
   sidebar: false,
+  expanded: {} as Record<string, boolean>,
   sidebarWidth: 248,
   docs: false,
   hideEmpty: true,
@@ -104,7 +111,18 @@ export function useWorkspace() {
   }, [workspace]);
   const update: Update = (values) =>
     set((current) => ({ ...current, ...values }));
-  return { workspace, update };
+  const setExpanded = useCallback((key: string, open: boolean) => {
+    set((current) =>
+      current.expanded[key] === open
+        ? current
+        : { ...current, expanded: { ...current.expanded, [key]: open } },
+    );
+  }, []);
+  return {
+    workspace,
+    update,
+    disclosure: { expanded: workspace.expanded, setExpanded },
+  };
 }
 
 export function Settings({
@@ -212,11 +230,29 @@ export function Settings({
   );
 }
 
+export function locationIcon(
+  root: Workspace["locations"][number],
+  books: Bookmark[],
+  book?: Target,
+) {
+  if (!root.icon) {
+    if (
+      (book?.root.id === root.id && !book.path) ||
+      books.some((b) => b.id === root.id && !b.path)
+    )
+      return <BookOpen />;
+    if (inICloudDrive(root.path)) return <Cloud />;
+  }
+  return <LocationIcon icon={root.icon} />;
+}
+
 export function Breadcrumbs({
   target,
+  icon,
   reveal,
 }: {
   target: Target;
+  icon: ReactNode;
   reveal: (folder: Target) => void;
 }) {
   const { root, path } = target;
@@ -249,7 +285,8 @@ export function Breadcrumbs({
               title={folder ? `${root.path}/${folder}` : root.path}
               onClick={() => reveal({ root, path: folder })}
             >
-              {label}
+              {index === 0 && icon}
+              <span>{label}</span>
             </button>
             <ChevronRight />
           </span>
@@ -473,7 +510,9 @@ export function PageNavigation({
   open,
   team,
   history,
+  disclosure,
 }: {
+  disclosure: Navigation["disclosure"];
   team?: TeamTree;
   history?: Navigation["history"];
   book: NonNullable<ReturnType<typeof useBook>["book"]>;
@@ -548,6 +587,7 @@ export function PageNavigation({
           readme={readme}
           listing={listing}
           nav={{
+            disclosure,
             current,
             revision,
             docs: true,
@@ -563,6 +603,8 @@ export function PageNavigation({
 }
 
 type Navigation = {
+  disclosure: ReturnType<typeof useWorkspace>["disclosure"];
+  clearReveal?: () => void;
   team?: TeamTree;
   history?: (target: Target) => void;
   toggleChanges?: () => void;
@@ -675,9 +717,13 @@ function Branch({
   const selected = readme && nav.current === fullPath({ root, path: readme });
   const leaf = readme && listing?.entries.length === 1 && !listing.truncated;
   const split = resume || readme || !listing;
-  const [expanded, setExpanded] = useState(
-    !book && ((!path && !saved) || !!nav.current?.startsWith(`${folder}/`)),
-  );
+  // A newly discovered book starts collapsed in Locations, independently of its pages.
+  const scope = !nav.books ? "pages" : book || saved ? "book" : "folder";
+  const key = `${root.id}/${scope}/${path}`;
+  const { expanded: choices, setExpanded } = nav.disclosure;
+  const expanded =
+    choices[key] ??
+    (!book && ((!path && !saved) || !!nav.current?.startsWith(`${folder}/`)));
   const label = basename(path || root.path);
   const { current, reveal } = nav;
   // Only a name click can open a page. Expanding, revealing a breadcrumb or
@@ -720,7 +766,6 @@ function Branch({
   }, [root.id, path, nav.revision, retry, docs, hideEmpty, visible]);
   useEffect(() => {
     visit.current = false;
-    if (current?.startsWith(`${folder}/`)) setExpanded(!book);
   }, [current, folder, book]);
   useEffect(() => {
     if (selected && !reveal)
@@ -728,12 +773,13 @@ function Branch({
   }, [selected, reveal]);
   function toggle() {
     visit.current = false;
-    setExpanded(!expanded);
+    nav.clearReveal?.();
+    setExpanded(key, !expanded);
   }
   function activate() {
     if (resume) return resume(root, saved);
     if (expanded && listing && !readme) return toggle();
-    setExpanded(true);
+    setExpanded(key, true);
     if (expanded && readme) nav.open({ root, path: readme, listing });
     else {
       visit.current = true;
@@ -747,13 +793,13 @@ function Branch({
     )
       return;
     visit.current = false;
-    setExpanded(true);
+    setExpanded(key, true);
     // A breadcrumb can refer to an ancestor represented by this same row.
     if (path === reveal.path || path.startsWith(`${reveal.path}/`)) {
       row.current?.focus({ preventScroll: true });
       row.current?.scrollIntoView?.({ block: "nearest" });
     }
-  }, [reveal, root.id, start, path]);
+  }, [reveal, root.id, start, path, key, setExpanded]);
   return (
     <>
       <div className="md-row md-folder">
@@ -1278,6 +1324,7 @@ function SavedPageTitle({
 }
 
 export function Sidebar({
+  cloudRevision,
   workspace,
   update,
   nav,
@@ -1285,20 +1332,28 @@ export function Sidebar({
   remove,
   pick,
 }: {
+  cloudRevision: number;
   workspace: Workspace;
   update: Update;
   nav: Navigation;
-  add: () => void;
+  add: (icloud: boolean) => void;
   remove: (root: Location) => void;
   pick: () => void;
 }) {
   const [editing, setEditing] = useState<Workspace["locations"][number]>();
+  const cloudNav = { ...nav, revision: nav.revision + cloudRevision };
   function group(label: "Pinned" | "Recent", files: Target[]) {
     if (!files.length) return null;
     const recent = label === "Recent";
+    const open = workspace.expanded[label] ?? true;
     return (
-      <details open className={recent ? "md-recent" : undefined}>
-        <summary>
+      <details open={open} className={recent ? "md-recent" : undefined}>
+        <summary
+          onClick={(event) => {
+            event.preventDefault();
+            nav.disclosure.setExpanded(label, !open);
+          }}
+        >
           {label}
           <ChevronRight />
         </summary>
@@ -1403,19 +1458,26 @@ export function Sidebar({
                 <BookOpen />
               </button>
             )}
+            <button
+              aria-label="Add iCloud Drive folder"
+              title="Add iCloud Drive folder…"
+              onClick={() => add(true)}
+            >
+              <Cloud />
+            </button>
             {workspace.locations.length > 0 && (
               <button
                 aria-label="Add location"
                 title="Add location (⇧⌘O)"
                 aria-keyshortcuts="Shift+Meta+O"
-                onClick={add}
+                onClick={() => add(false)}
               >
                 <Plus />
               </button>
             )}
           </div>
           {!workspace.locations.length && (
-            <button onClick={add} aria-keyshortcuts="Shift+Meta+O">
+            <button onClick={() => add(false)} aria-keyshortcuts="Shift+Meta+O">
               <FolderPlus />
               Add location…
             </button>
@@ -1433,18 +1495,10 @@ export function Sidebar({
                   title="Change icon or logo"
                   onClick={() => setEditing(root)}
                 >
-                  {!root.icon &&
-                  ((nav.book?.root.id === root.id && !nav.book.path) ||
-                    workspace.books.some(
-                      (b) => b.id === root.id && !b.path,
-                    )) ? (
-                    <BookOpen />
-                  ) : (
-                    <LocationIcon icon={root.icon} />
-                  )}
+                  {locationIcon(root, workspace.books, nav.book)}
                 </button>
               }
-              nav={nav}
+              nav={inICloudDrive(root.path) ? cloudNav : nav}
               settings={() => setEditing(root)}
             />
           ))}

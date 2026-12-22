@@ -21,6 +21,14 @@
 
 The editor accepts UTF-8 `.md`, `.markdown` and `.csv` files up to 512 KiB. Comma-separated files open as a plain-text grid, with quoted fields, doubled quotes and multiline values. Formulas are not evaluated. Uneven rows, invalid quotes and files over 10,000 cells open as complete editable Source, never as a partial grid. CSV files appear in Locations and search without counting toward the four Markdown pages needed to discover a book. Location scans skip hidden, ignored and linked entries and report partial results (up to 1,000 entries per directory, 250 matches per location for search). A single-file grant cannot list or search its parent. Disconnecting a location never deletes files.
 
+## iCloud Drive
+
+Enable iCloud Drive in macOS System Settings. No Git repository or GitHub account is needed.
+
+- **File actions (⋯) → Save to iCloud Drive…** saves the current Markdown or CSV document to the destination you choose. If you start with a local file, the original stays where it was. Beepky switches to the iCloud copy, so **⌘S** updates that copy from then on.
+- To work with existing files, use the cloud button beside **Locations** or **File → Add iCloud Drive Folder…**. Choose the folder you want to open on each Mac. Disconnecting it only removes it from Beepky.
+- macOS syncs saved files, not unsaved drafts or Beepky settings. Check transfer status in Finder. When you return to Beepky, it checks the open iCloud file for changes. Choose **Reload from disk…** to see a newer version, or **Save as…** to keep your draft separately.
+
 ## Metadata, Git and local assistants
 
 - **⋯ → Metadata…** edits a Markdown draft’s YAML frontmatter. Edit simple values in place, or choose **Edit YAML** for lists, nested keys, comments or removing the header. **Apply** updates the draft, not the disk. Use ⌘S to save.

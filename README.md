@@ -1,10 +1,40 @@
-# Beepky
+<p align="center">
+  <a href="https://beepky.app/"><img src="apps/beepky/public/beepky.png" width="88" height="88" alt="Beepky home"></a>
+</p>
 
-A Markdown and CSV editor for the files you already have. Open one file or several folders, write in rich text or source, and save directly to disk. No account, server, or assistant required.
+<h1 align="center">Beepky</h1>
 
-The native app currently targets **macOS on Apple silicon**. Windows, Linux, iOS, and Android are planned, not supported builds. The [website](apps/beepky) includes a browser demo with editable sample files.
+<p align="center">
+  <strong>A Markdown and CSV editor for the files you already have.</strong><br>
+  Open a folder, write offline, and save directly to disk. No import or account required.
+</p>
 
-[Editor guide](docs/editor.md) · [Release guide](apps/editor/RELEASE.md)
+<p align="center">
+  <a href="https://beepky.app/#demo"><strong>Try the demo</strong></a> ·
+  <a href="https://beepky.app/#features">Screenshots</a> ·
+  <a href="docs/editor.md">Editor guide</a> ·
+  <a href="https://github.com/aevsai/beepky/issues">Issues</a> ·
+  <a href="LICENSE">License</a>
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/beepky/public/screens/book.webp">
+  <img src="apps/beepky/public/screens/folders.webp" width="100%" alt="Beepky editing Sunset walk, a Markdown travel journal with a checklist, navigation on the left, and a heading outline on the right">
+</picture>
+
+## Try Beepky
+
+**In your browser:** [Open a sample note](https://beepky.app/#demo), check off a task, then switch to Markdown source to see what changed. Download the `.md` file to keep your edits. Reloading resets the demo.
+
+**On your Mac:** [Build the desktop app](#run-locally) for **macOS on Apple silicon**. Windows, Linux, iOS, and Android are planned but not yet supported.
+
+## Inside the desktop app
+
+- **Browse your folders.** Search across projects, pin notes, or [read a folder like a book](apps/beepky/public/screens/book.webp) with chapters and an outline.
+- **Write in rich text or [Markdown source](apps/beepky/public/screens/source.webp).** Follow wiki links, add images, and preview Mermaid diagrams without leaving the document.
+- **Edit tables.** Work with Markdown tables or open a [CSV grid](apps/beepky/public/screens/csv.webp). Formulas stay plain text.
+- **Review changes with Git.** [Compare versions](apps/beepky/public/screens/changes.webp), restore an earlier draft, or review GitHub pull requests. Saving a file doesn’t commit or publish it.
+- **Connect an assistant if you want to.** Give an MCP client read access to one folder. Share a draft separately and [review proposed edits](apps/beepky/public/screens/review.webp) before saving.
 
 ## Run locally
 
@@ -16,7 +46,11 @@ pnpm dev              # desktop app
 pnpm dev:beepky       # Astro website at http://localhost:4322
 ```
 
-Run `pnpm dev:editor:preview` instead of `pnpm dev` for a separate app with its own preferences and folder grants. Both dev commands use port 1438.
+Run `pnpm dev:editor:preview` instead of `pnpm dev` for a separate app with its own preferences and folder grants. Both desktop commands use port 1438, so run one at a time.
+
+### Build
+
+For signing and packaging, see the [release guide](apps/editor/RELEASE.md).
 
 ```sh
 pnpm build:editor --debug          # unsigned target/debug/bundle/macos/Beepky.app
@@ -24,15 +58,18 @@ pnpm build:editor:preview --debug  # unsigned Beepky Preview.app
 pnpm build:beepky                  # static website in apps/beepky/dist
 ```
 
+<details>
+<summary>Website configuration, analytics, and deployment</summary>
+
 The website shows no installer link unless `PUBLIC_BEEPKY_DMG_URL` points to a public HTTPS download at build time. The demo’s download button only exports a local Markdown file.
 
-Optional website analytics: set `PUBLIC_POSTHOG_PROJECT_TOKEN` (Beepky’s public `phc_…` token, never a personal key) and `PUBLIC_POSTHOG_REGION` (`us` or `eu`) at build time. Without a token, analytics stays off. After opt-in, the site sends only page views and demo/download clicks to PostHog. Cookie settings lets visitors withdraw consent. No editor content or session replay is collected.
-
-## Website deployment
+Production builds use [PostHog US project 836942](https://us.posthog.com/project/836942). Only after opt-in does the site send page views and demo/download clicks, never editor content or session replay. Cookie settings lets visitors withdraw consent and clears the visitor and session IDs. Analytics is off by default in development. To disable it in a build, set `PUBLIC_POSTHOG_PROJECT_TOKEN` to an empty string. To use a different project, set its public `phc_…` token and `PUBLIC_POSTHOG_REGION` (`us` or `eu`) at build time.
 
 Cloudflare Workers Static Assets serves `apps/beepky/dist` at `beepky.app`. For Workers Builds, connect `aevsai/beepky`, select `main`, and keep the repository root as the working directory. Use `pnpm build:beepky` for the build command (the default `pnpm build` builds the desktop app) and `npx wrangler@4.99.0 deploy` for the deploy command. No signing credentials or app secrets are needed. Keep production deployments restricted to `main`.
 
-## Test
+</details>
+
+### Test
 
 ```sh
 pnpm verify:editor                          # types, editor, releases, Git, filesystem, MCP
@@ -43,16 +80,16 @@ node --test apps/editor/src-tauri/tests/pi-editor.mjs  # optional, requires Pi o
 
 Use a disposable folder for manual testing. Git operations are opt-in: trust the repository before enabling them, since hooks and filters can run programs. MCP reads saved files in a selected location; sharing an unsaved draft requires separate consent. Review proposals before accepting them. Only Save writes the draft.
 
-## Source map
+## Project structure
 
-- `apps/editor` — React, Vite, and Tauri. Native commands, macOS integration, Git, and MCP live in `src-tauri`.
-- `apps/beepky` — Astro site and interactive demo.
-- `packages/ui` — editing components, Markdown and CSV conversion, styles, and fonts shared by the app and demo.
-- `crates/beepky-folders` — scoped file access, search, and conflict-checked writes.
+- [`apps/editor`](apps/editor) — React, Vite, and Tauri desktop app. [Native commands](apps/editor/src-tauri) handle macOS integration, Git, and MCP.
+- [`apps/beepky`](apps/beepky) — [beepky.app](https://beepky.app/), the Astro site and interactive demo.
+- [`packages/ui`](packages/ui) — shared editing components, Markdown and CSV conversion, styles, and fonts.
+- [`crates/beepky-folders`](crates/beepky-folders) — scoped file access, search, and conflict-checked writes.
 
 ## Licensing
 
-Copyright © 2026 Beepky contributors.
+Copyright © 2026 Beepky contributors. Sunset photograph by [Artem Evsikov](https://aevsai.me/).
 
 Beepky is **source-available** under the [Apache License 2.0 with Commons Clause 1.0](LICENSE). You can use it at home or at work, customize it, and share it with the required notices. You can sell what you write. The license does not permit selling a product or service whose value comes entirely or substantially from Beepky’s functionality, such as a rebranded copy or paid hosted version.
 

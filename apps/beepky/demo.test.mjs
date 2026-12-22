@@ -27,16 +27,32 @@ test("the browser demo keeps sample drafts separate and exports Markdown", async
   assert.match(platforms, /planned/i);
   const button = (name) => page.getByRole("button", { name });
   page.setDefaultTimeout(5000);
-  const consent = page.locator('#cookies');
-  const analytics = Boolean(process.env.PUBLIC_POSTHOG_PROJECT_TOKEN);
+  const consent = page.getByRole('dialog', { name: 'Cookie preferences' });
+  const analytics = process.env.PUBLIC_POSTHOG_PROJECT_TOKEN !== '';
+  const optional = consent.getByLabel('Analytics cookies');
   if (analytics) {
-    await button('Decline').click();
+    await button('Manage preferences').click();
+    const necessary = consent.getByLabel('Strictly necessary cookies');
+    assert.ok(await necessary.isChecked() && await necessary.isDisabled());
+    assert.equal(await optional.isChecked(), false);
+    await optional.check();
+    await page.keyboard.press('Escape');
+    assert.equal((await page.context().cookies()).length, 0);
+    await button('Reject all').click();
     await page.reload();
     await page.waitForFunction(() => document.querySelector('#theme').hasAttribute('aria-pressed'));
-    assert.equal(await consent.isVisible(), false);
+    assert.equal(await page.locator('#cookies').isVisible(), false);
   }
   await page.getByLabel("Edit the sample document").waitFor();
   await page.getByText("Try Beepky").click();
+  const demo = page.locator(".page");
+  await demo.hover();
+  const before = await demo.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+    return window.scrollY;
+  });
+  await page.mouse.wheel(0, 100);
+  await page.waitForFunction((y) => window.scrollY > y, before);
   await page.getByRole("checkbox").nth(1).check();
   await button("Show Markdown source").click();
   const source = page.getByLabel("Markdown source");
@@ -69,6 +85,13 @@ test("the browser demo keeps sample drafts separate and exports Markdown", async
   assert.equal(terms.status(), 200);
   assert.equal(await terms.text(), await readFile(new URL('../../LICENSE', import.meta.url), 'utf8'));
   const installer = process.env.PUBLIC_BEEPKY_DMG_URL;
+  const site = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
+  assert.equal(site.url, 'https://beepky.app/');
+  assert.equal(site.mainEntity.downloadUrl, installer ? new URL(installer).href : undefined);
+  assert.equal(site.mainEntity.image, 'https://beepky.app/og.png');
+  for (const tag of ['meta[property="og:image"]', 'meta[name="twitter:image"]']) {
+    assert.equal(await page.locator(tag).getAttribute('content'), site.mainEntity.image);
+  }
   const downloads = page.locator('a[data-event="download_clicked"]');
   assert.equal(await downloads.count(), installer ? 3 : 0);
   if (installer) assert.equal(await downloads.first().getAttribute('href'), installer);
@@ -88,13 +111,18 @@ test("the browser demo keeps sample drafts separate and exports Markdown", async
   if (analytics) {
     assert.equal(captures.length, 0);
     const event = () => page.waitForRequest(r => r.method() === 'POST' && r.url().includes('.i.posthog.com/'));
+    assert.equal(await optional.isChecked(), false);
     const view = event();
-    await button('Accept').click();
+    await button('Accept all').click();
     const request = await view;
-    assert.equal(request.url(), `https://${process.env.PUBLIC_POSTHOG_REGION}.i.posthog.com/i/v0/e/`);
+    assert.equal(request.url(), `https://${process.env.PUBLIC_POSTHOG_REGION ?? 'us'}.i.posthog.com/i/v0/e/`);
     assert.equal(request.headers().referer, undefined);
     const payload = request.postDataJSON();
+    assert.equal(payload.api_key, process.env.PUBLIC_POSTHOG_PROJECT_TOKEN ?? await page.locator('#cookie-settings').getAttribute('data-token'));
     assert.equal(payload.event, '$pageview');
+    const session = payload.properties.$session_id;
+    assert.match(session, /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.equal(parseInt(session.slice(0, 13).replace('-', ''), 16), Date.parse(payload.timestamp));
     assert.equal(payload.properties.$process_person_profile, false);
     assert.doesNotMatch(request.postData(), /do-not-send|Bring a map|Field notes/);
     const click = event();
@@ -102,14 +130,27 @@ test("the browser demo keeps sample drafts separate and exports Markdown", async
     assert.equal((await click).postDataJSON().event, 'demo_clicked');
     const next = event();
     await page.reload();
-    assert.equal((await next).postDataJSON().distinct_id, payload.distinct_id);
+    const returning = (await next).postDataJSON();
+    assert.equal(returning.distinct_id, payload.distinct_id);
+    assert.equal(returning.properties.$session_id, payload.properties.$session_id);
     await page.locator('#preferences').click();
-    await button('Decline').click();
+    assert.equal(await optional.isChecked(), true);
+    await optional.uncheck();
+    await button('Save preferences').click();
     await page.getByText('Try Beepky').click();
     await page.reload();
     await page.getByLabel('Edit the sample document').waitFor();
     assert.equal(captures.length, 3);
-    assert.equal((await page.context().cookies()).find(c => c.name === '__Host-beepky-analytics')?.value, 'off');
+    const cookies = await page.context().cookies();
+    assert.equal(cookies.find(c => c.name === '__Host-beepky-analytics')?.value, 'off');
+    assert.equal(cookies.some(c => c.name === '__Host-beepky-session'), false);
+    await button('Cookie settings').click();
+    await optional.check();
+    const renewed = event();
+    await button('Save preferences').click();
+    const fresh = (await renewed).postDataJSON();
+    assert.notEqual(fresh.distinct_id, payload.distinct_id);
+    assert.notEqual(fresh.properties.$session_id, session);
   } else {
     assert.match(await consent.innerText(), /Analytics is off/);
     assert.equal(captures.length, 0);
