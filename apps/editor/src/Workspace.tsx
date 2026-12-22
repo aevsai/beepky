@@ -67,6 +67,7 @@ export const defaultWorkspace = {
   sidebarWidth: 248,
   docs: false,
   hideEmpty: true,
+  rememberedAgent: null as { name: string; bundleId: string } | null,
   scheme: "Auto",
   light: "light",
   dark: "dark",

@@ -14,6 +14,7 @@ import { listen } from "@tauri-apps/api/event";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import {
   ArrowDownCircle,
+  ChevronDown,
   Cloud,
   FileSearch,
   GitBranch,
@@ -96,9 +97,9 @@ export function App() {
   const { workspace, update, disclosure } = useWorkspace();
   const workspaceElement = useRef<HTMLDivElement>(null);
   useEffect(() => navigationShortcuts(workspaceElement.current!), []);
-  const { locations, pins, recent } = workspace;
+  const { locations, pins, recent, rememberedAgent } = workspace;
   const [small, setSmall] = useState(false);
-  const [askAgent, setAskAgent] = useState(false);
+  const [agentPicker, setAgentPicker] = useState<{ error?: string }>();
   const [agent, setAgent] = useState<string>();
   const [compactSidebar, setCompactSidebar] = useState(false);
   const [viewport, setViewport] = useState(window.innerWidth);
@@ -115,13 +116,31 @@ export function App() {
       update({ sidebar: visible });
     }
   }
+  function arranged(name: string, bundleId?: string | null) {
+    if (bundleId !== undefined) {
+      update({ rememberedAgent: bundleId ? { name, bundleId } : null });
+    }
+    setCompactSidebar(false);
+    setAgent(name);
+    setAgentPicker(undefined);
+  }
+  async function askAgent() {
+    if (!rememberedAgent) return setAgentPicker({});
+    const { name, bundleId } = rememberedAgent;
+    try {
+      await invoke("arrange_agent", { name, bundleId });
+      arranged(name);
+    } catch (error) {
+      setAgentPicker({ error: String(error) });
+    }
+  }
   async function restoreWindows() {
     await invoke("restore_windows");
     setAgent(undefined);
   }
   function toggleWindow() {
     void run(async () => {
-      setAskAgent(false);
+      setAgentPicker(undefined);
       if (agent) await restoreWindows();
       const compact = await invoke<boolean>("toggle_small_window");
       setCompactSidebar(false);
@@ -907,14 +926,30 @@ export function App() {
                   <button
                     className="md-ask-agent"
                     aria-label={agent ? "Restore windows" : "Ask agent"}
-                    aria-haspopup={agent ? undefined : "dialog"}
-                    title={agent ? `Restore Beepky and ${agent}` : "Ask agent"}
-                    onClick={() =>
-                      agent ? void run(restoreWindows) : setAskAgent(true)
+                    aria-haspopup={
+                      agent || rememberedAgent ? undefined : "dialog"
                     }
+                    title={
+                      agent
+                        ? `Restore Beepky and ${agent}`
+                        : rememberedAgent
+                          ? `Arrange Beepky and ${rememberedAgent.name}`
+                          : "Ask agent"
+                    }
+                    onClick={() => void run(agent ? restoreWindows : askAgent)}
                   >
                     {agent ? <PanelsLeftRight /> : <MessageSquare />}
                     <span>{agent ? "Restore windows" : "Ask agent"}</span>
+                  </button>
+                )}
+                {mac && !small && !agent && rememberedAgent && (
+                  <button
+                    aria-label="Choose another agent"
+                    title="Choose another agent"
+                    aria-haspopup="dialog"
+                    onClick={() => setAgentPicker({})}
+                  >
+                    <ChevronDown />
                   </button>
                 )}
                 <span
@@ -1064,14 +1099,13 @@ export function App() {
           }}
         />
       )}
-      {askAgent && (
+      {agentPicker && (
         <AskAgent
-          close={() => setAskAgent(false)}
-          arranged={(name) => {
-            setCompactSidebar(false);
-            setAgent(name);
-            setAskAgent(false);
-          }}
+          icon={icon}
+          rememberedId={rememberedAgent?.bundleId}
+          initialError={agentPicker.error}
+          close={() => setAgentPicker(undefined)}
+          arranged={arranged}
         />
       )}
       {mcp && (

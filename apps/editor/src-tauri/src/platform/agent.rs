@@ -1,9 +1,9 @@
 //! Tile one existing app window. Never inspect window contents or send keystrokes.
 use super::Frame;
-use objc2::MainThreadMarker;
+use objc2::{AnyThread, MainThreadMarker, rc::autoreleasepool};
 use objc2_app_kit::{
-    NSApplicationActivationOptions, NSApplicationActivationPolicy, NSRunningApplication,
-    NSWorkspace,
+    NSApplicationActivationOptions, NSApplicationActivationPolicy, NSBitmapImageFileType,
+    NSBitmapImageRep, NSRunningApplication, NSWorkspace,
 };
 use objc2_application_services::{
     AXError, AXIsProcessTrustedWithOptions, AXUIElement, AXValue, AXValueType,
@@ -12,6 +12,7 @@ use objc2_application_services::{
 use objc2_core_foundation::{
     CFBoolean, CFDictionary, CFRetained, CFString, CFType, CGPoint, CGSize, ConcreteType,
 };
+use objc2_foundation::{NSDataBase64EncodingOptions, NSDictionary, NSRect, NSString};
 use serde::Serialize;
 use std::{cell::RefCell, ptr::NonNull};
 use tauri::{LogicalPosition, LogicalSize, WebviewWindow};
@@ -20,6 +21,22 @@ use tauri::{LogicalPosition, LogicalSize, WebviewWindow};
 pub struct App {
     pid: i32,
     name: String,
+    #[serde(rename = "bundleId")]
+    bundle_id: Option<String>,
+    icon: Option<String>,
+}
+
+fn app_icon(app: &NSRunningApplication) -> Option<String> {
+    let icon = app.icon()?;
+    let mut rect = NSRect::new(CGPoint::ZERO, CGSize::new(64., 64.));
+    // The destination rect lives through the call; no drawing hints or PNG properties.
+    let png = unsafe {
+        let image = icon.CGImageForProposedRect_context_hints(&mut rect, None, None)?;
+        NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &image)
+            .representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())?
+    };
+    let data = png.base64EncodedStringWithOptions(NSDataBase64EncodingOptions::empty());
+    Some(format!("data:image/png;base64,{data}"))
 }
 
 fn eligible(app: &NSRunningApplication) -> bool {
@@ -29,19 +46,23 @@ fn eligible(app: &NSRunningApplication) -> bool {
         && app.processIdentifier() as u32 != std::process::id()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn agent_apps() -> Vec<App> {
-    NSWorkspace::sharedWorkspace()
-        .runningApplications()
-        .iter()
-        .filter(|app| eligible(app))
-        .filter_map(|app| {
-            Some(App {
-                pid: app.processIdentifier(),
-                name: app.localizedName()?.to_string(),
+    autoreleasepool(|_| {
+        NSWorkspace::sharedWorkspace()
+            .runningApplications()
+            .iter()
+            .filter(|app| eligible(app))
+            .filter_map(|app| {
+                Some(App {
+                    pid: app.processIdentifier(),
+                    name: app.localizedName()?.to_string(),
+                    bundle_id: app.bundleIdentifier().map(|id| id.to_string()),
+                    icon: app_icon(&app),
+                })
             })
-        })
-        .collect()
+            .collect()
+    })
 }
 
 // Keep the exact window, not whichever window happens to be focused at restore time.
@@ -138,14 +159,37 @@ impl Pair {
 }
 
 #[tauri::command]
-pub fn arrange_agent(window: WebviewWindow, pid: i32, name: String) -> Result<(), String> {
+pub fn arrange_agent(
+    window: WebviewWindow,
+    pid: Option<i32>,
+    name: String,
+    bundle_id: Option<String>,
+) -> Result<(), String> {
     MainThreadMarker::new().ok_or("Window layout requires the main thread.")?;
     if PAIR.with_borrow(Option::is_some) || window.is_fullscreen().map_err(|e| e.to_string())? {
         return Err("Restore the windows or leave full screen before arranging them.".into());
     }
-    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
-        .filter(|app| eligible(app) && app.localizedName().is_some_and(|n| n.to_string() == name))
-        .ok_or("This app is no longer open. Refresh the list and try again.")?;
+    let app = if let Some(pid) = pid {
+        NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+    } else {
+        // Never guess between multiple instances of a remembered app.
+        let id = bundle_id
+            .filter(|id| !id.is_empty())
+            .ok_or("Choose an app.")?;
+        let running =
+            NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(&id));
+        let mut matches = running.iter().filter(|app| eligible(app));
+        let first = matches.next();
+        if matches.next().is_some() {
+            return Err(format!(
+                "Multiple copies of {name} are open. Choose one below."
+            ));
+        }
+        first
+    }
+    .filter(|app| eligible(app) && app.localizedName().is_some_and(|n| n.to_string() == name))
+    .ok_or_else(|| format!("Open {name} and refresh the list, or choose another app."))?;
+    let pid = app.processIdentifier();
     // Prompt only after the user chooses the app, never when listing applications.
     let options = CFDictionary::from_slices(
         &[unsafe { kAXTrustedCheckOptionPrompt }],

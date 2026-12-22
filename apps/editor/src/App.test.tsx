@@ -1192,8 +1192,13 @@ test("authorship never guesses repeated lines, review suggestions follow right-s
 });
 
 test("Ask agent arranges only the chosen open app and restores without changing the draft", async () => {
-  const codex = { pid: 24, name: "Codex" };
-  const other = { pid: 39, name: "Terminal" };
+  const codex = { pid: 24, name: "Codex", bundleId: null, icon: null };
+  const other = {
+    pid: 39,
+    name: "Terminal",
+    bundleId: "com.apple.Terminal",
+    icon: "data:image/png;base64,abc",
+  };
   let allowed = false;
   vi.mocked(invoke).mockImplementation(async (cmd) => {
     if (cmd === "incoming_files") return [];
@@ -1209,15 +1214,29 @@ test("Ask agent arranges only the chosen open app and restores without changing 
   expect(invoke).not.toHaveBeenCalledWith("agent_apps");
   fireEvent.click(screen.getByRole("button", { name: "Ask agent" }));
   const dialog = within(screen.getByRole("dialog", { name: "Ask agent" }));
-  await dialog.findByText("Codex");
-  const apps = dialog.getByLabelText<HTMLSelectElement>("Open app");
-  expect(apps.value).toBe("24");
-  fireEvent.change(apps, { target: { value: "39" } });
+  const apps = within(await dialog.findByRole("radiogroup"));
+  expect(
+    apps.getByRole("radio", { name: "Codex", checked: true }),
+  ).toBeTruthy();
+  const preview = dialog.getByRole("img", {
+    name: /Beepky on the left, Codex on the right/,
+  });
+  const tile = apps.getByText("Terminal").closest("label");
+  expect(tile?.querySelector("img")?.src).toBe(other.icon);
+  fireEvent.click(apps.getByText("Terminal"));
+  const right = within(preview).getByText("Terminal").parentElement;
+  expect(right?.querySelector("img")?.src).toBe(other.icon);
+  expect(invoke).not.toHaveBeenCalledWith("arrange_agent", expect.anything());
+  fireEvent.click(dialog.getByLabelText("Remember choice"));
   fireEvent.click(dialog.getByText("Arrange windows"));
   expect((await dialog.findByRole("alert")).textContent).toContain(
     "Accessibility",
   );
-  expect(invoke).toHaveBeenLastCalledWith("arrange_agent", other);
+  expect(invoke).toHaveBeenLastCalledWith("arrange_agent", {
+    pid: other.pid,
+    name: other.name,
+  });
+  expect(JSON.parse(localStorage.workspace).rememberedAgent).toBeNull();
   allowed = true;
   fireEvent.click(dialog.getByText("Arrange windows"));
   fireEvent.click(await screen.findByText("Restore windows"));
@@ -1225,6 +1244,49 @@ test("Ask agent arranges only the chosen open app and restores without changing 
   expect(invoke).toHaveBeenCalledWith("restore_windows");
   expect(screen.getByDisplayValue("private draft")).toBe(source);
   expect(invoke).not.toHaveBeenCalledWith("share_draft", expect.anything());
+  expect(JSON.parse(localStorage.workspace).rememberedAgent).toEqual({
+    name: other.name,
+    bundleId: other.bundleId,
+  });
+});
+
+test("Ask agent uses the remembered app, falls back to the picker and can forget it", async () => {
+  const rememberedAgent = { name: "Terminal", bundleId: "com.apple.Terminal" };
+  localStorage.setItem("workspace", JSON.stringify({ rememberedAgent }));
+  let available = true;
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files") return [];
+    if (cmd === "arrange_agent" && !available) throw "Open Terminal";
+    if (cmd === "arrange_agent" || cmd === "restore_windows") return;
+    if (cmd === "agent_apps") {
+      const apps = [{ name: "Codex", bundleId: "com.openai.codex", pid: 1 }];
+      if (available) apps.push({ ...rememberedAgent, pid: 2 });
+      return apps;
+    }
+    throw Error(cmd);
+  });
+  render(<App />);
+  fireEvent.click(screen.getByRole("button", { name: "Ask agent" }));
+  fireEvent.click(await screen.findByText("Restore windows"));
+  expect(invoke).toHaveBeenCalledWith("arrange_agent", rememberedAgent);
+  expect(invoke).not.toHaveBeenCalledWith("agent_apps");
+
+  available = false;
+  fireEvent.click(await screen.findByRole("button", { name: "Ask agent" }));
+  await screen.findByRole("radio", { name: "Codex" });
+  expect(screen.getByRole("alert").textContent).toBe("Open Terminal");
+  expect(invoke).toHaveBeenLastCalledWith("agent_apps");
+  fireEvent.click(screen.getByText("Cancel"));
+
+  available = true;
+  fireEvent.click(screen.getByLabelText("Choose another agent"));
+  await screen.findByRole("radio", { name: "Terminal", checked: true });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Remember choice", checked: true }),
+  );
+  fireEvent.click(screen.getByText("Arrange windows"));
+  await screen.findByText("Restore windows");
+  expect(JSON.parse(localStorage.workspace).rememberedAgent).toBeNull();
 });
 
 test("MCP setup installs only the selected location and client, keeping Untitled private", async () => {
