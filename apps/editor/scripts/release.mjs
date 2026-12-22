@@ -128,6 +128,11 @@ function main() {
   const files = [".dmg", ".app.tar.gz", ".app.tar.gz.sig"].map(
     (ext) => base + ext,
   );
+  if (!preview)
+    files.push(
+      `Beepky_${version}_x64-setup.exe`,
+      `Beepky_${version}_amd64.deb`,
+    );
   const dir = resolve("target/beepky");
   const assets = `${dir}/${tag}`;
   const changes = new Map();
@@ -205,7 +210,11 @@ function main() {
         "--",
         "--locked",
       );
-      if (bump) mkdirSync(assets, { recursive: true });
+      if (bump) {
+        mkdirSync(assets, { recursive: true });
+        if (!preview)
+          run("node", `${root}/scripts/desktop.mjs`, version, assets);
+      }
       run(
         "infisical",
         "run",
@@ -304,7 +313,22 @@ function main() {
         "--title",
         `${name} ${version}`,
         "--notes",
-        `${name} for Apple silicon Macs. Open the DMG and drag ${name} to Applications.`,
+        [
+          `**macOS (Apple silicon):** Open the signed and notarized DMG and drag ${name} to Applications.`,
+          ...(preview
+            ? []
+            : [
+                "**Windows (x64, experimental):** Run the unsigned setup EXE. WebView2 is required. MCP can read saved files; live draft sharing is unavailable.",
+                "**Linux (amd64, experimental):** Install the unsigned Debian package with `sudo apt install ./Beepky_" +
+                  version +
+                  "_amd64.deb`.",
+              ]),
+          "**SHA-256**\n```text\n" +
+            files
+              .map((file) => `${hashes[file].slice(7)}  ${file}`)
+              .join("\n") +
+            "\n```",
+        ].join("\n\n"),
       );
     }
   }
@@ -340,7 +364,7 @@ function main() {
       repo,
       ...missing.map((file) => `${assets}/${file}`),
     );
-  check(!inspect().length, "Missing signed release assets");
+  check(!inspect().length, "Missing release assets");
   if (publishing)
     run(
       "gh",

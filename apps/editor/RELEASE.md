@@ -1,4 +1,4 @@
-# Beepky macOS releases
+# Beepky desktop releases
 
 Run these commands at the repository root. Beepky (yellow keycap) uses `app.beepky.editor`. Beepky Preview (lavender keycap) uses `app.beepky.editor.preview`. Each has its own settings and folder grants. After switching from a prototype, add your locations again and reconnect any MCP clients with the new location IDs. Your original files and prototype data stay in place. The installed main executable is `/Applications/Beepky.app/Contents/MacOS/markdown-editor`.
 
@@ -16,6 +16,8 @@ Use a clean checkout on macOS with Xcode, aarch64-apple-darwin, frozen pnpm depe
 
 ## Distribution
 
+Main releases also require Docker Desktop running locally on Apple silicon. The release script builds unsigned Windows x64 (NSIS) and Linux amd64 (Debian) installers before signing the Mac build. The container gets the Rust sources, frontend bundles and verified Tauri CLI, not the signing credentials. The first build downloads the cross-compilers and WebKitGTK libraries; subsequent builds reuse Docker’s cache. Preview releases and local installs remain macOS-only.
+
 Set `BEEPKY_REPOSITORY` to the intended GitHub `owner/repository` in your shell. Releases require authenticated Git and GitHub CLI access, a matching fetch and push `origin`, clean `main` equal to `origin/main`, and GitHub Actions disabled. Stop dev servers before releasing. Replace `patch` with `minor`, `major` or a higher explicit X.Y.Z. Creating a draft **commits and pushes** the version and annotated tag. Review and edit the notes in GitHub before publishing.
 
 ```sh
@@ -28,6 +30,6 @@ pnpm release:local editor main promote      # same assets, mark stable
 # Or use main publish instead of stage + promote to go straight from draft to stable.
 ```
 
-Finish one version per stream before bumping it again. Publication uses the checked-in version, never GitHub’s latest draft. GitHub Releases is the distribution surface. The DMG, archive and archive signature must match the SHA-256 digests in the remote tag. The scripts do not set GitHub’s Latest flag or update the website. Set `PUBLIC_BEEPKY_DMG_URL` only after a stable Main DMG is public.
+Finish one version per stream before bumping it again. Publication uses the checked-in version, never GitHub’s latest draft. GitHub Releases is the distribution surface. Every asset, including the Windows and Linux installers for Main, must match the SHA-256 digests in the remote tag. The scripts do not set GitHub’s Latest flag or update the website. Set `PUBLIC_BEEPKY_DMG_URL` only after a stable Main DMG is public.
 
 If upload fails after the atomic push, leave `target/beepky/editor-v…/` intact and use `pnpm release:local editor main retry` (or `preview retry`) to fill missing assets. An unexpected asset or checksum stops publication. If the push failed, inspect the local commit, annotated tag and remote before retrying the atomic push; do not force-push. After a hard interruption, remove `target/beepky/building` only after confirming no signing/build process is active.

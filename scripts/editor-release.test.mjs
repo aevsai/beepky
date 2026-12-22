@@ -74,6 +74,13 @@ test("Beepky release streams are independent; only complete, tagged assets can b
     mkdirSync(join(dest, ".."), { recursive: true });
     copyFileSync(path, dest);
   }
+  writeFileSync(
+    join(cwd, "apps/editor/scripts/desktop.mjs"),
+    `import {writeFileSync} from 'node:fs';
+    const [version,assets]=process.argv.slice(2);
+    if(version.endsWith('-preview') || process.env.FAIL_DESKTOP) process.exit(1);
+    for(const suffix of ['x64-setup.exe','amd64.deb']) writeFileSync(assets+'/Beepky_'+version+'_'+suffix,suffix);`,
+  );
   writeFileSync(join(cwd, ".gitignore"), "target/\n");
   git("add", ".");
   git("commit", "-qm", "Initial");
@@ -145,28 +152,31 @@ test("Beepky release streams are independent; only complete, tagged assets can b
   );
   release("main patch", false, { ACTIONS: "true" });
   release("main patch", false, { FAIL_BUILD: "1" });
+  release("main patch", false, { FAIL_DESKTOP: "1" });
   assert.equal(git("status", "--porcelain"), "");
   assert.equal(git("tag"), "");
   assert.match(
     release("main patch", false, { STOP_UPLOAD: "1" }),
-    /Missing signed release assets/,
+    /Missing release assets/,
   );
   assert.equal(state()[tag].assets.length, 1);
   release("main stage", false);
   release("main retry");
-  assert.equal(state()[tag].assets.length, 3);
-  const signed = state()[tag].assets;
+  const uploaded = state()[tag].assets;
+  assert.equal(uploaded.length, 5);
+  assert.ok(uploaded.some(({ name }) => name.endsWith("_x64-setup.exe")));
+  assert.ok(uploaded.some(({ name }) => name.endsWith("_amd64.deb")));
   const changed = state();
   changed[tag].assets[0].digest = "wrong";
   writeFileSync(env.STATE, JSON.stringify(changed));
   release("main publish", false);
-  changed[tag].assets = signed;
+  changed[tag].assets = uploaded;
   writeFileSync(env.STATE, JSON.stringify(changed));
   release("main stage");
   assert.equal(state()[tag].prerelease, true);
   release("main promote");
   assert.equal(state()[tag].prerelease, false);
-  assert.deepEqual(state()[tag].assets, signed);
+  assert.deepEqual(state()[tag].assets, uploaded);
   release("main promote", false);
   release("preview patch");
   assert.equal(
@@ -176,6 +186,7 @@ test("Beepky release streams are independent; only complete, tagged assets can b
   const preview = git("describe", "--tags", "--exact-match");
   assert.match(preview, /^editor-v\d+\.\d+\.\d+-preview$/);
   release("preview publish");
+  assert.equal(state()[preview].assets.length, 3);
   assert.equal(state()[preview].prerelease, true);
   assert.equal(state()[preview].draft, false);
   assert.equal(git("status", "--porcelain"), "");
