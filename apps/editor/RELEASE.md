@@ -1,6 +1,6 @@
 # Beepky macOS releases
 
-Run these commands at the repository root. Beepky (yellow keycap) keeps the original `com.lutinapp.markdown-editor` data and folder grants. Beepky Preview (lavender keycap) uses `com.lutinapp.markdown-editor.preview`. If you installed MCP from a previous prototype, update the executable path in that client to `/Applications/Beepky.app/Contents/MacOS/markdown-editor` for the installed main app; the installer deliberately refuses conflicting entries.
+Run these commands at the repository root. Beepky (yellow keycap) uses `app.beepky.editor`. Beepky Preview (lavender keycap) uses `app.beepky.editor.preview`. Each has its own settings and folder grants. After switching from a prototype, add your locations again and reconnect any MCP clients with the new location IDs. Your original files and prototype data stay in place. The installed main executable is `/Applications/Beepky.app/Contents/MacOS/markdown-editor`.
 
 ```sh
 pnpm verify:editor

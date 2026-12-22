@@ -113,7 +113,7 @@ function main() {
   } = JSON.parse(read(config));
   check(
     name === (preview ? "Beepky Preview" : "Beepky") &&
-      identifier === `com.lutinapp.markdown-editor${preview ? ".preview" : ""}`,
+      identifier === `app.beepky.editor${preview ? ".preview" : ""}`,
     "Unexpected bundle identity",
   );
   const publishing = ["publish", "stage", "promote"].includes(action);

@@ -27,7 +27,7 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
     } else {
         home.join(".local/share")
     };
-    let store = FolderStore::new(data.join("com.lutinapp.markdown-editor/.folder-grants"));
+    let store = FolderStore::new(data.join("app.beepky.editor/.folder-grants"));
     let grant = store
         .remember_folder(root.to_str().unwrap().into())
         .await
