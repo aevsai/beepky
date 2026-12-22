@@ -898,13 +898,24 @@
   border-radius: 8px;
   padding-inline: 12px;
 }
-.md-settings label {
+.md-default-app {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.md-options p {
+  margin: 0 0 12px;
+  color: var(--muted-foreground);
+}
+.md-settings label,
+.md-default-app {
   font-weight: 500;
   padding-block: 12px;
 }
 .md-settings label + label {
   border-top: 1px solid var(--border);
 }
+.md-default-app button:enabled,
 .md-settings select {
   font: inherit;
   color: inherit;

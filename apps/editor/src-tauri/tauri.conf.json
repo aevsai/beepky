@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm vite --port 1438 --strictPort",
     "devUrl": "http://localhost:1438",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "pnpm build && node scripts/quick-look.mjs",
     "frontendDist": "../dist"
   },
   "app": {
@@ -47,12 +47,18 @@
       "pi-editor.ts": "pi-editor.ts",
       "../../../LICENSE": "LICENSE"
     },
+    "macOS": {
+      "files": {
+        "PlugIns/Markdown.appex": "../../../target/quick-look/Markdown.appex"
+      }
+    },
     "fileAssociations": [
       {
         "ext": ["md", "markdown"],
         "role": "Editor",
         "name": "Markdown document",
-        "rank": "Alternate"
+        "contentTypes": ["net.daringfireball.markdown"],
+        "rank": "Default"
       },
       {
         "ext": ["csv"],

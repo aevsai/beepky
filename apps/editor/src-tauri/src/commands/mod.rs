@@ -19,6 +19,48 @@ pub async fn toggle_small_window(
     state.toggle(&window).map_err(|e| e.to_string())
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn markdown_default(set: bool) -> Result<bool, String> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{NSBundle, NSError, ns_string};
+    use objc2_uniform_type_identifiers::UTType;
+
+    if !objc2::available!(macos = 12.0) {
+        return Err("Use Finder → Get Info → Open with → Change All.".into());
+    }
+    let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+    {
+        let app = NSBundle::mainBundle().bundleURL();
+        if app.pathExtension().as_deref() != Some(ns_string!("app")) {
+            return Err("Open the installed Beepky app to set the default.".into());
+        }
+        let markdown = UTType::typeWithIdentifier(ns_string!("net.daringfireball.markdown"))
+            .ok_or("macOS couldn't identify the Markdown file type.")?;
+        let workspace = NSWorkspace::sharedWorkspace();
+        if !set {
+            return Ok(workspace
+                .URLForApplicationToOpenContentType(&markdown)
+                .as_deref()
+                == Some(&app));
+        }
+        let completion = block2::RcBlock::new(move |error: *mut NSError| {
+            // NSWorkspace supplies a nullable NSError valid for this callback.
+            let result = match unsafe { error.as_ref() } {
+                Some(error) => Err(error.localizedDescription().to_string()),
+                None => Ok(true),
+            };
+            let _ = tx.try_send(result);
+        });
+        workspace.setDefaultApplicationAtURL_toOpenContentType_completionHandler(
+            &app,
+            &markdown,
+            Some(&completion),
+        );
+    }
+    rx.recv().await.ok_or("macOS didn't confirm the change.")?
+}
+
 fn document(path: &str) -> Result<(), String> {
     if beepky_folders::is_editor_file(path) {
         Ok(())

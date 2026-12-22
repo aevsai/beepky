@@ -21,6 +21,13 @@
 
 The editor accepts UTF-8 `.md`, `.markdown` and `.csv` files up to 512 KiB. Comma-separated files open as a plain-text grid, with quoted fields, doubled quotes and multiline values. Formulas are not evaluated. Uneven rows, invalid quotes and files over 10,000 cells open as complete editable Source, never as a partial grid. CSV files appear in Locations and search without counting toward the four Markdown pages needed to discover a book. Location scans skip hidden, ignored and linked entries and report partial results (up to 1,000 entries per directory, 250 matches per location for search). A single-file grant cannot list or search its parent. Disconnecting a location never deletes files.
 
+## Markdown in Finder
+
+Install and open the bundled app on macOS 12 or later. These settings are independent:
+
+- **Double-click:** In Beepky, choose **Settings (⌘,) → Finder → Set as default** and confirm if macOS asks. This applies to `.md` and `.markdown`, not CSV. To switch back, select a Markdown file in Finder and choose **Get Info → Open with → Change All**.
+- **Preview:** Select a Markdown file in Finder and press **Space**. If another preview appears, enable Beepky under **System Settings → General → Login Items & Extensions → Quick Look** and disable other Markdown preview extensions if needed. Quick Look reads only the saved file (up to 512 KiB). It shows image descriptions instead of loading images and displays raw HTML as text.
+
 ## iCloud Drive
 
 Enable iCloud Drive in macOS System Settings. No Git repository or GitHub account is needed.

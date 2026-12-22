@@ -1243,10 +1243,35 @@ test("MCP streams revision-checked changes into review without overwriting the d
   expect(localStorage.getItem("workspace")).not.toContain("Final");
 });
 
+test("Settings checks the Markdown default without changing it until requested", async () => {
+  let requests = 0;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "incoming_files") return [];
+    if (command === "markdown_default") {
+      if (!args || !("set" in args) || !args.set) return false;
+      if (++requests === 1) throw Error("Change cancelled");
+      return true;
+    }
+    throw Error(command);
+  });
+  render(<App />);
+  act(() => menu({ payload: "settings" }));
+  const button = screen.getByRole("button", { name: "Set as default" });
+  await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+  expect(requests).toBe(0);
+  fireEvent.click(button);
+  await screen.findByText(/Change cancelled/);
+  fireEvent.click(button);
+  await screen.findByText("Default app");
+  expect(button.hasAttribute("disabled")).toBe(true);
+  expect(screen.queryByText(/Change cancelled/)).toBeNull();
+});
+
 test("launch is a focused blank editor; first save creates a loose file without adding its parent", async () => {
   const root = { id: "file", path: "/personal" };
   vi.mocked(invoke).mockImplementation(async (command) => {
     if (command === "incoming_files") return [];
+    if (command === "markdown_default") return true;
     if (command === "save_destination") return { root, path: "New.md" };
     if (command === "save_folder_file") return { version: "saved" };
     throw Error(command);

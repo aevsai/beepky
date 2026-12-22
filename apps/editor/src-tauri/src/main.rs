@@ -108,6 +108,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .invoke_handler(tauri::generate_handler![
             commands::toggle_small_window,
+            #[cfg(target_os = "macos")]
+            commands::markdown_default,
             commands::open_folder,
             commands::open_file,
             commands::incoming_files,

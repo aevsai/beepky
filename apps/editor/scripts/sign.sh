@@ -21,6 +21,22 @@ if [[ -n $assets ]]; then
   : "${TAURI_SIGNING_PRIVATE_KEY:?Missing signing key}" "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:?Missing signing password}"
   bundles=app,dmg
 fi
+# Tauri copies macOS.files without signing nested extensions. Sign inside out.
+preview=../../target/quick-look/Markdown.appex
+[[ $(plutil -extract CFBundleIdentifier raw "$preview/Contents/Info.plist") == "$identifier.quicklook" ]]
+[[ $(plutil -extract CFBundleShortVersionString raw "$preview/Contents/Info.plist") == "$version" ]]
+(
+  keychain="$work/preview.keychain-db"
+  password=$(openssl rand -hex 24)
+  security create-keychain -p "$password" "$keychain"
+  trap 'security delete-keychain "$keychain"' EXIT
+  security unlock-keychain -p "$password" "$keychain"
+  printf %s "$APPLE_CERTIFICATE" | base64 --decode > "$work/cert.p12"
+  security import "$work/cert.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+  codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$APPLE_SIGNING_IDENTITY" \
+    --entitlements quick-look/Preview.entitlements "$preview"
+)
 # Tauri imports APPLE_CERTIFICATE into its own ephemeral keychain and notarizes the app.
 pnpm tauri bundle --ci --target aarch64-apple-darwin --bundles "$bundles" "$@"
 bundle="$CARGO_TARGET_DIR/aarch64-apple-darwin/release/bundle"
@@ -29,6 +45,7 @@ plist="$app/Contents/Info.plist"
 [[ $(plutil -extract CFBundleIdentifier raw "$plist") == "$identifier" ]]
 [[ $(plutil -extract CFBundleShortVersionString raw "$plist") == "$version" ]]
 cmp src-tauri/pi-editor.ts "$app/Contents/Resources/pi-editor.ts"
+codesign --verify --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\"" "$app/Contents/PlugIns/Markdown.appex"
 codesign --verify --strict --deep -R="anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\"" "$app"
 xcrun stapler validate "$app"
 [[ -n $assets ]] || exit 0

@@ -11,6 +11,28 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runInNewContext } from "node:vm";
+
+test("Quick Look formats Markdown without loading links, images or raw HTML", () => {
+  const render = runInNewContext(
+    readFileSync("packages/ui/node_modules/marked/lib/marked.umd.js", "utf8") +
+      "\n;\n" +
+      readFileSync("apps/editor/quick-look/render.js", "utf8"),
+  );
+  const html = render(`# Hello 🌱
+
+- [x] **done**
+
+[site](https://example.com) ![photo](file:///private.jpg)
+
+<script>alert(1)</script>
+
+<iframe src="/outside"></iframe>`);
+  assert.match(html, /<h1>Hello 🌱<\/h1>/);
+  assert.match(html, /<strong>done<\/strong>/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.doesNotMatch(html, /<script|<iframe|<img|href=|https:|file:/i);
+});
 
 // Real commits, tags, atomic pushes and retry. Never touch the user's remotes, credentials or apps.
 test("Beepky release streams are independent; only complete, tagged assets can be published", (t) => {

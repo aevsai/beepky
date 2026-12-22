@@ -139,8 +139,21 @@ export function Settings({
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [isDefault, setIsDefault] = useState<boolean>();
+  const [defaultError, setDefaultError] = useState("");
+  async function markdownDefault(set: boolean) {
+    setDefaultError("");
+    setIsDefault(undefined);
+    try {
+      setIsDefault(await invoke<boolean>("markdown_default", { set }));
+    } catch (error) {
+      setDefaultError(String(error));
+      if (set) setIsDefault(false);
+    }
+  }
   useEffect(() => {
     dialog.current?.showModal();
+    void markdownDefault(false);
   }, []);
   function select(
     key: "light" | "dark" | "size" | "width",
@@ -224,6 +237,23 @@ export function Settings({
       <div className="md-options">
         {select("size", "Text size", ["Small", "Standard", "Large"])}
         {select("width", "Page width", ["Narrow", "Standard", "Wide"])}
+      </div>
+      <h3>Finder</h3>
+      <div className="md-options">
+        <div className="md-default-app" aria-live="polite">
+          Markdown files (.md)
+          <button
+            disabled={isDefault !== false}
+            onClick={() => markdownDefault(true)}
+          >
+            {isDefault ? "Default app" : "Set as default"}
+          </button>
+        </div>
+        {defaultError && <p role="alert">{defaultError}</p>}
+        <p>
+          Press Space to preview Markdown. To choose Beepky, open Quick Look
+          extensions in System Settings.
+        </p>
       </div>
       {version && <small className="md-version-label">Beepky {version}</small>}
     </dialog>
