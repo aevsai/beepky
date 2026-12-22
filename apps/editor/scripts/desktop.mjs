@@ -17,6 +17,7 @@ try {
     "Cargo.toml",
     "Cargo.lock",
     "LICENSE",
+    "skills/beepky/SKILL.md",
     "crates",
     "vendor",
     "apps/editor/package.json",
