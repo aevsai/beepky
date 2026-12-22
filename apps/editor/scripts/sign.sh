@@ -59,7 +59,8 @@ if ! xcrun stapler validate "$dmg" >/dev/null 2>&1; then
 fi
 base="$assets/${name// /-}_${version}_aarch64"
 cp "$dmg" "$base.dmg"
-tar -czf "$base.app.tar.gz" -C "$bundle/macos" "$name.app"
+# Tauri strips the bundle name; macOS AppleDouble entries like ._Beepky.app break extraction.
+COPYFILE_DISABLE=1 tar -czf "$base.app.tar.gz" -C "$bundle/macos" "$name.app"
 updates=("$base.app.tar.gz")
 if [[ $name == Beepky ]]; then
   updates+=("$assets/Beepky_${version}_x64-setup.exe" "$assets/Beepky_${version}_amd64.deb")
