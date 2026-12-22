@@ -1,0 +1,17 @@
+{
+  "name": "@beepky/relay",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --ip 127.0.0.1 --var ORIGIN:http://127.0.0.1:18787",
+    "test": "node --test relay.test.mjs"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.5.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.176.0"
+  }
+}

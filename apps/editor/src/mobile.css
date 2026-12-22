@@ -105,7 +105,13 @@
 }
 .md-mobile
   .md-page:not(
-    :has(.md-outline:not([hidden]) nav, [role="alert"], .md-csv-warning)
+    :has(
+      .md-outline:not([hidden]) nav,
+      [role="alert"],
+      .md-csv-warning,
+      .md-sharing,
+      .md-comments
+    )
   ) {
   & header {
     margin-bottom: -68px;
@@ -305,6 +311,81 @@
   top: auto;
   bottom: calc(var(--bottom) + 74px);
   max-height: calc(100dvh - var(--top) - var(--bottom) - 86px);
+}
+.md-mobile .md-pair {
+  color: var(--foreground);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 20px;
+  width: min(390px, 92vw);
+  max-height: calc(100dvh - var(--top) - var(--bottom) - 24px);
+  overflow-wrap: anywhere;
+}
+.md-pair::backdrop {
+  background: rgb(0 0 0 / 32%);
+}
+.md-pair h2 {
+  margin: 0;
+  font-size: 19px;
+}
+.md-pair :is(input, select) {
+  color: inherit;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding-inline: 8px;
+  height: 44px;
+  font-size: 16px;
+  width: 100%;
+  margin-block: 4px;
+}
+.md-pair footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.md-mobile :is(.md-pair, .md-sharing, .md-comments) button,
+.md-mobile .md-comments summary {
+  min-height: 44px;
+  padding-inline: 10px;
+}
+.md-mobile .md-pair footer button + button {
+  background: var(--foreground);
+  color: var(--background);
+}
+.md-mobile .md-sharing {
+  flex-wrap: wrap;
+  padding: 0 10px;
+  gap: 2px;
+}
+.md-mobile .md-sharing span {
+  flex: 1;
+  min-width: 70px;
+  overflow-wrap: anywhere;
+}
+.md-mobile .md-remote,
+.md-mobile .md-comments {
+  background: var(--sidebar);
+}
+.md-mobile .md-comments {
+  margin: 0;
+  overflow: auto;
+  max-height: 25dvh;
+}
+.md-comments p {
+  margin: 0 10px;
+  overflow-wrap: anywhere;
+}
+.md-mobile .md-comments button {
+  white-space: normal;
+  height: auto;
+  overflow-wrap: anywhere;
+  text-align: left;
+  text-decoration: underline;
+}
+.md-mobile .md-page:has(.md-accept) header {
+  display: none;
 }
 .md-mobile .md-inspector {
   --dialog-left: var(--left);

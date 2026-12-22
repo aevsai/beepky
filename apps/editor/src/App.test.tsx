@@ -107,6 +107,139 @@ test("iOS exports the edited copy and keeps a cancelled save dirty", async () =>
   expect(confirm).toHaveBeenCalledOnce();
 });
 
+test("mobile MCP restricts access to one page and checks permissions and revisions", async () => {
+  let socket: Phone;
+  class Phone {
+    static OPEN = 1;
+    readyState = Phone.OPEN;
+    close = vi.fn();
+    send = vi.fn();
+    onmessage?: (event: MessageEvent) => void;
+    constructor(public url: string) {
+      socket = this;
+    }
+    receive(value: object) {
+      act(() =>
+        this.onmessage?.(
+          new MessageEvent("message", { data: JSON.stringify(value) }),
+        ),
+      );
+    }
+    call(name: string, args = {}) {
+      this.receive({ token: "request", name, args });
+      return JSON.parse(this.send.mock.lastCall![0]).data;
+    }
+  }
+  vi.stubGlobal("WebSocket", Phone);
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  render(<MobileEditor />);
+  function request(mode: string) {
+    fireEvent.click(screen.getByText("Connect assistant…"));
+    fireEvent.change(screen.getByLabelText("Permission"), {
+      target: { value: mode },
+    });
+    fireEvent.click(screen.getByText("Get pairing code"));
+    expect(socket.url).toContain(`mode=${mode}`);
+    socket.receive({ pair: "abcdef012345abcdef012345" });
+    socket.receive({ request: "client.example" });
+    expect(screen.getByText("client.example")).toBeTruthy();
+    expect(socket.call("current_document")).toEqual({
+      error: "Error: Document unavailable.",
+    });
+    return socket;
+  }
+  function pair(mode: string) {
+    const device = request(mode);
+    fireEvent.click(screen.getByText("Approve sharing"));
+    expect(device.send).toHaveBeenLastCalledWith("approve");
+    return device;
+  }
+  fireEvent.click(screen.getByText("Source"));
+  const field =
+    await screen.findByLabelText<HTMLTextAreaElement>("Markdown source");
+  fireEvent.change(field, { target: { value: "First draft" } });
+  const denied = request("live");
+  fireEvent.click(screen.getByText("Deny"));
+  expect(denied.close).toHaveBeenCalledOnce();
+  expect(denied.send).not.toHaveBeenCalledWith("approve");
+  const reader = pair("read");
+  reader.receive({ paired: "spoof.example" });
+  expect(screen.queryByText(/spoof.example/)).toBeNull();
+  field.setSelectionRange(0, 5);
+  expect(reader.call("get_selection").selection).toBe("First");
+  const read = reader.call("current_document");
+  expect(read.content).toBe("First draft");
+  expect(
+    reader.call("write_document", { revision: read.revision, content: "No" })
+      .error,
+  ).toMatch(/Read-only/);
+  fireEvent.click(screen.getByText("Disconnect"));
+  fireEvent.click(screen.getByText("Assistant activity…"));
+  const history = screen.getByRole("dialog", { name: "Assistant activity" });
+  expect(history.textContent).toContain("client.example · current_document");
+  expect(history.textContent).not.toMatch(/First draft|write_document/);
+  fireEvent.click(within(history).getByText("Done"));
+  const suggest = pair("suggest");
+  const stale = suggest.call("current_document");
+  fireEvent.change(field, { target: { value: "Local edit" } });
+  expect(
+    suggest.call("write_document", {
+      revision: stale.revision,
+      content: "Lost",
+    }).error,
+  ).toMatch(/changed/);
+  const { revision } = suggest.call("current_document");
+  expect(
+    suggest.call("add_comment", {
+      revision,
+      quote: "Local",
+      comment: "Explain this",
+    }).commented,
+  ).toBe(true);
+  expect(screen.getByText("Explain this")).toBeTruthy();
+  const edit = suggest.call("edit_document", {
+    revision,
+    old_text: "Local",
+    new_text: "Proposed",
+  });
+  expect(edit.pendingReview).toBe(true);
+  expect(field.value).toBe("Local edit");
+  expect(suggest.call("current_document").content).toBe("Proposed edit");
+  fireEvent.click(screen.getByText("Accept"));
+  expect(suggest.call("current_document").content).toBe("Proposed edit");
+  fireEvent.click(screen.getByText("Disconnect"));
+  const live = pair("live");
+  const result = live.call("append_document", {
+    revision: live.call("current_document").revision,
+    content: "!",
+  });
+  expect(result.pendingReview).toBe(false);
+  expect(live.call("current_document").content).toBe("Proposed edit!");
+  expect(
+    live.call("create_document", {
+      revision: result.revision,
+      name: "../escape.md",
+      content: "",
+    }).error,
+  ).toMatch(/folders/);
+  expect(
+    live.call("create_document", {
+      revision: result.revision,
+      name: "New.md",
+      content: "Separate",
+    }).pendingReview,
+  ).toBe(true);
+  fireEvent.click(screen.getByText("Accept"));
+  expect(live.close).toHaveBeenCalledOnce();
+  expect(screen.queryByText("Assistant activity…")).toBeNull();
+  live.send.mockClear();
+  live.receive({ token: "late", name: "current_document", args: {} });
+  expect(live.send).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
 test("the mobile library resizes without replacing the editor", () => {
   render(<MobileEditor />);
   const editor = screen.getByRole("region", { name: "Untitled.md" });

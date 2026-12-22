@@ -2,6 +2,8 @@
   "app": {
     "windows": [{ "title": "Beepky" }],
     "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost wss://mcp.beepky.app; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'",
+      "devCsp": "default-src 'self'; connect-src ipc: http://ipc.localhost wss://mcp.beepky.app ws://127.0.0.1:18787; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'",
       "capabilities": [
         {
           "identifier": "editor-ios",

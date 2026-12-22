@@ -5,6 +5,7 @@ packages:
 allowBuilds:
   esbuild: true
   sharp: true
+  workerd: false
 
 catalog:
   react: ^19.2.6

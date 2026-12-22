@@ -32,7 +32,21 @@ type Share = {
   changes: number;
 };
 
-function propose({ name, args }: DraftRequest, content: string) {
+export function draftFilename(filename: unknown, name: string) {
+  if (
+    typeof filename !== "string" ||
+    filename.startsWith(".") ||
+    !/\.(md|markdown|csv)$/i.test(filename) ||
+    /[/\\:\p{Cc}\p{Cf}]/u.test(filename) ||
+    filename.toLowerCase() === name.toLowerCase()
+  )
+    throw Error(
+      "Provide a different .md, .markdown or .csv filename without folders.",
+    );
+  return filename;
+}
+
+export function propose({ name, args }: DraftRequest, content: string) {
   let next: string;
   if (name === "edit_document") {
     const { old_text: old, new_text: replacement } = args;
@@ -126,18 +140,7 @@ export function useSharedDraft(
             throw Error(
               "Save the open file and finish reviewing edits before creating a sibling.",
             );
-          const filename = req.args.name;
-          if (
-            typeof filename !== "string" ||
-            filename.startsWith(".") ||
-            !/\.(md|markdown|csv)$/i.test(filename) ||
-            /[/\\:\p{Cc}\p{Cf}]/u.test(filename) ||
-            filename.toLowerCase() === name.toLowerCase()
-          )
-            throw Error(
-              "Provide a different .md, .markdown or .csv filename without folders.",
-            );
-          newName = filename;
+          newName = draftFilename(req.args.name, name);
         }
         // Each partial argument is a snapshot, not another append. Always
         // recompute against the last complete proposal (or the user's draft).

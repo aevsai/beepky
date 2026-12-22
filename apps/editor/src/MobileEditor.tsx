@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { DocumentEditor } from "./DocumentEditor";
+import { useMobileShare, type Note } from "./MobileShare";
 import { documentLabel, SidebarDivider } from "./Workspace";
 import "./mobile.css";
 
@@ -33,6 +34,7 @@ type Page = {
   draft: string;
   pinned?: boolean;
   placeholder?: boolean;
+  notes?: Note[];
 };
 const blank: Page = {
   id: 0,
@@ -92,7 +94,24 @@ export function MobileEditor() {
       ),
     );
   }
+  const sharing = useMobileShare(
+    current,
+    busy,
+    (text, newName) => {
+      if (!newName) return update({ draft: text, placeholder: false });
+      sharing.switched();
+      setPages([
+        ...pages,
+        { id: nextId.current++, name: newName, saved: "", draft: text },
+      ]);
+      setIndex(pages.length);
+    },
+    (notes) => update({ notes, placeholder: false }),
+    setError,
+  );
   function select(next: number) {
+    if (sharing.review) return;
+    if (next !== index) sharing.switched();
     drawer.current?.close();
     setError("");
     if (next !== index)
@@ -102,7 +121,7 @@ export function MobileEditor() {
     setIndex(next);
   }
   async function run(action: "open" | "new" | "csv" | "export" | "close") {
-    if (busy) return;
+    if (busy || sharing.review) return;
     drawer.current?.close();
     setBusy(true);
     setError("");
@@ -122,6 +141,7 @@ export function MobileEditor() {
           }))
         )
           return;
+        sharing.switched();
         const remaining = pages.filter((page) => page.id !== current.id);
         setPages(
           remaining.length ? remaining : [{ ...blank, id: nextId.current++ }],
@@ -144,6 +164,7 @@ export function MobileEditor() {
         !current.pinned
           ? []
           : pages;
+      if (!keep.length) sharing.switched();
       setPages([
         ...keep,
         ...files.map(([name, text]) => ({
@@ -226,7 +247,11 @@ export function MobileEditor() {
       >
         {sidebar && (
           <>
-            <aside className="md-library" aria-label="Library">
+            <aside
+              className="md-library"
+              aria-label="Library"
+              inert={!!sharing.review}
+            >
               {library}
             </aside>
             <SidebarDivider
@@ -256,18 +281,26 @@ export function MobileEditor() {
           </dialog>
         )}
         <DocumentEditor
-          key={current.id}
+          key={`${current.id}:${sharing.generation}`}
           compact
+          review={sharing.review}
+          findRequest={sharing.find}
           name={name}
           value={draft}
-          onChange={(draft) => update({ draft, placeholder: false })}
+          onChange={(draft) => {
+            sharing.edited();
+            update({ draft, placeholder: false });
+          }}
           notice={
-            error && (
-              <div role="alert">
-                {error}
-                <button onClick={() => setError("")}>Dismiss</button>
-              </div>
-            )
+            <>
+              {sharing.notice}
+              {error && (
+                <div role="alert">
+                  {error}
+                  <button onClick={() => setError("")}>Dismiss</button>
+                </div>
+              )}
+            </>
           }
           breadcrumbs={
             <>
@@ -363,6 +396,7 @@ export function MobileEditor() {
           fileActions={() => (
             <>
               {open}
+              {sharing.action}
               <button onClick={() => run("export")}>
                 <Save /> Save copy
               </button>

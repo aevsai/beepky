@@ -81,9 +81,11 @@ Under `apps/editor/src-tauri/gen/apple/build/`, the simulator build produces `ar
 
 **iPhone Duo** uses the same target. Build with [Xcode 27.1 or later](https://developer.apple.com/iphone-duo/prepare/) for edge-to-edge support and the Duo simulator. The outline switches between a scrollable row and a sidebar as the window resizes. Fold-specific positioning is an enhancement when WebKit exposes viewport segments.
 
-Choose **Open files…** in the Library or file menu to import up to 32 Markdown, MDX or CSV files at a time (512 KB each). The Library lists open copies, not the original Files folders. Tap the filename to change icons, or use the page count and arrows to switch documents. Drafts, pins and recent pages are session-only. Use **Save copy** for each edited document before quitting. Mobile doesn’t overwrite originals automatically or run desktop folder, Git, MCP or updater services.
+Choose **Open files…** in the Library or file menu to import up to 32 Markdown, MDX or CSV files at a time (512 KB each). The Library lists open copies, not the original Files folders. Tap the filename to change icons, or use the page count and arrows to switch documents. Drafts, pins and recent pages are session-only. Use **Save copy** for each edited document before quitting. Mobile doesn’t overwrite originals automatically or run desktop folder, Git, stdio MCP or updater services.
 
 The Library opens as a drawer on narrow screens. At 600 points and wider it sits beside the editor. The Duo book layout starts at 30/70; drag the divider up to 60/40, or double-tap it to reset. Smaller windows reserve at least 360 points for the editor.
+
+**Remote MCP:** Use **⋯ → Connect assistant…** to share one open mobile draft with an OAuth-capable MCP client. The [mobile relay guide](apps/relay/README.md) covers pairing, permissions, local testing and deployment. The relay is a separate Worker; building the app or website doesn’t publish it.
 
 <details>
 <summary>Website configuration, analytics, and deployment</summary>
@@ -100,6 +102,7 @@ Cloudflare Workers Static Assets serves `apps/beepky/dist` at `beepky.app`. For 
 
 ```sh
 pnpm verify:editor                          # types, editor, releases, Git, filesystem, MCP
+pnpm --filter @beepky/relay test           # local Worker, OAuth and MCP integration
 pnpm --filter @beepky/site exec playwright install chromium
 pnpm test                                   # editor plus the built website and browser test
 node --test apps/editor/src-tauri/tests/pi-editor.mjs  # optional, requires Pi on PATH
