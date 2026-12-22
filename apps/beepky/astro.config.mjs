@@ -1,9 +1,10 @@
 import { defineConfig, passthroughImageService } from "astro/config";
 import react from "@astrojs/react";
+import sitemap from "@astrojs/sitemap";
 
 export default defineConfig({
   site: "https://beepky.app",
-  integrations: [react()],
+  integrations: [react(), sitemap()],
   image: { service: passthroughImageService() },
   devToolbar: { enabled: false },
 });

@@ -38,6 +38,9 @@ importers:
       "@astrojs/react":
         specifier: ^5.0.7
         version: 5.0.7(@types/node@20.19.30)(@types/react-dom@19.2.3(@types/react@19.2.9))(@types/react@19.2.9)(jiti@2.6.1)(lightningcss@1.31.1)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(terser@5.46.0)(tsx@4.21.0)(yaml@2.8.3)
+      "@astrojs/sitemap":
+        specifier: ^3.7.8
+        version: 3.7.8
       "@beepky/ui":
         specifier: workspace:*
         version: link:../../packages/ui
@@ -280,6 +283,9 @@ packages:
       "@types/react-dom": ^17.0.17 || ^18.0.6 || ^19.0.0
       react: ^17.0.2 || ^18.0.0 || ^19.0.0
       react-dom: ^17.0.2 || ^18.0.0 || ^19.0.0
+  "@astrojs/sitemap@3.7.8":
+    resolution:
+      integrity: sha512-lr8eMIai3zuuLKhDMFsiCyw7TzE4yZnoVD75Y8rXRCADeRepu+vVYFHCjFWLy0W2CYHoGALjgHHANCme/9QU0A==
   "@astrojs/telemetry@3.3.2":
     resolution:
       integrity: sha512-j8DNruA8ors99Al39RYZPJK4DC1bKkoNm93mAMuBhY9TCNC4R8n1q7ovFnJ5qhGh5Lsh7pa1gpQVpYpsJPeTHQ==
@@ -2516,6 +2522,9 @@ packages:
   "@types/react@19.2.9":
     resolution:
       integrity: sha512-Lpo8kgb/igvMIPeNV2rsYKTgaORYdO1XGVZ4Qz3akwOj0ySGYMPlQWa8BaLn0G63D1aSaAQ5ldR06wCpChQCjA==
+  "@types/sax@1.2.7":
+    resolution:
+      integrity: sha512-rO73L89PJxeYM3s3pPPjiPgVVcymqU490g0YO5n5By0k2Erzj6tay/4lr1CHAAU4JyOWd1rpQ8bCf6cZfHU96A==
   "@types/trusted-types@2.0.7":
     resolution:
       integrity: sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==
@@ -4279,6 +4288,13 @@ packages:
   sisteransi@1.0.5:
     resolution:
       integrity: sha512-bLGGlR1QxBcynn2d5YmDX4MGjlZvy2MRBDRNHLJ8VI6l6+9FUiyTFNJ0IveOSP0bcXgVDPRcfGqA0pjaqUpfVg==
+  sitemap@10.0.0:
+    resolution:
+      integrity: sha512-KSjl4H4KBEnGX5KXgzInPAycdOFhwLar0EmksDcYn6NqW2O+zLiMGeV2THE6tpuv3LCVdv+6xsSo2SWLGaBDKw==
+    engines:
+      node: ">=22.22.1"
+      npm: ">=10.8.2"
+    hasBin: true
   smol-toml@1.6.1:
     resolution:
       integrity: sha512-dWUG8F5sIIARXih1DTaQAX4SsiTXhInKf1buxdY9DIg4ZYPZK5nGM1VRIYmEbDbsHt7USo99xSLFu5Q1IqTmsg==
@@ -4836,6 +4852,9 @@ packages:
   zod@4.6.6:
     resolution:
       integrity: sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==
+  zod@4.6.7:
+    resolution:
+      integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==
   zwitch@2.0.4:
     resolution:
       integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==
@@ -4915,6 +4934,10 @@ snapshots:
       - terser
       - tsx
       - yaml
+  "@astrojs/sitemap@3.7.8":
+    dependencies:
+      sitemap: 10.0.0
+      zod: 4.6.7
   "@astrojs/telemetry@3.3.2":
     dependencies:
       ci-info: 4.4.0
@@ -5909,6 +5932,9 @@ snapshots:
   "@types/react@19.2.9":
     dependencies:
       csstype: 3.2.3
+  "@types/sax@1.2.7":
+    dependencies:
+      "@types/node": 22.19.7
   "@types/trusted-types@2.0.7":
     optional: true
   "@types/turndown@5.0.6": {}
@@ -7552,6 +7578,11 @@ snapshots:
       side-channel-weakmap: 1.0.2
   siginfo@2.0.0: {}
   sisteransi@1.0.5: {}
+  sitemap@10.0.0:
+    dependencies:
+      "@types/node": 22.19.7
+      "@types/sax": 1.2.7
+      sax: 1.6.0
   smol-toml@1.6.1: {}
   source-map-js@1.2.1: {}
   source-map-support@0.5.21:
@@ -7895,4 +7926,5 @@ snapshots:
       zod: 4.3.6
   zod@4.3.6: {}
   zod@4.6.6: {}
+  zod@4.6.7: {}
   zwitch@2.0.4: {}
