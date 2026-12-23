@@ -34,7 +34,7 @@ Open **File actions (⋯) → Source** to see the Markdown a reviewer will see. 
 
 ```markdown
 From the repository root, run `pnpm dev:beepky`.
-Open http://localhost:4322/ and look for the “Try Beepky” button.
+Open http://localhost:4322/ and look for the “Download Beepky” button.
 If that port is busy, use the local URL printed by Astro.
 ```
 

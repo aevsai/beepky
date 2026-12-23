@@ -13,7 +13,7 @@ const installers = [
   { os: 'Linux', detail: 'Debian / Ubuntu · amd64 · DEB', url: new URL('/download/linux', Astro.site) },
 ];
 const title = Astro.props.title ? `${Astro.props.title} — Beepky` : 'Beepky — Markdown and CSV editor for local files';
-const description = Astro.props.description ?? 'Write Markdown in rich text or source, edit CSV tables, and search your folders offline. Try Beepky’s Markdown editor in your browser without an account.';
+const description = Astro.props.description ?? 'Write Markdown in rich text or source, edit CSV tables, and search your folders offline. Download Beepky for macOS, Windows or Linux. No account required.';
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const preview = new URL('/og.png', Astro.site);
 const previewAlt = 'Beepky’s Markdown editor showing a travel journal, checklist, and folders beside the words “Markdown, anywhere.”';

@@ -60,7 +60,7 @@ test('updater requires signed newer builds, separates Preview and only opts Main
   assert.equal((await get('darwin/x86_64', '1.0.0')).status, 404);
 });
 
-test("the browser demo keeps sample drafts separate and exports Markdown", async (t) => {
+test("the homepage shows features, one editor screenshot, downloads and guides", async (t) => {
   const server = await preview({ server: { host: "127.0.0.1", port: 0 } });
   t.after(() => server.stop());
   const browser = await chromium.launch();
@@ -97,38 +97,34 @@ test("the browser demo keeps sample drafts separate and exports Markdown", async
     await page.waitForFunction(() => document.querySelector('#theme').hasAttribute('aria-pressed'));
     assert.equal(await page.locator('#cookies').isVisible(), false);
   }
-  await page.getByLabel("Edit the sample document").waitFor();
-  await page.getByText("Try Beepky").click();
-  const demo = page.locator(".page");
-  await demo.hover();
-  const before = await demo.evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
-    return window.scrollY;
-  });
-  await page.mouse.wheel(0, 100);
-  await page.waitForFunction((y) => window.scrollY > y, before);
-  await page.getByRole("checkbox").nth(1).check();
-  await button("Show Markdown source").click();
-  const source = page.getByLabel("Markdown source");
-  const text = await source.inputValue();
-  assert.match(text, /- \[x\] Pack coffee/);
-  const edited = `${text}\n\n**Bring a map**`;
-  await source.fill(edited);
-  await button("Show rich text").click();
-  await page.locator("strong", { hasText: "Bring a map" }).waitFor();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await button("Dark mode").click();
-  await button("Browse sample files").click();
-  await button("Trail guide.md").click();
-  await page.getByRole("table").waitFor();
-  assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
-  await button("Browse sample files").click();
-  await button("Field notes.md").click();
-  const ready = page.waitForEvent("download");
-  await button("Download Markdown file").click();
-  const download = await ready;
-  assert.equal(download.suggestedFilename(), "Field notes.md");
-  assert.equal(await readFile(await download.path(), "utf8"), edited);
+  assert.equal(await page.locator('#demo, [contenteditable], a[href="#demo"]').count(), 0);
+  assert.equal(await page.locator('#features li svg').count(), 8);
+  const shot = page.locator('main img');
+  await shot.evaluate(img => img.decode());
+  assert.equal(await shot.getAttribute('src'), '/screens/folders.webp');
+  for (const width of [1280, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const features = await page.locator('#features').boundingBox();
+    const image = await shot.boundingBox();
+    assert.ok(features.y + features.height < image.y && image.width >= width * 0.8);
+    assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+  }
+  const frame = page.locator('#screenshot');
+  const { height } = await frame.boundingBox();
+  const screens = ['folders', 'book', 'format', 'code', 'csv', 'history', 'small', 'mcp'];
+  for (const [index, feature] of (await page.locator('#features button').all()).entries()) {
+    await feature.click();
+    await shot.evaluate(img => img.decode());
+    assert.equal(await shot.getAttribute('src'), `/screens/${screens[index]}.webp`);
+    assert.equal(await frame.getAttribute('href'), await shot.getAttribute('src'));
+    assert.equal(await shot.getAttribute('alt'), await feature.getAttribute('data-alt'));
+    assert.equal(await feature.getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('#features [aria-pressed=true]').count(), 1);
+    assert.equal((await frame.boundingBox()).height, height);
+  }
+  await button('Local folders').press('Enter');
+  assert.equal(await shot.getAttribute('src'), '/screens/folders.webp');
+  await button('Dark mode').click();
   assert.equal(captures.length, 0);
   const links = await page.locator('footer .links a').evaluateAll(nodes => nodes.map(a => a.href));
   assert.deepEqual(links, ['https://github.com/aevsai/beepky', 'https://twitter.com/aevsai', 'https://aevsai.me/']);
@@ -163,17 +159,6 @@ test("the browser demo keeps sample drafts separate and exports Markdown", async
     assert.ok(await trigger.evaluate(el => document.activeElement === el));
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const card of await page.locator('#features article').all()) {
-    for (const view of await card.locator('[data-image]').all()) {
-      await view.click();
-      const shot = card.locator('.screenshot');
-      assert.equal(await shot.getAttribute('href'), await view.getAttribute('data-image'));
-      await shot.scrollIntoViewIfNeeded();
-      await shot.locator('img').evaluate(img => img.decode());
-      assert.equal(await card.locator('[aria-pressed=true]').count(), 1);
-    }
-  }
-  assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
   await page.locator('#preferences').click();
   assert.equal(await consent.isVisible(), true);
   if (analytics) {
@@ -192,10 +177,15 @@ test("the browser demo keeps sample drafts separate and exports Markdown", async
     assert.match(session, /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     assert.equal(parseInt(session.slice(0, 13).replace('-', ''), 16), Date.parse(payload.timestamp));
     assert.equal(payload.properties.$process_person_profile, false);
-    assert.doesNotMatch(request.postData(), /do-not-send|Bring a map|Field notes/);
+    assert.doesNotMatch(request.postData(), /do-not-send/);
+    await page.route(installers[0], route => route.fulfill({ status: 204 }));
+    const download = async () => {
+      await page.locator('.intro [aria-controls="downloads"]').click();
+      await chooser.getByRole('link', { name: /macOS/ }).click();
+    };
     const click = event();
-    await page.getByText('Try Beepky').click();
-    assert.equal((await click).postDataJSON().event, 'demo_clicked');
+    await download();
+    assert.equal((await click).postDataJSON().event, 'download_clicked');
     const next = event();
     await page.reload();
     const returning = (await next).postDataJSON();
@@ -205,9 +195,8 @@ test("the browser demo keeps sample drafts separate and exports Markdown", async
     assert.equal(await optional.isChecked(), true);
     await optional.uncheck();
     await button('Save preferences').click();
-    await page.getByText('Try Beepky').click();
+    await download();
     await page.reload();
-    await page.getByLabel('Edit the sample document').waitFor();
     assert.equal(captures.length, 3);
     const cookies = await page.context().cookies();
     assert.equal(cookies.find(c => c.name === '__Host-beepky-analytics')?.value, 'off');

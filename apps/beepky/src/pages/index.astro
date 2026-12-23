@@ -1,89 +1,48 @@
 ---
-import Demo from '../Demo';
 import Site from '../Site.astro';
-import { ArrowDown, Download, FolderOpen, FileSpreadsheet, GitBranch, ListTree, SquareDashedMousePointer, FileCode2, Image, Plug } from 'lucide-react';
+import { Download, FolderOpen, FileSpreadsheet, GitBranch, ListTree, SquareDashedMousePointer, PenLine, Workflow, Plug } from 'lucide-react';
 
 const features = [
-  [FolderOpen, 'Your own folders', 'Pin a note, pick up a recent file, or search across projects. Nothing to import.', [
-    ['folders', 'Locations', 'Pinned notes, folders and recent files alongside a travel journal'],
-    ['search', 'Search', 'Search results with highlighted matches and a location picker'],
-    ['find', 'Find', 'A match for harbour highlighted in the open note'],
-  ]],
-  [ListTree, 'Folders into books', 'Browse notes by page title on the left. Jump to any heading from the outline on the right.', [
-    ['book', 'Book and outline', 'An island guide with chapter navigation and a page outline'],
-    ['metadata', 'Metadata', 'Editing the title, author and other YAML fields without leaving the note'],
-  ]],
-  [FileCode2, 'Two ways to write', 'Select text to format it, or switch to Source to see every character.', [
-    ['format', 'Rich text', 'A floating formatting toolbar above a selected passage'],
-    ['source', 'Markdown', 'The same journal entry as plain Markdown with a checklist and wiki link'],
-  ]],
-  [Image, 'More than words', 'Add a photo, link notes together, or draw a diagram with a Mermaid code block.', [
-    ['media', 'Images and links', 'A sunset photo with a caption, wiki link and footnote'],
-    ['code', 'Diagrams and code', 'A Mermaid route diagram above a highlighted Python function'],
-  ]],
-  [FileSpreadsheet, 'Editable tables', 'Insert rows and columns in a Markdown table or edit a CSV in a grid of plain text.', [
-    ['table', 'Markdown table', 'Ferry times in a Markdown table with row and column controls'],
-    ['csv', 'CSV grid', 'A seven-day itinerary open as an editable CSV grid'],
-  ]],
-  [GitBranch, 'History with Git', 'Compare versions, restore an earlier draft and review team changes before you publish.', [
-    ['changes', 'Compare', 'Word changes between two versions and the Restore as draft button'],
-    ['history', 'History', 'Earlier versions with author names and dates'],
-    ['team', 'Team', 'A shared branch with one incoming change'],
-    ['github', 'GitHub', 'Open pull requests for a shared writing project'],
-  ]],
-  [SquareDashedMousePointer, 'A little window', 'Keep a note above other apps while you read. Choose your own colors, type size and page width.', [
-    ['small', 'Floating note', 'A compact packing checklist in a small editor window'],
-    ['settings', 'Appearance', 'Beepky settings showing the Nord dark palette and writing preferences'],
-  ]],
-  [Plug, 'An optional assistant', 'Connect an MCP client to one folder. Review proposed edits in the formatted document before accepting them.', [
-    ['mcp', 'Connect', 'Location permissions and setup options for Claude Desktop, Codex, Pi and custom clients'],
-    ['review', 'Review edits', 'A suggested rewrite with Preview, Discard and Accept controls'],
-  ]],
+  [FolderOpen, 'Local folders', '/screens/folders.webp', 'Beepky editing a travel journal with local folders on the left and the document outline on the right'],
+  [ListTree, 'Book view', '/screens/book.webp', 'An island guide with chapter navigation and a page outline'],
+  [PenLine, 'Rich text', '/screens/format.webp', 'A formatting toolbar above selected text in a journal entry'],
+  [Workflow, 'Diagrams', '/screens/code.webp', 'A Mermaid route diagram above a Python code block'],
+  [FileSpreadsheet, 'CSV tables', '/screens/csv.webp', 'A seven-day hiking itinerary in an editable CSV grid'],
+  [GitBranch, 'Git history', '/screens/history.webp', 'Previous versions of a journal entry with commit messages, authors and dates'],
+  [SquareDashedMousePointer, 'Floating notes', '/screens/small.webp', 'A packing checklist in a compact floating window'],
+  [Plug, 'MCP tools', '/screens/mcp.webp', 'MCP setup for connecting an assistant to a selected folder'],
 ] as const;
 const questions = [
   ['Where are my notes stored?', 'In the files you open on your device. Beepky works with .md, .markdown, .mdx and .csv files. MDX opens in Source mode. You can keep using your file manager and other editors.'],
   ['Do I need an account?', 'No. Opening, editing, and saving files work offline. Connecting to GitHub or an assistant is optional.'],
   ['Can I use Beepky with my team?', 'Yes, if your team shares a Git repository. Save a version locally, review incoming changes, and choose when to publish. It’s version history, not live co-editing.'],
   ['Can my AI assistant read my drafts?', 'An MCP client can read saved files in the folder you connect. On macOS and Linux, it can also read the open file’s unsaved edits by default. You can pause live access from File actions. Only you can accept and save proposed changes.'],
-  ['What happens to my edits here?', 'This demo runs in your browser. Changes disappear when you reload or close the page. Use the download icon in the editor to keep a Markdown copy.'],
   ['Which platforms does Beepky support?', 'Beepky runs on Apple silicon Macs. Experimental builds are available for Windows x64 and Debian-based Linux on amd64. iOS and Android are planned.'],
 ];
 ---
 <Site>
   <section class="intro" aria-labelledby="title">
-    <h1 id="title">Markdown,<br/><mark>anywhere.</mark></h1>
+    <h1 id="title">Markdown, <mark>anywhere.</mark></h1>
     <p>A source-available editor for the files you already have.</p>
-    <div class="actions">
-      <button class="key sunny" aria-haspopup="dialog" aria-controls="downloads">Download Beepky <Download size={20} aria-hidden="true"/></button>
-      <a class="key" href="#demo" data-event="demo_clicked">Try Beepky <ArrowDown size={21} strokeWidth={2.6}/></a>
-    </div>
+    <button class="key sunny" aria-haspopup="dialog" aria-controls="downloads">Download Beepky <Download size={20} aria-hidden="true"/></button>
     <small>For macOS, Windows and Linux.</small>
     <noscript><a href="https://github.com/aevsai/beepky/releases">Download installers from GitHub</a></noscript>
   </section>
-  <section id="demo" aria-label="Interactive Markdown editor">
-    <div class="landscape">
-      <img class="wallpaper" src="/dusk.webp" alt="" width="2400" height="1200" fetchpriority="high" />
-      <Demo client:visible />
-    </div>
-    <p class="hint"><svg width="37" height="31" viewBox="0 0 37 31" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M35 26Q8 25 6 4M2 14 6 3l10 8"/></svg>Go ahead, edit it!</p>
-  </section>
+  <ul id="features" aria-label="Feature screenshots">
+    {features.map(([Icon, title, src, alt], index) => <li>
+      <button aria-pressed={index === 0} aria-controls="screenshot" data-src={src} data-alt={alt}>
+        <span class="feature-icon"><Icon size={26} aria-hidden="true"/></span>{title}
+      </button>
+    </li>)}
+  </ul>
+  <a id="screenshot" class="screenshot" href={features[0][2]} title="Open full-size screenshot">
+    <img src={features[0][2]} fetchpriority="high" alt={features[0][3]} />
+  </a>
   <section id="use-cases" class="links" aria-label="Use cases">
     <a href="/use-cases/documentation-as-code/">Documentation as code</a>
     <a href="/use-cases/blogs-as-code/">Blogs as code</a>
     <a href="/use-cases/claude/">Plan a post with Claude</a>
     <a href="/use-cases/codex/">Update docs with Codex</a>
-  </section>
-  <section id="features" class="highlights" aria-label="Beepky features">
-    {features.map(([Icon, title, description, shots])=> <article>
-      <h2><span class="feature-icon"><Icon size={26} aria-hidden="true"/></span>{title}</h2>
-      <p>{description}</p>
-      <div class="views" role="group" aria-label={`${title} screenshots`}>
-        {shots.map(([id, label, alt], i) => <button aria-pressed={i === 0} data-image={`/screens/${id}.webp`} data-alt={alt}>{label}</button>)}
-      </div>
-      <a class="screenshot" href={`/screens/${shots[0][0]}.webp`} title="Open full-size screenshot">
-        <img src={`/screens/${shots[0][0]}.webp`} alt={shots[0][2]} loading="lazy" decoding="async" />
-      </a>
-    </article>)}
   </section>
   <section id="faq">
     <h2>Good to know<span>.</span></h2>
@@ -91,21 +50,14 @@ const questions = [
   </section>
 </Site>
 <script>
-  for (const article of document.querySelectorAll('#features article')) {
-    const link = article.querySelector<HTMLAnchorElement>('.screenshot')!;
-    const image = link.querySelector('img')!;
-    const views = article.querySelectorAll<HTMLButtonElement>('[data-image]');
-    views.forEach(view => view.onclick = () => {
-      views.forEach(other => other.setAttribute('aria-pressed', String(other === view)));
-      image.alt = view.dataset.alt!;
-      link.href = image.src = view.dataset.image!;
-    });
+  const link = document.querySelector<HTMLAnchorElement>('#screenshot')!;
+  const image = link.querySelector('img')!;
+  const buttons = document.querySelectorAll<HTMLButtonElement>('#features button');
+  for (const button of buttons) {
+    button.onclick = () => {
+      buttons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+      image.alt = button.dataset.alt!;
+      link.href = image.src = button.dataset.src!;
+    };
   }
-  document.querySelectorAll('a[href="#demo"]').forEach(link => link.addEventListener('click', (event) => {
-    const editor = document.querySelector<HTMLElement>('.rich-editor-surface, .source');
-    if (!editor) return;
-    event.preventDefault();
-    document.getElementById('demo')?.scrollIntoView();
-    editor.focus({ preventScroll: true });
-  }));
 </script>

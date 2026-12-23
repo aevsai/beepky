@@ -9,7 +9,7 @@ if (token && (!/^phc_[a-zA-Z0-9_-]+$/.test(token) || !['us', 'eu'].includes(regi
 <button id="preferences" aria-haspopup="dialog">Cookie settings</button>
 {token && <aside id="cookies" aria-label="Cookie consent" hidden>
   <strong>We use cookies</strong>
-  <p>We remember your choice for 180 days. With your permission, PostHog counts visits and clicks on the demo and download buttons. We never send your writing or record your screen.</p>
+  <p>We remember your choice for 180 days. With your permission, PostHog counts visits and clicks on download links. We never record your screen.</p>
   <div>
     <button data-choice="accept">Accept all</button>
     <button data-choice="reject">Reject all</button>
@@ -23,7 +23,7 @@ if (token && (!/^phc_[a-zA-Z0-9_-]+$/.test(token) || !['us', 'eu'].includes(regi
       <label>Strictly necessary cookies <input type="checkbox" checked disabled /></label>
       <p>We store your choice for 180 days. You can change it anytime in Cookie settings.</p>
       <label>Analytics cookies <input id="analytics" type="checkbox" /></label>
-      <p>PostHog uses random IDs to count visits and clicks on the demo and download buttons. Your visitor ID lasts 180 days. Your session cookie expires after 30 minutes of inactivity. We never send your writing or record your screen.</p>
+      <p>PostHog uses random IDs to count visits and clicks on download links. Your visitor ID lasts 180 days. Your session cookie expires after 30 minutes of inactivity. We never record your screen.</p>
       <div>
         <button data-choice="accept">Accept all</button>
         <button data-choice="reject">Reject all</button>
