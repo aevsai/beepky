@@ -17,10 +17,11 @@
     "release:editor:local": "pnpm release:local editor main",
     "release:editor:local:preview": "pnpm release:local editor preview",
     "test:editor:release": "node --test scripts/editor-release.test.mjs",
+    "test:editor:layouts": "pnpm --filter @beepky/editor exec node --test scripts/layouts.mjs",
     "verify:editor": "pnpm --filter @beepky/editor check-types && pnpm --filter @beepky/editor test && pnpm test:editor:release && cargo test --locked -j 1 -p markdown-editor -p beepky-folders",
     "release:local": "./scripts/release-local.sh",
     "dev": "pnpm dev:editor",
     "build": "pnpm build:editor",
-    "test": "pnpm verify:editor && pnpm --filter @beepky/site check-types && pnpm --filter @beepky/site test"
+    "test": "pnpm verify:editor && pnpm test:editor:layouts && pnpm --filter @beepky/site check-types && pnpm --filter @beepky/site test"
   }
 }

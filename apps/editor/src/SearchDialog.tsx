@@ -1,17 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { Check, ChevronDown, Folders, Search, X } from "lucide-react";
 import { LocationIcon } from "@beepky/ui/location-icon";
 import { findMatches } from "@beepky/ui/editor-search";
 import {
   basename,
+  desktopLibrary,
   documentLabel,
   fullPath,
+  rootName,
+  SavedPageTitle,
+  type LibrarySource,
   type Location,
   type Listing,
   type OpenTarget,
 } from "./Workspace";
 
+export type SearchMode = "files" | "search" | { wiki: string; anchor?: string };
 type Root = Location & { icon?: string };
 type Results = {
   query: string;
@@ -35,26 +39,27 @@ function matchedText(text: string, query: string) {
 export function SearchDialog({
   locations,
   current,
-  files,
-  wiki,
+  mode,
+  source = desktopLibrary,
   wikiFrom,
   docs,
-  switchMode,
-  close,
+  setSearch,
   open,
   add,
 }: {
   locations: Root[];
   current?: string;
-  files: boolean;
-  wiki?: string;
+  mode: SearchMode;
+  source?: LibrarySource;
   wikiFrom?: string;
   docs: boolean;
-  switchMode: (files: boolean) => void;
-  close: () => void;
+  setSearch: (mode?: SearchMode) => void;
   open: (target: OpenTarget) => void;
   add: () => void;
 }) {
+  const files = mode !== "search";
+  const wiki = typeof mode === "object" ? mode.wiki : undefined;
+  const close = () => setSearch(undefined);
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -80,7 +85,7 @@ export function SearchDialog({
       setResults(undefined);
       return;
     }
-    let active = true;
+    const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       const roots = locations
         .filter((root) => !scope || root.id === scope)
@@ -90,41 +95,38 @@ export function SearchDialog({
       const groups = await Promise.all(
         roots.map(async (root) => {
           try {
-            const listing = files
-              ? await invoke<Listing>("find_files", {
-                  id: root.id,
-                  query,
-                  titles: docs,
-                  ...(query === wiki && scope === current ? { wikiFrom } : {}),
-                })
-              : await invoke<Listing>("folder_files", {
-                  id: root.id,
-                  path: "",
-                  query,
-                  read: false,
-                  titles: docs,
-                  hideEmpty: false,
-                });
+            const listing = await source.search({
+              id: root.id,
+              query,
+              files,
+              titles: docs,
+              signal: controller.signal,
+              wikiFrom:
+                query === wiki && scope === current ? wikiFrom : undefined,
+            });
             listing.entries.sort((a, b) =>
               a.path.localeCompare(b.path, undefined, { numeric: true }),
             );
             return { root, listing };
           } catch (error) {
-            return { root, error: String(error) };
+            return {
+              root,
+              error: error instanceof Error ? error.message : String(error),
+            };
           }
         }),
       );
-      if (active) {
+      if (!controller.signal.aborted) {
         setIndex(0);
         setResults({ query, files, scope, groups });
         list.current?.scrollTo?.(0, 0);
       }
     }, 180);
     return () => {
-      active = false;
+      controller.abort();
       clearTimeout(timer);
     };
-  }, [locations, scope, current, files, docs, query, wiki, wikiFrom]);
+  }, [locations, source, scope, current, files, docs, query, wiki, wikiFrom]);
   const displayed =
     results?.files === files && results.scope === scope && query
       ? results
@@ -150,16 +152,21 @@ export function SearchDialog({
           All locations
         </>
       );
-    const name = basename(root.path) || root.path;
+    const name = rootName(root) || root.path;
     const duplicate = locations.some(
-      (other) => other.id !== root.id && basename(other.path) === name,
+      (other) => other.id !== root.id && rootName(other) === name,
     );
     return (
       <>
         <LocationIcon icon={root.icon} />
         <span className="md-search-name">
           {name}
-          {duplicate && <small> · {root.path}</small>}
+          {duplicate && (
+            <small>
+              {" "}
+              · {root.path === name ? locations.indexOf(root) + 1 : root.path}
+            </small>
+          )}
         </span>
       </>
     );
@@ -209,6 +216,9 @@ export function SearchDialog({
           <input
             ref={input}
             type="search"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             aria-label={files ? "Find files" : "Search locations"}
             placeholder={files ? "Find files by name or path" : "Search text"}
             maxLength={512}
@@ -228,7 +238,7 @@ export function SearchDialog({
             aria-label="Find files"
             title="Find files (⌘P)"
             aria-pressed={files}
-            onClick={() => switchMode(true)}
+            onClick={() => setSearch("files")}
           >
             Files
           </button>
@@ -236,7 +246,7 @@ export function SearchDialog({
             aria-label="Search locations"
             title="Search text (⇧⌘F)"
             aria-pressed={!files}
-            onClick={() => switchMode(false)}
+            onClick={() => setSearch("search")}
           >
             Text
           </button>
@@ -327,11 +337,15 @@ export function SearchDialog({
                   {locationLabel(root)}
                   <span>{listing?.entries.length}</span>
                 </h3>
-                {error && <p title={error}>Location unavailable</p>}
+                {error && (
+                  <p title={error}>
+                    {source === desktopLibrary ? "Location unavailable" : error}
+                  </p>
+                )}
                 {listing?.entries.map(({ path, title, snippet }) => {
                   const i = row++;
                   const target = {
-                    root: { id: root.id, path: root.path },
+                    root: { id: root.id, path: root.path, branch: root.branch },
                     path,
                   };
                   const label = docs
@@ -350,7 +364,23 @@ export function SearchDialog({
                         open({ ...target, find: snippet ? query : undefined })
                       }
                     >
-                      <span>{files ? matchedText(label, needle) : label}</span>
+                      <span>
+                        {docs &&
+                        files &&
+                        source.lazyTitles &&
+                        !title &&
+                        !/\.csv$/i.test(path) ? (
+                          <SavedPageTitle
+                            file={target}
+                            revision={0}
+                            source={source}
+                          />
+                        ) : files ? (
+                          matchedText(label, needle)
+                        ) : (
+                          label
+                        )}
+                      </span>
                       <small>
                         {label !== path &&
                           (files ? matchedText(path, needle) : path)}
@@ -367,7 +397,9 @@ export function SearchDialog({
           })}
           {!!locations.length && query && !pending && !count && (
             <p>
-              No matches{" "}
+              {groups.some(({ error, listing }) => error || listing?.truncated)
+                ? "Search incomplete"
+                : "No matches"}{" "}
               {scope && (
                 <button onClick={() => chooseScope("")}>
                   Search all locations

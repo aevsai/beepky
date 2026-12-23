@@ -103,10 +103,12 @@ textarea,
   flex: none;
   stroke-width: 1.75;
 }
-:is(.md-app, .md-page)
-  button:enabled:hover:where(:not(.editor-mermaid-preview)),
-.md-app summary:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  :is(.md-app, .md-page)
+    button:enabled:hover:where(:not(.editor-mermaid-preview)),
+  .md-app summary:hover {
+    background: var(--hover);
+  }
 }
 :is(.md-app, .md-page) :is(button, input, summary):focus-visible {
   outline: 2px solid var(--ring);
@@ -118,10 +120,10 @@ textarea,
 .md-app button:active:enabled {
   background: var(--selected);
 }
-.md-workspace [data-key-hint] {
+:is(.md-workspace, .md-mobile-frame) [data-key-hint] {
   position: relative;
 }
-.md-workspace [data-key-hint]::after {
+:is(.md-workspace, .md-mobile-frame) [data-key-hint]::after {
   content: attr(data-key-hint);
   position: absolute;
   top: 50%;
@@ -131,7 +133,7 @@ textarea,
   position: fixed;
 }
 .md-key-hints kbd,
-.md-workspace [data-key-hint]::after {
+:is(.md-workspace, .md-mobile-frame) [data-key-hint]::after {
   pointer-events: none;
   z-index: 3;
   transform: translateY(-50%);
@@ -145,7 +147,9 @@ textarea,
   border-radius: 5px;
   box-shadow: var(--shadow-sm);
 }
-.md-workspace :is(.md-tools, .md-page header) [data-key-hint]::after {
+:is(.md-workspace, .md-mobile-frame)
+  :is(.md-tools, .md-page header)
+  [data-key-hint]::after {
   top: calc(100% - 3px);
   right: 50%;
   transform: translateX(50%);
@@ -260,9 +264,11 @@ textarea,
 .md-actions > button {
   color: var(--muted-foreground);
 }
-.md-page .md-actions > button:enabled:hover {
-  background: var(--muted);
-  color: var(--foreground);
+@media (hover: hover) {
+  .md-page .md-actions > button:enabled:hover {
+    background: var(--muted);
+    color: var(--foreground);
+  }
 }
 .md-save-status {
   color: var(--muted-foreground);
@@ -1093,7 +1099,10 @@ textarea,
 }
 .md-brand b {
   color: var(--foreground);
-  font: 800 24px/1 ui-rounded, "SF Pro Rounded", var(--font-body);
+  font:
+    800 24px/1 ui-rounded,
+    "SF Pro Rounded",
+    var(--font-body);
   letter-spacing: -0.035em;
   margin-right: 4px;
 }
@@ -1436,16 +1445,24 @@ textarea,
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  :where(.md-workspace) .md-page .md-outline:not(:hover, :has(:focus-visible)) button {
+  :where(.md-workspace)
+    .md-page
+    .md-outline:not(:hover, :has(:focus-visible))
+    button {
     height: 28px;
     padding: 0 !important;
   }
-  :where(.md-workspace) .md-outline:not(:hover, :has(:focus-visible)) button span {
+  :where(.md-workspace)
+    .md-outline:not(:hover, :has(:focus-visible))
+    button
+    span {
     position: absolute;
     clip-path: inset(50%);
     width: 1px;
   }
-  :where(.md-workspace) .md-outline:not(:hover, :has(:focus-visible)) button::before {
+  :where(.md-workspace)
+    .md-outline:not(:hover, :has(:focus-visible))
+    button::before {
     content: "";
     display: block;
     position: static;
@@ -1456,7 +1473,9 @@ textarea,
     background: currentColor;
     opacity: 0.5;
   }
-  :where(.md-workspace) .md-outline:not(:hover, :has(:focus-visible)) button[aria-current]::before {
+  :where(.md-workspace)
+    .md-outline:not(:hover, :has(:focus-visible))
+    button[aria-current]::before {
     width: 16px;
     opacity: 1;
   }
@@ -1504,9 +1523,15 @@ body:has(.md-page) .table-menu .text-destructive {
 }
 body:has(.md-page)
   :is(.selection-menu, .table-menu)
-  button:is(:enabled:hover, [aria-pressed="true"]) {
+  button[aria-pressed="true"] {
   color: var(--foreground);
   background: var(--selected);
+}
+@media (hover: hover) {
+  body:has(.md-page) :is(.selection-menu, .table-menu) button:enabled:hover {
+    color: var(--foreground);
+    background: var(--selected);
+  }
 }
 body:has(.md-page) :is(.selection-menu, .table-menu) svg {
   width: 14px;

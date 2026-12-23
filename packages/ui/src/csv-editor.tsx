@@ -84,6 +84,8 @@ export function CsvEditor({
         class: "rich-editor-surface csv-grid",
         "aria-label": "CSV table",
         spellcheck: "false",
+        autocorrect: "off",
+        autocapitalize: "off",
       },
       handlePaste(view, event) {
         const text = event.clipboardData?.getData("text/plain");

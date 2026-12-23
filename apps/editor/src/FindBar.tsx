@@ -34,11 +34,11 @@ export function FindBar({
       setQuery(request.query);
       setIndex(0);
     }
-    input.current?.focus();
+    input.current?.focus({ preventScroll: true });
     input.current?.select();
   }, [request]);
   useEffect(() => {
-    input.current?.focus();
+    input.current?.focus({ preventScroll: true });
   }, [field, editor]);
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
@@ -69,7 +69,7 @@ export function FindBar({
   }, [active, field]);
   function dismiss() {
     close();
-    if (field) field.focus();
+    if (field) field.focus({ preventScroll: true });
     else if (editor && !editor.isDestroyed) {
       if (active) editor.commands.setTextSelection(active);
       editor.view.focus();
@@ -95,6 +95,10 @@ export function FindBar({
           ref={input}
           aria-label="Find in document"
           placeholder="Find"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          enterKeyHint="next"
           maxLength={1024}
           value={query}
           onChange={(event) => {

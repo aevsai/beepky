@@ -78,7 +78,31 @@ Under `apps/editor/src-tauri/gen/apple/build/`, the simulator build produces `ar
 
 **iPhone Duo** uses the same target. Build with [Xcode 27.1 or later](https://developer.apple.com/iphone-duo/prepare/) for edge-to-edge support and the Duo simulator. The outline switches between a scrollable row and a sidebar as the window resizes. Fold-specific positioning is an enhancement when WebKit exposes viewport segments.
 
-Choose **Open files…** in the Library or file menu to import up to 32 Markdown, MDX or CSV files at a time (512 KB each). The Library lists open copies, not the original Files folders. Tap the filename to change icons, or use the page count and arrows to switch documents. Drafts, pins and recent pages are session-only. Use **Save copy** for each edited document before quitting. Mobile doesn’t overwrite originals automatically or run desktop folder, Git, stdio MCP or updater services.
+Choose **Library → Add location…** to remember a folder from On My iPhone/iPad, iCloud Drive or another provider that supports folder selection in Files. Browse subfolders and open Markdown, MDX or CSV files (512 KB each). **⋯ → Save** updates the original. If the file changed elsewhere, choose **Reload from Files…** to compare versions. **Open latest** keeps a differing unsaved draft open as a copy. Removing a location forgets access without deleting files.
+
+**⋯ → Save as new file…** writes a linked copy in a connected Files location. Enter a filename or a path under an existing folder, such as `Plans/Trip.md`. Beepky won’t replace an existing file or change the original page’s destination. Returning to Beepky checks the active Files document for changes without replacing the draft.
+
+**Library → Search locations…** searches filenames and paths across connected locations. Switch to **Text** for saved content in Files; use **Find in document** for unsaved edits. Search checks up to 64 Files folders or 8 GitHub folders per location, with a 64-document limit for text, and shows partial results when incomplete. GitHub searches don’t download documents to scan their contents. Bare `[[wiki links]]` prefer a sibling in the same location, then nearby matches. Choose between ambiguous matches. Relative images up to 10 MiB resolve within the connected folder or branch, never from a loose import.
+
+If a provider such as Google Drive doesn’t allow folder selection or writing, use **Open files…** to import copies (up to 32 at a time) and **Save copy** to export. Save edits before quitting. Connected locations, their icons, linked pins and recent paths, and writing preferences persist locally. Drafts and imported pages are session-only.
+
+In Files, open a Markdown, MDX or CSV document and tap **Beepky** in the preview to import a separate copy. This grants access only to that document, not its folder. Use **⋯ → Share a copy…** to send the current draft as a file through the iOS share sheet. Sharing doesn’t mark the page saved, publish to GitHub or connect an assistant.
+
+With a hardware keyboard, **⌘N** creates a page, **⌘O** imports copies, **⇧⌘O** adds a Files location and **⌘W** closes the current page with a prompt for unsaved changes. **⌘S** saves a linked Files document in place; on imports, new drafts and GitHub pages it opens Save copy. **⇧⌘S** always opens Save copy. Use **⌘F** for Find, **⌘P** for paths, **⇧⌘F** for saved text, **⌘E** for Library, **⌘1–9** for visible navigation rows, **⇧⌘L** for the outline and **⌘,** for Settings.
+
+Tap a location’s icon in Library to set an emoji, choose a PNG, JPEG or WebP logo, or reset it. **⋯ → Settings** changes theme, palettes, text size and page width. See the [desktop and mobile feature audit](docs/editor-parity.md) for shared controls and remaining differences.
+
+Use the chevron to expand a folder without leaving the draft. Tap its name to open its README, or resume a remembered book. Four direct Markdown or MDX pages make a book; CSV files don’t count. The book’s chapters and sections appear in Library, separate from the open-page arrows. Expansion choices, the last book page and reading offsets for recent Markdown pages persist locally.
+
+**Documentation view** shows frontmatter or heading titles, falling back to cleaned filenames. Mobile requests just the first 4 KiB for visible labels. **Hide folders without Markdown, MDX or CSV files** also compacts single-child folders. This filter starts off on mobile: extra scans can cost provider requests. Each filtered listing probes up to 64 Files folders or 8 GitHub folders. Unchecked branches stay visible with a partial-results notice. Use **Refresh locations** to update listings and titles.
+
+**Library → Add GitHub repository…** connects a GitHub.com branch. Enter `owner/repo` for public read-only access, or use a fine-grained token limited to selected repositories with Contents read access. Contents write access allows publishing and creating a branch. In the signed-in picker, **New branch** creates a remote branch from the displayed commit only after confirmation; it never includes unsaved drafts. The native picker stores the token in this device’s Keychain on connection. Disconnect to remove it. Files and GitHub access do not use the assistant relay.
+
+For a GitHub file, **⋯ → Version history…** lists up to 80 commits at that path on the connected branch. Choose a version to compare, preview or view its source. **Restore as draft** keeps a differing unsaved draft open as a separate copy. It doesn’t write to GitHub or change the original version used to detect conflicts.
+
+**Version history → Pull requests → Load pull requests** shows open PRs, changed files, patches, reviews and comments. For private repositories, grant Pull requests read access. With Pull requests write access you can create a PR from the connected branch, comment, suggest a line replacement, review, approve or request changes. Each post needs confirmation. Reviews and suggestions recheck the PR revisions before posting. Missing patches disable approval. Mobile author photos are opt-in.
+
+**Pull latest file…** compares the current draft with one remote file. **Review and push… → Commit and push** publishes that file directly to the selected branch with your message. GitHub checks the original file version; permissions, protected branches and conflicts can block the commit. **Save copy** never publishes. This is not a local clone, a merge or a repository-wide push. Mobile doesn’t run desktop Git, stdio MCP or updater services.
 
 The Library opens as a drawer on narrow screens. At 600 points and wider it sits beside the editor. The Duo book layout starts at 30/70; drag the divider up to 60/40, or double-tap it to reset. Smaller windows reserve at least 360 points for the editor.
 
@@ -100,12 +124,13 @@ Cloudflare Workers Static Assets serves `apps/beepky/dist` at `beepky.app`. For 
 ```sh
 pnpm verify:editor                          # types, editor, releases, Git, filesystem, MCP
 pnpm --filter @beepky/relay test           # local Worker, OAuth and MCP integration
-pnpm --filter @beepky/site exec playwright install chromium
-pnpm test                                   # editor plus the built website and browser test
+pnpm --filter @beepky/editor exec playwright install chromium
+pnpm test:editor:layouts                     # desktop and iOS bundles at emulated viewport sizes
+pnpm test                                   # editor, layouts and the built website browser test
 node --test apps/editor/src-tauri/tests/pi-editor.mjs  # optional, requires Pi on PATH
 ```
 
-Use a disposable folder for manual testing. Git operations are opt-in: trust the repository before enabling them, since hooks and filters can run programs. MCP reads saved files in a selected location. On macOS and Linux, it also reads the open draft in that location by default. Use **File actions → Pause MCP for this draft** to pause live access. Review rendered proposals or inspect the source diff before accepting them. Only Save writes the draft.
+For native checks, follow the [release parity checklist](docs/editor-parity.md#release-parity-checklist). Use a disposable folder for manual testing. Git operations are opt-in: trust the repository before enabling them, since hooks and filters can run programs. MCP reads saved files in a selected location. On macOS and Linux, it also reads the open draft in that location by default. Use **File actions → Pause MCP for this draft** to pause live access. Review rendered proposals or inspect the source diff before accepting them. Only Save writes the draft.
 
 ## Project structure
 

@@ -10,7 +10,6 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import mainIcon from "../src-tauri/icons/icon.png";
 import previewIcon from "../src-tauri/icons/preview/icon.png";
-import { listen } from "@tauri-apps/api/event";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import {
   ArrowDownCircle,
@@ -24,20 +23,14 @@ import {
   Minimize2,
   PanelsLeftRight,
   PanelLeft,
-  Pin,
-  PinOff,
-  RotateCw,
-  Save,
-  Settings2,
   Share,
   SquarePen,
-  Table2,
 } from "lucide-react";
 import { FileImageLoader } from "@beepky/ui/rich-editor";
 import { isCsv } from "@beepky/ui/csv";
 import { AskAgent } from "./AskAgent";
-import { DocumentEditor, isMdx } from "./DocumentEditor";
-import { SearchDialog } from "./SearchDialog";
+import { blankCsv, DocumentEditor, isMdx } from "./DocumentEditor";
+import { SearchDialog, type SearchMode } from "./SearchDialog";
 import { GitDialog, type GitRequest } from "./GitDialog";
 import {
   git as projectGit,
@@ -48,13 +41,16 @@ import {
   type Project,
 } from "./Versions";
 import { ShareDialog, useSharedDraft } from "./SharedDraft";
-import { navigationShortcuts } from "./navigation-shortcuts";
+import { useEditorActions } from "./navigation-shortcuts";
 import { useUpdater } from "./useUpdater";
 import { useWelcomeNote } from "./welcome";
 import {
   basename,
   Breadcrumbs,
   canShareDraft,
+  linkedPage,
+  resolveLink,
+  useFileImages,
   fullPath,
   inCloudStorage,
   locationIcon,
@@ -66,13 +62,12 @@ import {
   SidebarDivider,
   useBook,
   useWorkspace,
+  withoutLocation,
   type Location,
-  type Listing,
   type OpenTarget,
   type Target,
 } from "./Workspace";
 
-const blankCsv = { name: "Untitled.csv", content: ",,\n,,\n,,\n" };
 type FileData = { content: string; version: string };
 type Document = Target & FileData & { bookPath?: string };
 
@@ -80,24 +75,18 @@ function readFile({ root, path }: Target) {
   return invoke<FileData>("folder_files", { id: root.id, path, read: true });
 }
 
-function relativePath(document: string, path: string) {
-  if (/^(?:[a-z][a-z\d+.-]*:|\/)/i.test(path) || path.includes("\\"))
-    throw Error("Expected a relative path.");
-  const parts = document.split("/").slice(0, -1);
-  for (const part of path.split("/")) {
-    if (!part || part === ".") continue;
-    if (part !== "..") parts.push(part);
-    else if (!parts.pop())
-      throw Error("This link points outside the current location.");
-  }
-  return parts.join("/");
-}
-
 export function App() {
-  const { workspace, update, disclosure } = useWorkspace();
+  const {
+    workspace,
+    update,
+    disclosure,
+    remember,
+    readingPosition,
+    isPinned,
+    togglePin,
+  } = useWorkspace();
   const workspaceElement = useRef<HTMLDivElement>(null);
-  useEffect(() => navigationShortcuts(workspaceElement.current!), []);
-  const { locations, pins, recent, rememberedAgent } = workspace;
+  const { locations, recent, rememberedAgent } = workspace;
   const [small, setSmall] = useState(false);
   const [agentPicker, setAgentPicker] = useState<{ error?: string }>();
   const [agent, setAgent] = useState<string>();
@@ -202,9 +191,7 @@ export function App() {
   const outlineButton = useRef<HTMLButtonElement>(null);
   const [reveal, setReveal] = useState<Target>();
   const [jump, setJump] = useState<{ anchor: string }>();
-  const [search, setSearch] = useState<
-    "files" | "search" | { wiki: string; anchor?: string }
-  >();
+  const [search, setSearch] = useState<SearchMode>();
   const [findRequest, setFindRequest] = useState<{ query?: string }>();
   const [revision, setRevision] = useState(0);
   const [file, setFile] = useState<Document>();
@@ -225,7 +212,6 @@ export function App() {
     : (origin?.name ?? template?.name ?? "Untitled");
   const newCsv = !file && !origin?.name && isCsv(name);
   const current = file && fullPath(file);
-  const pinned = pins.some((item) => fullPath(item) === current);
 
   // Refresh listings, but never replace a draft or its undo history on focus.
   const [cloudRevision, setCloudRevision] = useState(0);
@@ -299,26 +285,13 @@ export function App() {
         selection,
       });
   }
-  const loadImage = useMemo(() => {
-    if (!id || !documentPath) return;
-    return async (src: string) => {
-      const path = relativePath(
-        documentPath,
-        decodeURIComponent(src.split(/[?#]/)[0]),
-      );
-      const ext = path.split(".").pop()!.toLowerCase();
-      const type =
-        ext === "svg"
-          ? "image/svg+xml"
-          : `image/${ext === "jpg" ? "jpeg" : ext}`;
-      const bytes = await invoke<ArrayBuffer>("read_image", { id, path });
-      return new Blob([bytes], { type });
-    };
-  }, [id, documentPath]);
+  const loadImage = useFileImages(projectFile);
   const { book, rememberListing, resumeBook } = useBook(
     projectFile,
     workspace,
-    location && inCloudStorage(location.path) ? revision + cloudRevision : revision,
+    location && inCloudStorage(location.path)
+      ? revision + cloudRevision
+      : revision,
     update,
   );
   // Reserve writing space on both sides of the window center, not the pane center.
@@ -385,17 +358,6 @@ export function App() {
     if (window.innerWidth < 760) showSidebar(false);
   }
 
-  function remember({ root, path }: Target) {
-    // Never persist document bodies or versions in workspace preferences.
-    const target = { root, path };
-    update({
-      recent: [
-        target,
-        ...recent.filter((item) => fullPath(item) !== fullPath(target)),
-      ].slice(0, 10),
-    });
-  }
-
   async function open(target: OpenTarget, reload = false, anchor?: string) {
     if (!reload && current === fullPath(target)) {
       if (
@@ -423,53 +385,11 @@ export function App() {
   }
 
   async function follow(href: string, wiki?: string) {
-    const [relative, fragment] = href.split("#");
-    const anchor = fragment && decodeURIComponent(fragment);
-    if (!relative && anchor) {
-      setJump({ anchor });
-      return;
-    }
-    const path = decodeURIComponent(relative.split("?")[0]);
-    if (
-      /^(?:[a-z][a-z\d+.-]*:|\/)/i.test(path) ||
-      !/\.(md|markdown|mdx|csv)$/i.test(path)
-    )
-      throw Error(
-        "Only relative Markdown, MDX, CSV and heading links can be opened here.",
-      );
-    if (!projectFile)
-      throw Error(
-        "Add this document’s folder as a location to follow links to other files.",
-      );
-    let target = relativePath(projectFile.path, path);
-    if (wiki && !path.includes("/") && target !== projectFile.path) {
-      const page = wiki.slice(2, -2).split(/[|#]/)[0].trim();
-      const { entries, truncated } = await invoke<Listing>("find_files", {
-        id: projectFile.root.id,
-        query: page,
-        wikiFrom: projectFile.path,
-      });
-      if (truncated || entries.length > 1) {
-        setSearch({ wiki: page, anchor });
-        return;
-      }
-      if (!entries.length)
-        throw Error(
-          `Couldn’t find “${page}” in ${basename(projectFile.root.path)}.`,
-        );
-      target = entries[0].path;
-    }
-    await openLinkedPage({ root: projectFile.root, path: target }, anchor);
-  }
-
-  async function openLinkedPage(target: Target, anchor?: string) {
-    const bookPath =
-      book &&
-      book.root.id === target.root.id &&
-      (!book.path || target.path.startsWith(`${book.path}/`))
-        ? book.path
-        : undefined;
-    await open({ ...target, bookPath }, false, anchor);
+    const link = await resolveLink(href, wiki, projectFile);
+    if (link.wiki) setSearch({ wiki: link.wiki, anchor: link.anchor });
+    else if (link.target)
+      await open(linkedPage(link.target, book), false, link.anchor);
+    else if (link.anchor) setJump({ anchor: link.anchor });
   }
 
   async function addLocation() {
@@ -504,17 +424,7 @@ export function App() {
     setTeam(root.id, undefined);
     if (active) show();
     else if (live?.id === root.id) sharing.switched();
-    update({
-      locations: locations.filter((item) => item.id !== root.id),
-      expanded: Object.fromEntries(
-        Object.entries(workspace.expanded).filter(
-          ([key]) => !key.startsWith(`${root.id}/`),
-        ),
-      ),
-      books: workspace.books.filter((item) => item.id !== root.id),
-      pins: pins.filter((item) => item.root.id !== root.id),
-      recent: recent.filter((item) => item.root.id !== root.id),
-    });
+    update(withoutLocation(workspace, root.id));
   }
 
   async function save(action: "save" | "save-as" = "save") {
@@ -629,73 +539,45 @@ export function App() {
     if (!git) openIncoming();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Drain queued Finder opens only when the Git dialog closes.
   }, [git]);
-  const onAction = useEffectEvent((action: string) => {
-    if (git && action !== "incoming") return;
-    if (action === "incoming") {
-      void invoke<Target[]>("incoming_files")
-        .then((files) => {
-          incoming.current.push(...files);
-          openIncoming();
-        })
-        .catch((cause) => setError(String(cause)));
-    }
-    if (action === "save" || action === "save-as")
-      void run(() => save(action), true);
-    if (action === "new" || action === "new-csv")
-      newDocument(action === "new-csv");
-    if (action === "open") pick();
-    if (action === "add-location") void run(addLocation);
-    if (action === "settings" || action === "check-updates") setSettings(true);
-    if (action === "check-updates") void updater.perform("check");
-    if (action === "small-window") toggleWindow();
-    if (action === "sidebar") showSidebar(!sidebar);
-    if (action === "outline") outlineButton.current?.click();
-    if (action === "find" && !reviewing) {
-      setSearch(undefined);
-      if (window.innerWidth < 760) showSidebar(false);
-      setFindRequest({});
-    }
-    if (action === "search" || action === "files") setSearch(action);
-    if (action === "quit")
-      void run(async () => {
-        if (await canLeave()) await invoke("quit");
-      });
-  });
+  useEditorActions(
+    workspaceElement,
+    (action) => {
+      if (git && action !== "incoming") return;
+      if (action === "incoming") {
+        void invoke<Target[]>("incoming_files")
+          .then((files) => {
+            incoming.current.push(...files);
+            openIncoming();
+          })
+          .catch((cause) => setError(String(cause)));
+      }
+      if (action === "save" || action === "save-as")
+        void run(() => save(action), true);
+      if (action === "new" || action === "new-csv")
+        newDocument(action === "new-csv");
+      if (action === "open") pick();
+      if (action === "add-location") void run(addLocation);
+      if (action === "settings" || action === "check-updates")
+        setSettings(true);
+      if (action === "check-updates") void updater.perform("check");
+      if (action === "small-window") toggleWindow();
+      if (action === "sidebar") showSidebar(!sidebar);
+      if (action === "outline") outlineButton.current?.click();
+      if (action === "find" && !reviewing) {
+        setSearch(undefined);
+        if (window.innerWidth < 760) showSidebar(false);
+        setFindRequest({});
+      }
+      if (action === "search" || action === "files") setSearch(action);
+      if (action === "quit")
+        void run(async () => {
+          if (await canLeave()) await invoke("quit");
+        });
+    },
+    setError,
+  );
   useEffect(() => {
-    function shortcut(event: KeyboardEvent) {
-      if (
-        !(event.metaKey || event.ctrlKey) ||
-        event.altKey ||
-        event.isComposing ||
-        workspaceElement.current?.inert ||
-        document.querySelector(
-          'dialog[open]:not(.md-search-dialog), [role="dialog"], :popover-open',
-        )
-      )
-        return;
-      const key = event.key.toLowerCase();
-      if (key !== "f" && (key !== "p" || event.shiftKey)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      onAction(key === "p" ? "files" : event.shiftKey ? "search" : "find");
-    }
-    window.addEventListener("keydown", shortcut, true);
-    return () => window.removeEventListener("keydown", shortcut, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- onAction is an Effect Event shared with native menus.
-  }, []);
-  useEffect(() => {
-    if (!isTauri()) return;
-    void getVersion().then(setVersion, console.error);
-    const subscription = listen<string>("editor-action", ({ payload }) =>
-      onAction(payload),
-    );
-    void subscription
-      .then(() => onAction("incoming"))
-      .catch((cause) => setError(String(cause)));
-    return () => {
-      void subscription.then((off) => off(), console.error);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Menu events must read the latest draft without resubscribing on each keystroke.
+    if (isTauri()) void getVersion().then(setVersion, console.error);
   }, []);
 
   function pick() {
@@ -815,24 +697,34 @@ export function App() {
         <FileImageLoader.Provider value={loadImage}>
           <DocumentEditor
             key={session}
+            position={file && readingPosition(file)}
             name={name}
             newCsv={newCsv}
             title={current}
             breadcrumbs={
               !file && !dirty && !newCsv ? (
                 <strong data-tauri-drag-region>
-                  <img className="md-keycap" src={icon} width="23" height="23" alt="Beepky" />
+                  <img
+                    className="md-keycap"
+                    src={icon}
+                    width="23"
+                    height="23"
+                    alt="Beepky"
+                  />
                   {name}
                 </strong>
-              ) : projectFile && location && (
-                <Breadcrumbs
-                  target={projectFile}
-                  icon={locationIcon(location, workspace.books, book)}
-                  reveal={(folder) => {
-                    setReveal(folder);
-                    showSidebar(true);
-                  }}
-                />
+              ) : (
+                projectFile &&
+                location && (
+                  <Breadcrumbs
+                    target={projectFile}
+                    icon={locationIcon(location, workspace.books, book)}
+                    reveal={(folder) => {
+                      setReveal(folder);
+                      showSidebar(true);
+                    }}
+                  />
+                )
               )
             }
             navigation={
@@ -972,7 +864,16 @@ export function App() {
                 )}
               </>
             }
-            fileActions={(editor, inTable) => (
+            actions={{
+              newCsv: () => newDocument(true),
+              saveAs: () => void run(() => save("save-as"), true),
+              settings: () => setSettings(true),
+              pinned: file && isPinned(file),
+              pin: file ? () => togglePin(file) : undefined,
+              reload: file ? () => void run(() => open(file, true)) : undefined,
+              extra: !sidebar && viewport < 760 && updateButton,
+            }}
+            fileActions={
               <>
                 <button
                   onClick={toggleWindow}
@@ -1003,66 +904,8 @@ export function App() {
                         : "Share draft with MCP…"}
                   </button>
                 )}
-                {editor && (
-                  <button
-                    disabled={inTable}
-                    onClick={() =>
-                      editor
-                        .chain()
-                        .focus()
-                        .insertTable({
-                          rows: 3,
-                          cols: 3,
-                          withHeaderRow: true,
-                        })
-                        .run()
-                    }
-                  >
-                    <Table2 />
-                    Insert table
-                  </button>
-                )}
-                <button onClick={() => newDocument(true)}>
-                  <Table2 />
-                  New CSV
-                </button>
-                <button onClick={() => void run(() => save("save-as"), true)}>
-                  <Save />
-                  Save as…
-                </button>
-                {file && (
-                  <>
-                    <button
-                      onClick={() =>
-                        update({
-                          pins: pinned
-                            ? pins.filter((item) => fullPath(item) !== current)
-                            : [{ root: file.root, path: file.path }, ...pins],
-                        })
-                      }
-                    >
-                      {pinned ? <PinOff /> : <Pin />}
-                      {pinned ? "Unpin" : "Pin document"}
-                    </button>
-                    <button onClick={() => void run(() => open(file, true))}>
-                      <RotateCw />
-                      Reload from disk…
-                    </button>
-                  </>
-                )}
-                <hr />
-                {!sidebar && viewport < 760 && updateButton}
-                <button
-                  aria-label="Settings"
-                  title="Settings (⌘,)"
-                  aria-keyshortcuts="Meta+,"
-                  onClick={() => setSettings(true)}
-                >
-                  <Settings2 />
-                  <span>Settings…</span>
-                </button>
               </>
-            )}
+            }
           />
         </FileImageLoader.Provider>
       </div>
@@ -1070,17 +913,15 @@ export function App() {
         <SearchDialog
           locations={locations}
           current={location?.id}
-          files={search !== "search"}
-          wiki={typeof search === "object" ? search.wiki : undefined}
+          mode={search}
           wikiFrom={projectFile?.path}
           docs={workspace.docs}
-          switchMode={(files) => setSearch(files ? "files" : "search")}
-          close={() => setSearch(undefined)}
+          setSearch={setSearch}
           open={(target) => {
             setSearch(undefined);
             void run(() =>
               typeof search === "object"
-                ? openLinkedPage(target, search.anchor)
+                ? open(linkedPage(target, book), false, search.anchor)
                 : open(target),
             );
           }}

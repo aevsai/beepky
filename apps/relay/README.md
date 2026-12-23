@@ -15,6 +15,13 @@ Suggestions use Beepky’s review, diff, accept and discard controls. Live edits
 
 Active sharing ends on switching or closing the page, backgrounding Beepky, disconnect, connection loss, or after an hour. iOS may suspend networking while you switch apps. A proposal already received remains available for review. The relay can see content in transit (TLS on each connection, not end-to-end encryption). It does not write documents or tool payloads to storage. Cloudflare KV holds OAuth state, and the Durable Object holds connection metadata and an expiration alarm. The assistant provider may retain content. Don't enable request-body logging or record pairing codes.
 
+## Desktop OAuth clients
+
+- **Codex CLI:** `codex mcp add beepky --url https://mcp.beepky.app/mcp`. If already added, run `codex mcp login beepky` instead.
+- **T3 Code:** Add the same URL as an HTTP MCP server and start sign-in. If T3 asks for the return address, paste the complete redirected URL only into its sign-in field, even if the browser reports that the local page couldn’t load. Never send the URL in chat.
+
+Both clients use a local callback like `127.0.0.1:41234`. The port can change each time. Start sign-in yourself, check the address on the consent page and on the phone, and deny unexpected requests.
+
 ## Local development
 
 From the repository root with dependencies installed, run in separate terminals:
@@ -24,11 +31,11 @@ pnpm --filter @beepky/relay dev
 VITE_LOCAL_MCP=1 pnpm dev:editor:ios
 ```
 
-Use the iOS simulator on the same Mac, or run the frontend with `TAURI_ENV_PLATFORM=ios VITE_LOCAL_MCP=1 pnpm --filter @beepky/editor exec vite` and type a disposable draft (no native Files picker in a browser). Use `http://127.0.0.1:18787/mcp` from a local OAuth-capable client. The loopback option is dev-only. Stop the local Worker before `pnpm --filter @beepky/relay test`, which starts its own local instance on port 18787. `pnpm verify:editor` includes the mobile permission and revision tests.
+Use the iOS simulator on the same Mac, or run the frontend with `TAURI_ENV_PLATFORM=ios VITE_LOCAL_MCP=1 pnpm --filter @beepky/editor exec vite` and type a disposable draft (no native Files picker in a browser). Use `http://127.0.0.1:18787/mcp` from a local OAuth-capable client. Only the local relay URL is dev-only; production also supports loopback OAuth callbacks. Stop the local Worker before `pnpm --filter @beepky/relay test`, which starts its own local instance on port 18787. `pnpm verify:editor` includes the mobile permission and revision tests.
 
 ## Callback policy and limits
 
-`CALLBACKS` in `wrangler.jsonc` allows only exact HTTPS redirect URIs, checked at registration, consent and code exchange. The example uses [ChatGPT’s stable callback](https://developers.openai.com/apps-sdk/build/auth/). Verify the URI in the intended client's settings before deployment. If it differs, or to enable another provider, add only the exact trusted URI. Do not allow arbitrary origins, wildcards or open redirects. Only the local development origin also accepts HTTP loopback callbacks on explicit ports. A local callback does not verify the app’s identity.
+There is no app allowlist. The OAuth provider validates callbacks against each client’s registration. HTTPS is required except for HTTP loopback addresses (`localhost`, `127.x.x.x`, `[::1]`). Loopback ports can vary; the scheme, host, path and query must match. Registration does not verify app identity or authorize access. PKCE S256, the one-time pairing code and on-device approval are still required.
 
 Per IP and Cloudflare location, the Worker allows 5 registrations, 120 MCP requests and 30 requests each to `/token`, `/authorize` and `/device` per minute. Shared egress IPs can hit these limits. They are approximate abuse controls, not spending caps. Confirm the account is on Workers Free if you require zero overage charges. Monitor KV writes (including client registrations), CPU and Durable Object usage. Exhausting free limits can interrupt service; a local dry run cannot establish production capacity.
 

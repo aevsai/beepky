@@ -1,7 +1,13 @@
 #![cfg(target_os = "ios")]
 
+mod github;
+mod incoming;
+
+use incoming::Incoming;
+
+use serde_json::{Value, json};
 use std::{fs, io::Read, path::Path};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::{DialogExt, FileAccessMode};
 
 const EXTENSIONS: &[&str] = &["md", "markdown", "mdx", "csv"];
@@ -45,14 +51,33 @@ fn read_document(path: &Path) -> Result<(String, String), String> {
         .and_then(|s| s.to_str())
         .ok_or("Invalid file name")?;
     document_name(name)?;
+    if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        return Err("Choose a regular file.".into());
+    }
     let mut text = String::new();
     fs::File::open(path)
         .and_then(|f| f.take(512 * 1024 + 1).read_to_string(&mut text))
         .map_err(|e| e.to_string())?;
-    if text.len() > 512 * 1024 {
-        return Err("Choose a file up to 512 KB.".into());
+    if text.len() > 512 * 1024 || text.contains('\0') {
+        return Err("Choose a UTF-8 text file up to 512 KB.".into());
     }
     Ok((name.to_owned(), text))
+}
+
+#[tauri::command]
+async fn incoming_documents(
+    incoming: tauri::State<'_, Incoming>,
+    locations: tauri::State<'_, tauri::plugin::PluginHandle<tauri::Wry>>,
+) -> Result<Value, String> {
+    // Only the OS event queue supplies these paths, never the WebView.
+    let paths = incoming.take()?;
+    if paths.is_empty() {
+        return Ok(json!({"files":[], "errors":[]}));
+    }
+    locations
+        .run_mobile_plugin_async("incoming", json!({"paths": paths}))
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -73,11 +98,123 @@ async fn export_document(app: AppHandle, name: String, content: String) -> Resul
         .is_some())
 }
 
+tauri::ios_plugin_binding!(init_beepky_locations);
+
+// The WebView supplies only a typed operation and a location ID. REST paths are
+// assembled in Rust; the native transport rechecks the grant on every call.
+#[tauri::command]
+async fn mobile_github(
+    locations: tauri::State<'_, tauri::plugin::PluginHandle<tauri::Wry>>,
+    id: String,
+    request: github::Request,
+) -> Result<Value, String> {
+    let roots: Value = locations
+        .run_mobile_plugin_async("location", json!({"action":"locations"}))
+        .await
+        .map_err(|e| e.to_string())?;
+    let root = roots["entries"]
+        .as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|item| item["id"] == id && item["branch"].is_string())
+        })
+        .ok_or("Reconnect this GitHub branch.")?;
+    let repo = root["name"].as_str().ok_or("Missing repository.")?;
+    if let github::Request::Create { head, .. } = &request
+        && root["branch"] != head.as_str()
+    {
+        return Err("Choose the connected branch as the source.".into());
+    }
+    let locations = locations.inner();
+    github::request(repo, request, |endpoint, body| {
+        let args = json!({"id": id, "endpoint":endpoint, "body":body.map(|data|data.to_string())});
+        async move {
+            let reply: Value = locations
+                .run_mobile_plugin_async("review", args)
+                .await
+                .map_err(|e| e.to_string())?;
+            serde_json::from_str(
+                reply["content"]
+                    .as_str()
+                    .ok_or("Missing GitHub response.")?,
+            )
+            .map_err(|e| e.to_string())
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+async fn mobile_location(
+    locations: tauri::State<'_, tauri::plugin::PluginHandle<tauri::Wry>>,
+    request: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let title = request["action"] == "title";
+    let query = if request["action"] == "match" {
+        let query = request["query"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_lowercase();
+        if query.is_empty() || query.len() > 512 {
+            return Err("Expected a search term up to 512 bytes.".into());
+        }
+        Some((query, request["titles"] == true))
+    } else {
+        None
+    };
+    let reply: serde_json::Value = locations
+        .run_mobile_plugin_async("location", request)
+        .await
+        .map_err(|error| error.to_string())?;
+    if title {
+        // Use the desktop title rules without passing the document prefix to the WebView.
+        let prefix = reply["content"].as_str().unwrap_or_default();
+        return Ok(serde_json::json!(beepky_folders::page_title(
+            prefix.as_bytes()
+        )));
+    }
+    if let Some((query, titles)) = query {
+        let body = reply["content"].as_str().ok_or("Missing file content")?;
+        let snippet = beepky_folders::search_snippet(body, &query, true);
+        let title = if titles && snippet.is_some() {
+            beepky_folders::page_title(body.as_bytes())
+        } else {
+            None
+        };
+        return Ok(serde_json::json!({"snippet":snippet, "title":title}));
+    }
+    Ok(reply)
+}
+
 #[tauri::mobile_entry_point]
 pub fn run() {
     tauri::Builder::default()
+        .manage(Incoming::default())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![import_documents, export_document])
-        .run(tauri::generate_context!())
-        .expect("Failed to run Beepky");
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("locations")
+                .setup(|app, api| {
+                    app.manage(api.register_ios_plugin(init_beepky_locations)?);
+                    Ok(())
+                })
+                .build(),
+        )
+        .invoke_handler(tauri::generate_handler![
+            import_documents,
+            incoming_documents,
+            export_document,
+            mobile_github,
+            mobile_location
+        ])
+        .build(tauri::generate_context!())
+        .expect("Failed to build Beepky")
+        .run(|app, event| {
+            if app.state::<Incoming>().enqueue(&event)
+                && let Err(error) = app.emit("editor-action", "incoming")
+            {
+                eprintln!("Could not signal file open: {error}");
+            }
+        });
 }

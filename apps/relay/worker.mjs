@@ -198,20 +198,6 @@ async function mcp(request, env, ctx) {
   return transport.handleRequest(request);
 }
 
-function allowedCallback(uri, env) {
-  if (typeof uri !== "string") return false;
-  if (
-    env.ORIGIN === "http://127.0.0.1:18787" &&
-    /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):\d+\//.test(uri)
-  )
-    return true;
-  return (
-    uri.startsWith("https://") &&
-    Array.isArray(env.CALLBACKS) &&
-    env.CALLBACKS.includes(uri)
-  );
-}
-
 const escape = (value) =>
   String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 async function authorize(request, env) {
@@ -220,9 +206,8 @@ async function authorize(request, env) {
     const auth = await oauth.parseAuthRequest(request);
     if (!auth.codeChallenge || auth.codeChallengeMethod !== "S256")
       return new Response("PKCE S256 required.", { status: 400 });
-    if (!allowedCallback(auth.redirectUri, env))
-      return new Response("Callback not allowed.", { status: 403 });
     const details = await oauth.describeConsent(auth);
+    const host = new URL(auth.redirectUri).host;
     const { headers, handle } = await oauth.beginConsent(auth);
     headers.set("Content-Type", "text/html; charset=utf-8");
     headers.set(
@@ -234,7 +219,7 @@ async function authorize(request, env) {
     return new Response(
       `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect to Beepky</title>
       <style>body{color-scheme:light dark;font:17px/1.5 system-ui;max-width:28em;margin:8vh auto;padding:1em;overflow-wrap:anywhere}input,button{box-sizing:border-box;font:inherit;padding:.6em;border-radius:.7em;border:1px solid GrayText}input{display:block;width:100%;margin:.5em 0 1em}button{cursor:pointer}</style>
-      <h1>Connect to Beepky</h1><p>Callback: <strong>${escape(details.redirectHost)}</strong>${details.redirectIsLoopback ? " (local app, identity unknown)" : ""}. After continuing, return to Beepky to approve sharing on your device.</p>
+      <h1>Connect to Beepky</h1><p>Callback: <strong dir="ltr">${escape(host)}</strong>${details.redirectIsLoopback ? " (local app)" : ""}. Beepky hasn't verified the app. Check that this address matches your assistant’s sign-in, then confirm the same address in Beepky.</p>
       <p>Only continue if you started this connection. The client can read the selected draft and selection, and suggest or apply edits if enabled in Beepky, for up to one hour.</p>
       <form method="post" action="/authorize"><input type="hidden" name="handle" value="${escape(handle)}"><label>One-time code from Beepky<input name="pair" autocomplete="off" autocapitalize="none" maxlength="48" required></label><button name="decision" value="approve">Continue</button> <button name="decision" value="deny" formnovalidate>Cancel</button></form>`,
       { headers },
@@ -255,9 +240,7 @@ async function authorize(request, env) {
   });
   const callback = approved.request.redirectUri;
   const mode =
-    allowedCallback(callback, env) &&
-    /^[a-f0-9]{24}$/.test(room) &&
-    (await env.DRAFTS.getByName(room).claim());
+    /^[a-f0-9]{24}$/.test(room) && (await env.DRAFTS.getByName(room).claim());
   if (!mode)
     return new Response(
       "Invalid or expired code. Start the connection again.",
@@ -327,21 +310,11 @@ export default {
       },
       authorizeEndpoint: "/authorize",
       tokenEndpoint: "/token",
+      // OAuthProvider binds each client to its registered HTTPS or loopback
+      // callback (RFC 8252 permits a dynamic loopback port). No app allowlist.
       clientRegistrationEndpoint: "/register",
-      clientRegistrationCallback({ clientMetadata: { redirect_uris } }) {
-        if (
-          !Array.isArray(redirect_uris) ||
-          !redirect_uris.length ||
-          !redirect_uris.every((uri) => allowedCallback(uri, env))
-        )
-          return {
-            code: "invalid_redirect_uri",
-            description: "Callback not allowed.",
-          };
-      },
       async tokenExchangeCallback({ props: { room, callback } }) {
         if (
-          !allowedCallback(callback, env) ||
           !(await env.DRAFTS.getByName(room).requestApproval(
             new URL(callback).host,
           ))

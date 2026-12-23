@@ -2,8 +2,11 @@
 
 Run these commands at the repository root. Beepky (yellow keycap) uses `app.beepky.editor`. Beepky Preview (lavender keycap) uses `app.beepky.editor.preview`. Each has its own settings and folder grants. After switching from a prototype, add your locations again and reconnect any MCP clients with the new location IDs. Your original files and prototype data stay in place. The installed main executable is `/Applications/Beepky.app/Contents/MacOS/markdown-editor`.
 
+Complete the [editor parity checklist](../../docs/editor-parity.md#release-parity-checklist) for shared changes. Install Playwright Chromium once before the layout check.
+
 ```sh
 pnpm verify:editor
+pnpm test:editor:layouts
 pnpm release:local editor main patch --dry-run
 pnpm release:local editor preview patch --dry-run
 ```

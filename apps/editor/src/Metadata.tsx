@@ -118,6 +118,8 @@ export function Metadata({
           <textarea
             aria-label="YAML frontmatter"
             spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
             rows={10}
             placeholder={"title: Untitled\ntags: [notes, draft]"}
             value={text}
@@ -136,6 +138,8 @@ export function Metadata({
             <label key={start}>
               {key}
               <input
+                autoCapitalize="off"
+                autoCorrect="off"
                 value={changes[start] ?? raw}
                 onChange={(e) =>
                   setChanges({ ...changes, [start]: e.target.value })

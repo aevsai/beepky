@@ -10,7 +10,7 @@ type Pull = {
   body: string | null;
   user: Profile | null;
   head: { sha: string; ref: string };
-  base: { ref: string };
+  base: { ref: string; sha: string };
   changed_files: number;
 };
 type Comment = {
@@ -21,7 +21,7 @@ type Comment = {
   path?: string;
   line?: number;
 };
-type FileChange = { filename: string; patch?: string };
+type FileChange = { filename: string; patch?: string; changes: number };
 type List = { repo: string; base: string; pulls: Pull[] };
 type Detail = {
   repo: string;
@@ -63,7 +63,13 @@ export function GitHub({
   notify,
 }: {
   id: string;
-  project: Project;
+  project:
+    | Project
+    | {
+        branch: string;
+        account?: string;
+        request: <T>(request: Record<string, unknown>) => Promise<T>;
+      };
   photos?: boolean;
   togglePhotos: () => void;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -73,16 +79,21 @@ export function GitHub({
   const [detail, setDetail] = useState<Detail>();
   const [base, setBase] = useState("");
   const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
   const [body, setBody] = useState("");
   const [event, setEvent] = useState("comment");
   const [suggest, setSuggest] = useState<Suggestion>();
+  const remote = "request" in project;
+  const writable = !remote || !!project.account;
   const api = <T,>(kind: string, fields = {}) =>
-    git<T>(id, { kind: "github", request: { kind, ...fields } });
+    remote
+      ? project.request<T>({ kind, ...fields })
+      : git<T>(id, { kind: "github", request: { kind, ...fields } });
   async function load() {
     const items = await api<List>("list");
-    if (photos === undefined) togglePhotos();
+    if (!remote && photos === undefined) togglePhotos();
     setList(items);
-    setBase(items.base);
+    setBase((current) => current || items.base);
     setDetail(undefined);
     setSuggest(undefined);
     setBody("");
@@ -93,17 +104,17 @@ export function GitHub({
       throw Error("Origin changed. Reconnect to GitHub.");
     setDetail(next);
     setSuggest(undefined);
-    setBody("");
+    if (number !== detail?.pr.number) setBody("");
     setEvent("comment");
   }
-  const { head, branch, tip } = project;
+  const { branch } = project;
   const pr = detail?.pr;
   function post(kind: string, fields: Record<string, unknown>, action: string) {
-    if (!list) return;
+    if (!list || !writable) return;
     void run(async () => {
       if (
         !(await confirm(
-          `${action} on ${list.repo}${pr ? ` #${pr.number}` : ""}? This will be visible on GitHub.`,
+          `${action} on ${list.repo}${pr ? ` #${pr.number}` : ` (${branch} → ${base.trim()})`}${remote ? ` as @${project.account}` : ""}? This will be visible on GitHub.`,
           { title: "GitHub", okLabel: action, cancelLabel: "Cancel" },
         ))
       )
@@ -117,8 +128,10 @@ export function GitHub({
           ? `Created pull request #${result.number}.`
           : "Posted to GitHub.",
       );
-      setBody("");
-      setTitle("");
+      if (kind === "create") {
+        setTitle("");
+        setDescription("");
+      } else if (kind !== "suggest") setBody("");
       setSuggest(undefined);
       setEvent("comment");
       if (pr) await read(pr.number);
@@ -129,25 +142,35 @@ export function GitHub({
     return (
       <>
         <h3>GitHub pull requests</h3>
-        <p>
-          Connect to the GitHub.com repository configured as origin using your
-          signed-in GitHub CLI (gh). This loads pull requests and author photos
-          unless you’ve hidden them. No access token is stored by the editor.
-        </p>
+        {remote ? (
+          <p>
+            {writable
+              ? `Signed in as @${project.account}. Posting requires Pull requests write access. Unsaved drafts are not included.`
+              : "Read only. Connect with a token to post reviews or create pull requests."}
+          </p>
+        ) : (
+          <p>
+            Connect to the GitHub.com repository configured as origin using your
+            signed-in GitHub CLI (gh). This loads pull requests and author
+            photos unless you’ve hidden them. No access token is stored by the
+            editor.
+          </p>
+        )}
         <button
           className="md-primary"
-          disabled={!project.origin}
+          disabled={!remote && !project.origin}
           onClick={() => void run(load)}
         >
           Load pull requests
         </button>
-        {project.origin ? (
-          <button onClick={togglePhotos}>
-            {photos ? "Hide author photos" : "Load photos only"}
-          </button>
-        ) : (
-          <p>No origin configured.</p>
-        )}
+        {!remote &&
+          (project.origin ? (
+            <button onClick={togglePhotos}>
+              {photos ? "Hide author photos" : "Load photos only"}
+            </button>
+          ) : (
+            <p>No origin configured.</p>
+          ))}
       </>
     );
   if (!detail || !pr)
@@ -189,55 +212,68 @@ export function GitHub({
         {list.pulls.length === 30 && (
           <p>Showing the first 30 open pull requests.</p>
         )}
-        <details>
-          <summary>New pull request</summary>
-          {!head || tip !== head ? (
-            <p>Publish this working branch and check for updates first.</p>
-          ) : (
-            <>
-              <p>From {branch}</p>
-              <label>
-                Into branch
-                <input value={base} onChange={(e) => setBase(e.target.value)} />
-              </label>
-              <label>
-                Title
-                <input
-                  maxLength={240}
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+        {writable && (
+          <details>
+            <summary>New pull request</summary>
+            {!remote && (!project.head || project.tip !== project.head) ? (
+              <p>Publish this working branch and check for updates first.</p>
+            ) : (
+              <>
+                <p>From {branch}</p>
+                <label>
+                  Into branch
+                  <input
+                    value={base}
+                    onChange={(e) => setBase(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Title
+                  <input
+                    maxLength={240}
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                  />
+                </label>
+                <textarea
+                  rows={4}
+                  aria-label="Pull request description"
+                  placeholder="Describe your changes"
+                  maxLength={30000}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
                 />
-              </label>
-              <textarea
-                rows={4}
-                aria-label="Pull request description"
-                placeholder="Describe your changes"
-                maxLength={30000}
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-              />
-              <button
-                disabled={
-                  !base.trim() || base.trim() === branch || !title.trim()
-                }
-                onClick={() =>
-                  post(
-                    "create",
-                    { title, body, head: branch, base: base.trim() },
-                    "Create pull request",
-                  )
-                }
-              >
-                Create pull request
-              </button>
-            </>
-          )}
-        </details>
+                <button
+                  disabled={
+                    !base.trim() || base.trim() === branch || !title.trim()
+                  }
+                  onClick={() =>
+                    post(
+                      "create",
+                      {
+                        title,
+                        body: description,
+                        head: branch,
+                        base: base.trim(),
+                      },
+                      "Create pull request",
+                    )
+                  }
+                >
+                  Create pull request
+                </button>
+              </>
+            )}
+          </details>
+        )}
       </>
     );
   const partial =
     pr.changed_files > detail.files.length ||
-    detail.files.some((file) => !file.patch);
+    detail.files.some(
+      ({ patch, changes }) =>
+        !patch || patch.match(/^[+-]/gm)?.length !== changes,
+    );
   const number = pr.number;
   const revision = pr.head.sha;
   return (
@@ -281,8 +317,8 @@ export function GitHub({
       ) && <p>Showing up to 50 items of each kind.</p>}
       <h3>Changed files · {pr.changed_files}</h3>
       <p>
-        Choose a line on the new side to suggest a replacement. Patches are
-        excerpts, not complete files.
+        {writable && "Choose a line on the new side to suggest a replacement. "}
+        Patches are excerpts, not complete files.
       </p>
       {partial && (
         <p>
@@ -298,7 +334,7 @@ export function GitHub({
               {patchLines(file.patch).map(({ text, line }, i) => {
                 const active =
                   suggest?.path === file.filename && suggest.line === line;
-                return line ? (
+                return line && writable ? (
                   <span key={i}>
                     <button
                       title={`Suggest a change on line ${line}`}
@@ -334,6 +370,7 @@ export function GitHub({
                               {
                                 number,
                                 head: revision,
+                                base: pr.base.sha,
                                 path: file.filename,
                                 line,
                                 body: suggest.text,
@@ -360,45 +397,57 @@ export function GitHub({
           )}
         </details>
       ))}
-      <SelectField
-        label="Response"
-        value={event}
-        onChange={setEvent}
-        disabledValue={partial ? "APPROVE" : undefined}
-        options={{
-          comment: "Comment",
-          COMMENT: "Review",
-          APPROVE: "Approve",
-          REQUEST_CHANGES: "Request changes",
-        }}
-      />
-      <textarea
-        rows={4}
-        aria-label="Response to pull request"
-        maxLength={30000}
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-      />
-      <footer>
-        <button
-          disabled={event !== "APPROVE" && !body.trim()}
-          onClick={() =>
-            event === "comment"
-              ? post("comment", { number, body }, "Post comment")
-              : post(
-                  "review",
-                  { number, head: revision, event, body },
-                  event === "APPROVE"
-                    ? "Approve pull request"
-                    : event === "REQUEST_CHANGES"
-                      ? "Request changes"
-                      : "Post review",
-                )
-          }
-        >
-          Send to GitHub
-        </button>
-      </footer>
+      {writable ? (
+        <>
+          <SelectField
+            label="Response"
+            value={event}
+            onChange={setEvent}
+            disabledValue={partial ? "APPROVE" : undefined}
+            options={{
+              comment: "Comment",
+              COMMENT: "Review",
+              APPROVE: "Approve",
+              REQUEST_CHANGES: "Request changes",
+            }}
+          />
+          <textarea
+            rows={4}
+            aria-label="Response to pull request"
+            maxLength={30000}
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+          />
+          <footer>
+            <button
+              disabled={event === "APPROVE" ? partial : !body.trim()}
+              onClick={() =>
+                event === "comment"
+                  ? post("comment", { number, body }, "Post comment")
+                  : post(
+                      "review",
+                      {
+                        number,
+                        head: revision,
+                        base: pr.base.sha,
+                        event,
+                        body,
+                      },
+                      event === "APPROVE"
+                        ? "Approve pull request"
+                        : event === "REQUEST_CHANGES"
+                          ? "Request changes"
+                          : "Post review",
+                    )
+              }
+            >
+              Send to GitHub
+            </button>
+          </footer>
+        </>
+      ) : (
+        <p>Read only. Connect with a token to respond.</p>
+      )}
     </>
   );
 }

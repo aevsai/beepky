@@ -20,10 +20,12 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { DocumentEditor } from "./DocumentEditor";
 import { App } from "./App";
 import { MobileEditor } from "./MobileEditor";
+import { mobileLibrary } from "./mobile-library";
 import { ConflictReview } from "./GitDialog";
 import { selectedLines, teamTree } from "./Versions";
 import { patchLines } from "./GitHub";
 
+const noIncoming = { files: [], errors: [] };
 let menu: (event: { payload: string }) => void;
 vi.mock("@tauri-apps/api/app", () => ({ getVersion: vi.fn() }));
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: vi.fn() }));
@@ -55,7 +57,11 @@ beforeEach(() => {
     },
   );
   HTMLElement.prototype.scrollIntoView = vi.fn();
-  vi.mocked(invoke).mockReset();
+  vi.mocked(invoke)
+    .mockReset()
+    .mockImplementation(async (cmd) =>
+      cmd === "incoming_documents" ? noIncoming : undefined,
+    );
   vi.mocked(confirm).mockReset();
   vi.mocked(getVersion).mockReset().mockResolvedValue("1.0.0-preview");
   vi.mocked(check).mockReset().mockResolvedValue(null);
@@ -67,6 +73,7 @@ beforeEach(() => {
     this.open = true;
   };
   HTMLDialogElement.prototype.close = function () {
+    this.open = false;
     this.dispatchEvent(new Event("close"));
   };
 });
@@ -100,11 +107,18 @@ test("iOS opens the welcome note once and closes it without a discard prompt", a
 
 test("iOS exports the edited copy and keeps a cancelled save dirty", async () => {
   vi.mocked(invoke)
-    .mockResolvedValueOnce([["Note.md", "Before"], ["Other.md", "Second"]])
+    .mockResolvedValueOnce({ entries: [] })
+    .mockResolvedValueOnce([
+      ["Note.md", "Before"],
+      ["Other.md", "Second"],
+    ])
+    .mockResolvedValueOnce(noIncoming)
     .mockResolvedValueOnce(false)
     .mockResolvedValueOnce(true);
   render(<MobileEditor />);
-  const library = within(screen.getByRole("complementary", { name: "Library" }));
+  const library = within(
+    screen.getByRole("complementary", { name: "Library" }),
+  );
   fireEvent.click(library.getByLabelText("Open file"));
   await screen.findByText("Before");
   expect(invoke).toHaveBeenCalledWith("import_documents");
@@ -130,6 +144,988 @@ test("iOS exports the edited copy and keeps a cancelled save dirty", async () =>
   fireEvent.click(screen.getByText("New CSV"));
   await screen.findByRole("region", { name: "Untitled.csv" });
   expect(confirm).toHaveBeenCalledOnce();
+});
+
+test("iOS opens incoming copies after dialogs, retains dirty pages and never saves when sharing", async () => {
+  let files = [["Inbox.md", "# Imported"]];
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_documents") return { files, errors: [] };
+    if (cmd === "mobile_location") return { entries: [] };
+    throw Error(cmd);
+  });
+  render(<MobileEditor />);
+  await screen.findByRole("heading", { name: "Imported" });
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "Unpublished draft" },
+  });
+  await act(async () => fireEvent.click(screen.getByText("Share a copy…")));
+  expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
+    request: {
+      action: "share",
+      path: ["Inbox.md"],
+      content: "Unpublished draft",
+    },
+  });
+  expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Settings"));
+  files = [
+    ["Inbox.md", "# Another copy"],
+    ["Page.mdx", "# Source only"],
+  ];
+  await act(async () => menu({ payload: "incoming" }));
+  expect(screen.queryByText("Another copy")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Close settings"));
+  await screen.findByRole("heading", { name: "Another copy" });
+  expect(screen.queryByText("Save")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Previous page"));
+  await screen.findByText("Unpublished draft");
+  expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
+  expect(localStorage.workspace).not.toContain("Inbox.md");
+});
+
+test("mobile Command keys use the same search, Library, save and discard actions as touch", async () => {
+  vi.stubGlobal("innerWidth", 390);
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_documents") return noIncoming;
+    if (cmd === "mobile_location") return { entries: [] };
+    if (cmd === "import_documents") return [["Keys.md", "# External"]];
+    if (cmd === "export_document") return false;
+    throw Error(cmd);
+  });
+  const key = (key: string, extra = {}) =>
+    fireEvent.keyDown(window, { key, metaKey: true, ...extra });
+  render(<MobileEditor />);
+  await act(async () => key("o"));
+  await screen.findByRole("heading", { name: "External" });
+  key("e");
+  const drawer = screen.getByRole("dialog", { name: "Library" });
+  const row = within(drawer).getByText("Keys.md").closest("button")!;
+  drawer.getBoundingClientRect = row.getBoundingClientRect = () =>
+    new DOMRect(0, 0, 180, 44);
+  key("Meta");
+  await waitFor(() =>
+    expect(row.getAttribute("aria-keyshortcuts")).toBe("Meta+1"),
+  );
+  key("1");
+  fireEvent.keyUp(window, { key: "Meta" });
+  expect(drawer.hasAttribute("open")).toBe(false);
+  key("p");
+  expect(screen.getByRole("searchbox")).toBeTruthy();
+  key("F", { shiftKey: true });
+  expect(screen.getByText("Text").getAttribute("aria-pressed")).toBe("true");
+  key("f");
+  expect(screen.getByRole("search", { name: "Document" })).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Close find"));
+  key(",");
+  key("n");
+  expect(screen.queryByLabelText("Previous page")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Close settings"));
+  await act(async () => key("O", { shiftKey: true }));
+  expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
+    request: { action: "add" },
+  });
+  key("n", { repeat: true });
+  key("n", { isComposing: true });
+  key("n", { altKey: true });
+  expect(screen.queryByLabelText("Previous page")).toBeNull();
+  await act(async () => key("n"));
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "Unsaved via keyboard" },
+  });
+  await act(async () => key("s"));
+  expect(invoke).toHaveBeenLastCalledWith("export_document", {
+    name: "Untitled.md",
+    content: "Unsaved via keyboard",
+  });
+  vi.mocked(confirm).mockResolvedValue(false);
+  await act(async () => key("w"));
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(screen.getByDisplayValue("Unsaved via keyboard")).toBeTruthy();
+});
+
+test("mobile locations preserve drafts, check versions and disconnect without deleting files", async () => {
+  const root = { id: "files", name: "Notes" };
+  const previous = { id: "other", name: "Archive" };
+  const file = { name: "Roadmap.md", directory: false };
+  vi.mocked(invoke)
+    .mockResolvedValueOnce({ entries: [previous] })
+    .mockResolvedValueOnce(noIncoming)
+    .mockResolvedValueOnce({ entries: [previous, root], added: root.id })
+    .mockResolvedValueOnce({ entries: [{ name: "Plans", directory: true }] })
+    .mockResolvedValueOnce({ entries: [file] })
+    .mockResolvedValueOnce({ content: "Before", version: "one" });
+  render(<MobileEditor />);
+  const library = within(
+    screen.getByRole("complementary", { name: "Library" }),
+  );
+  const tap = async (label: string) =>
+    act(async () => {
+      fireEvent.click(await library.findByRole("button", { name: label }));
+    });
+  await library.findByText("Archive");
+  await tap("Add location…");
+  await tap("Plans");
+  await tap(file.name);
+  expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
+    request: { action: "read", id: "files", path: ["Plans", file.name] },
+  });
+  fireEvent.click(screen.getByText("Source"));
+  const field = await screen.findByLabelText("Markdown source");
+  fireEvent.change(field, { target: { value: "Edited" } });
+  const calls = vi.mocked(invoke).mock.calls.length;
+  await act(async () => fireEvent.click(library.getAllByText(file.name)[0]));
+  expect(invoke).toHaveBeenCalledTimes(calls);
+  vi.mocked(invoke).mockResolvedValueOnce(true);
+  await act(async () =>
+    fireEvent.keyDown(window, { key: "S", metaKey: true, shiftKey: true }),
+  );
+  expect(invoke).toHaveBeenLastCalledWith("export_document", {
+    name: file.name,
+    content: "Edited",
+  });
+  expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
+  vi.mocked(invoke).mockRejectedValueOnce("The original changed.");
+  await act(async () => fireEvent.click(screen.getByText("Save")));
+  expect(screen.getByText("The original changed.")).toBeTruthy();
+  expect(screen.getByDisplayValue("Edited")).toBe(field);
+  expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
+  vi.mocked(invoke).mockResolvedValueOnce({ version: "two" });
+  await act(async () => fireEvent.keyDown(window, { key: "s", metaKey: true }));
+  expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
+    request: {
+      action: "save",
+      id: "files",
+      path: ["Plans", file.name],
+      content: "Edited",
+      version: "one",
+    },
+  });
+  expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
+  fireEvent.change(field, { target: { value: "Local" } });
+  vi.mocked(invoke).mockResolvedValueOnce({ entries: [previous] });
+  await tap("Location settings for Notes");
+  vi.mocked(confirm).mockResolvedValueOnce(true);
+  await tap("Disconnect Notes");
+  expect(screen.queryByText("Save")).toBeNull();
+  expect(screen.getByDisplayValue("Local")).toBe(field);
+  expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
+    request: { action: "remove", id: "files" },
+  });
+  expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
+});
+
+test("mobile reuses location icons, writing settings and Markdown actions without desktop integrations", async () => {
+  const roots = [
+    { id: "first", name: "Notes" },
+    { id: "second", name: "Archive" },
+  ];
+  vi.mocked(invoke).mockImplementation(async (cmd) =>
+    cmd === "incoming_documents" ? noIncoming : { entries: roots },
+  );
+  const view = render(<MobileEditor />);
+  const icon = () => screen.findByLabelText("Change icon for Notes");
+  fireEvent.click(await icon());
+  expect(screen.queryByText("Install MCP…")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Choose logo"), {
+    target: { files: [new File(["x"], "icon.svg", { type: "image/svg+xml" })] },
+  });
+  expect((await screen.findByRole("alert")).textContent).toContain("PNG");
+  fireEvent.change(screen.getByLabelText("Emoji"), {
+    target: { value: "👩🏽‍💻 more" },
+  });
+  fireEvent.click(screen.getByText("Set emoji"));
+  expect((await icon()).textContent).toBe("👩🏽‍💻");
+  expect(screen.getByLabelText("Change icon for Archive").textContent).toBe("");
+  fireEvent.click(screen.getByLabelText("Settings"));
+  expect(screen.queryByText("Finder")).toBeNull();
+  expect(screen.queryByText("Updates")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Dark" }));
+  choose("Page width", "Wide");
+  choose("Text size", "Large");
+  fireEvent.click(screen.getByLabelText("Close settings"));
+  expect(invoke).toHaveBeenCalledTimes(2);
+  view.unmount();
+  render(<MobileEditor />);
+  expect((await icon()).textContent).toBe("👩🏽‍💻");
+  expect(document.documentElement.classList.contains("dark")).toBe(true);
+  expect(screen.getByRole("main").dataset).toMatchObject({
+    width: "Wide",
+    size: "Large",
+  });
+  fireEvent.click(await icon());
+  fireEvent.click(screen.getByText("Reset icon"));
+  expect((await icon()).textContent).toBe("");
+  fireEvent.click(await screen.findByText("Insert table"));
+  expect(await screen.findByRole("table")).toBeTruthy();
+});
+
+test("mobile GitHub review publishes only on confirmation and keeps conflicting work on pull", async () => {
+  const root = {
+    id: "repo",
+    name: "org/docs",
+    branch: "feature/docs",
+    account: "author",
+  };
+  const entry = { name: "Page.md", directory: false };
+  const path = ["notes", entry.name];
+  vi.mocked(invoke)
+    .mockResolvedValueOnce({ entries: [] })
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce(noIncoming)
+    .mockRejectedValueOnce("GitHub rejected the token.")
+    .mockResolvedValueOnce({ entries: [root], added: root.id })
+    .mockResolvedValueOnce({ entries: [{ name: "notes", directory: true }] })
+    .mockResolvedValueOnce({ entries: [entry] })
+    .mockResolvedValueOnce({ content: "Original", version: "one" });
+  const view = render(<MobileEditor />);
+  const library = within(
+    screen.getByRole("complementary", { name: "Library" }),
+  );
+  const add = library.getByText("Add GitHub repository…");
+  await act(async () => fireEvent.click(add));
+  expect(screen.queryByRole("alert")).toBeNull();
+  await act(async () => fireEvent.click(add));
+  expect(screen.getByRole("alert").textContent).toContain("rejected");
+  await act(async () => fireEvent.click(add));
+  fireEvent.click(await library.findByText("notes"));
+  fireEvent.click(await library.findByText(entry.name));
+  await screen.findByText("Original");
+  expect(screen.queryByText("Save")).toBeNull();
+  fireEvent.click(screen.getByText("Pin document"));
+  fireEvent.click(screen.getByText("Source"));
+  const field = screen.getByLabelText("Markdown source");
+  fireEvent.change(field, { target: { value: "Revised" } });
+  vi.mocked(invoke).mockResolvedValueOnce(true);
+  await act(async () => fireEvent.keyDown(window, { key: "s", metaKey: true }));
+  expect(invoke).toHaveBeenLastCalledWith("export_document", {
+    name: entry.name,
+    content: "Revised",
+  });
+  expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
+  const calls = vi.mocked(invoke).mock.calls.length;
+  fireEvent.click(screen.getByText("Review and push…"));
+  expect(screen.getByLabelText("Version comparison").textContent).toContain(
+    "Revised",
+  );
+  fireEvent.change(screen.getByLabelText("Commit message"), {
+    target: { value: "Edit notes" },
+  });
+  expect(invoke).toHaveBeenCalledTimes(calls);
+  vi.mocked(invoke).mockResolvedValueOnce({ version: "two" });
+  await act(async () => fireEvent.click(screen.getByText("Commit and push")));
+  expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
+    request: {
+      action: "save",
+      id: root.id,
+      path,
+      version: "one",
+      message: "Edit notes",
+      content: "Revised",
+    },
+  });
+  expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
+  fireEvent.change(field, { target: { value: "Unpublished" } });
+  fireEvent.click(screen.getByText("Review and push…"));
+  vi.mocked(invoke).mockRejectedValueOnce("Pull the latest version.");
+  await act(async () => fireEvent.click(screen.getByText("Commit and push")));
+  expect(screen.getByRole("alert").textContent).toContain("Pull");
+  expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
+    request: expect.objectContaining({ version: "two" }),
+  });
+  fireEvent.click(
+    within(screen.getByRole("dialog", { name: "Review changes" })).getByText(
+      "Cancel",
+    ),
+  );
+  vi.mocked(invoke).mockResolvedValueOnce({
+    version: "three",
+    content: "External change",
+  });
+  await act(async () => fireEvent.click(screen.getByText("Pull latest file…")));
+  expect(screen.getByDisplayValue("Unpublished")).toBe(field);
+  fireEvent.click(screen.getByText("Open latest"));
+  await screen.findByText("External change");
+  fireEvent.click(screen.getByLabelText("Previous page"));
+  await screen.findByText("Unpublished");
+  expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
+  expect(screen.queryByText("Review and push…")).toBeNull();
+  expect(localStorage.workspace).not.toContain("Unpublished");
+  view.unmount();
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_documents") return noIncoming;
+    const request = (args as { request: { action: string; path: string[] } })
+      .request;
+    if (request.action === "locations")
+      return { entries: [{ ...root, account: undefined }] };
+    if (request.action === "list")
+      return {
+        entries: request.path.length
+          ? [entry]
+          : [{ name: "notes", directory: true }],
+      };
+    if (request.action === "read")
+      return { content: "Read only", version: "three" };
+    throw Error(request.action);
+  });
+  render(<MobileEditor />);
+  fireEvent.click(
+    await within(
+      (await screen.findByText("Pinned")).closest("details")!,
+    ).findByTitle("org/docs · feature/docs/notes/Page.md"),
+  );
+  expect(
+    ((await screen.findByText("GitHub · Read only")) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
+  expect(invoke).toHaveBeenCalledWith("mobile_location", {
+    request: { action: "read", id: root.id, path },
+  });
+});
+
+test("mobile history restores to a draft, keeps unsaved work and uses the original blob on push", async () => {
+  const root = {
+    id: "repo",
+    name: "org/docs",
+    branch: "topic",
+    account: "author",
+  };
+  const path = ["Guide.md"];
+  const hash = "1".repeat(40);
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_documents") return noIncoming;
+    if (cmd !== "mobile_location") throw Error(cmd);
+    const { action } = (args as { request: { action: string } }).request;
+    if (action === "locations") return { entries: [root] };
+    if (action === "list")
+      return { entries: [{ name: path[0], directory: false }] };
+    if (action === "read")
+      return { content: "# Today", version: "original-blob" };
+    if (action === "history")
+      return {
+        history: [
+          {
+            hash,
+            subject: "Initial guide",
+            author: "Sam",
+            time: "1700000000",
+            paths: path,
+            total: 1,
+          },
+        ],
+      };
+    if (action === "snapshot")
+      return { content: "# Yesterday", version: "historic-blob" };
+    if (action === "save") return { version: "new-blob" };
+    throw Error(action);
+  });
+  render(<MobileEditor />);
+  fireEvent.click(await screen.findByLabelText("Expand org/docs · topic"));
+  fireEvent.click(await screen.findByText("Guide.md"));
+  await screen.findByRole("heading", { name: "Today" });
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "Unsaved alternative" },
+  });
+  fireEvent.click(screen.getByText("Version history…"));
+  const dialog = within(
+    screen.getByRole("dialog", { name: "Version history" }),
+  );
+  fireEvent.click(await dialog.findByText("Initial guide"));
+  await dialog.findByText("Restore as draft");
+  expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
+    request: { action: "snapshot", id: root.id, path, version: hash },
+  });
+  const diff = dialog.getByLabelText("Version comparison");
+  expect(diff.querySelector("ins")?.textContent).toContain("Unsaved");
+  expect(diff.textContent).toContain("Yesterday");
+  fireEvent.click(dialog.getByText("Preview"));
+  await dialog.findByRole("heading", { name: "Yesterday" });
+  fireEvent.click(dialog.getByText("Restore as draft"));
+  await screen.findByRole("heading", { name: "Yesterday" });
+  expect(invoke).not.toHaveBeenCalledWith("mobile_location", {
+    request: expect.objectContaining({ action: "save" }),
+  });
+  expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Previous page"));
+  await screen.findByText("Unsaved alternative");
+  expect(screen.queryByText("Review and push…")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Next page"));
+  fireEvent.click(screen.getByText("Review and push…"));
+  await act(async () => fireEvent.click(screen.getByText("Commit and push")));
+  expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
+    request: expect.objectContaining({
+      action: "save",
+      path,
+      version: "original-blob",
+      content: "# Yesterday",
+    }),
+  });
+  expect(localStorage.workspace).not.toContain("Unsaved alternative");
+  expect(localStorage.workspace).not.toContain("Yesterday");
+});
+
+test("mobile uses the shared pull request review with explicit confirmation and anonymous read-only access", async () => {
+  const root = { id: "repo", name: "org/docs", branch: "topic" };
+  const pr = {
+    number: 3,
+    title: "New guide",
+    user: { login: "writer", id: 1 },
+    head: { ref: "topic", sha: "1".repeat(40) },
+    base: { ref: "main", sha: "2".repeat(40) },
+    changed_files: 1,
+  };
+  const posts: unknown[] = [];
+  let changes = 2;
+  let signedIn = false;
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_documents") return noIncoming;
+    const { request } = args as { request: { action: string; kind: string } };
+    if (cmd === "mobile_location") {
+      if (request.action === "locations")
+        return {
+          entries: [{ ...root, account: signedIn ? "author" : undefined }],
+        };
+      if (request.action === "list")
+        return { entries: [{ name: "Guide.md", directory: false }] };
+      if (request.action === "read")
+        return { content: "# Current guide", version: "sha" };
+      if (request.action === "history") return { history: [] };
+    }
+    if (cmd !== "mobile_github") throw Error(cmd);
+    if (request.kind === "list")
+      return { repo: root.name, base: "main", pulls: [pr] };
+    if (request.kind === "read")
+      return {
+        repo: root.name,
+        pr,
+        comments: [{ user: pr.user, id: 5, body: "Ready to review" }],
+        reviews: [],
+        inline: [],
+        files: [
+          { filename: "Guide.md", changes, patch: "@@ -1 +1 @@\n-Old\n+New" },
+        ],
+      };
+    posts.push(request);
+    if (request.kind === "suggest")
+      throw Error("The pull request changed. Review the latest version first.");
+    return {};
+  });
+  async function load() {
+    const view = render(<MobileEditor />);
+    fireEvent.click(await screen.findByLabelText("Expand org/docs · topic"));
+    fireEvent.click(await screen.findByText("Guide.md"));
+    await screen.findByRole("heading", { name: "Current guide" });
+    fireEvent.click(screen.getByText("Version history…"));
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Version history" }),
+    );
+    await dialog.findByText("No versions here yet.");
+    fireEvent.click(dialog.getByText("Pull requests"));
+    fireEvent.click(dialog.getByText("Load pull requests"));
+    await dialog.findByText("#3 · New guide");
+    return { view, dialog };
+  }
+  const guest = await load();
+  expect(guest.dialog.queryByText("New pull request")).toBeNull();
+  fireEvent.click(guest.dialog.getByText("#3 · New guide"));
+  await guest.dialog.findByText("Ready to review");
+  expect(guest.dialog.queryByText("Send to GitHub")).toBeNull();
+  expect(guest.dialog.queryByTitle("Suggest a change on line 1")).toBeNull();
+  guest.view.unmount();
+  localStorage.clear();
+  localStorage.setItem("welcomed", "true");
+  signedIn = true;
+  const { dialog } = await load();
+  fireEvent.click(dialog.getByText("New pull request"));
+  fireEvent.change(dialog.getByLabelText("Title"), {
+    target: { value: "My PR" },
+  });
+  vi.mocked(confirm).mockResolvedValueOnce(false).mockResolvedValue(true);
+  await act(async () =>
+    fireEvent.click(dialog.getByText("Create pull request")),
+  );
+  expect(posts).toEqual([]);
+  expect(confirm).toHaveBeenCalledWith(
+    expect.stringContaining("org/docs (topic → main) as @author"),
+    expect.anything(),
+  );
+  await act(async () =>
+    fireEvent.click(dialog.getByText("Create pull request")),
+  );
+  expect(posts[0]).toMatchObject({
+    kind: "create",
+    repo: root.name,
+    head: "topic",
+    base: "main",
+    title: "My PR",
+  });
+  fireEvent.click(dialog.getByText("#3 · New guide"));
+  await dialog.findByText("Ready to review");
+  fireEvent.change(dialog.getByLabelText("Response to pull request"), {
+    target: { value: "Looks good" },
+  });
+  await act(async () => fireEvent.click(dialog.getByText("Send to GitHub")));
+  expect(posts[1]).toMatchObject({
+    kind: "comment",
+    repo: root.name,
+    number: 3,
+    body: "Looks good",
+  });
+  fireEvent.click(dialog.getByText("Guide.md"));
+  fireEvent.click(dialog.getByTitle("Suggest a change on line 1"));
+  fireEvent.change(dialog.getByLabelText("Suggested replacement"), {
+    target: { value: "Better" },
+  });
+  fireEvent.click(dialog.getByText("Post suggestion"));
+  await dialog.findByRole("alert");
+  expect(posts[2]).toMatchObject({
+    kind: "suggest",
+    repo: root.name,
+    head: pr.head.sha,
+    base: pr.base.sha,
+    path: "Guide.md",
+    number: 3,
+    line: 1,
+    body: "Better",
+  });
+  expect(dialog.getByDisplayValue("Better")).toBeTruthy();
+  fireEvent.click(dialog.getByText("Cancel"));
+  choose("Response", "Approve");
+  changes = 3;
+  await act(async () => fireEvent.click(dialog.getByText("Send to GitHub")));
+  expect(posts[3]).toMatchObject({
+    kind: "review",
+    event: "APPROVE",
+    head: pr.head.sha,
+    base: pr.base.sha,
+    number: 3,
+  });
+  await dialog.findByText(/Some patches are unavailable/);
+  const response = dialog.getByRole("combobox", { name: "Response" });
+  fireEvent.keyDown(response, { key: "ArrowDown" });
+  expect(
+    dialog
+      .getByRole("option", { name: "Approve" })
+      .getAttribute("aria-disabled"),
+  ).toBe("true");
+  expect(posts).toHaveLength(4);
+});
+
+test("mobile follows relative links only within the linked location", async () => {
+  const root = { id: "root", name: "Docs" };
+  vi.mocked(invoke)
+    .mockResolvedValueOnce({ entries: [root] })
+    .mockResolvedValueOnce(noIncoming)
+    .mockResolvedValueOnce({
+      entries: [{ name: "start.md", directory: false }],
+    })
+    .mockResolvedValueOnce({
+      content: "[Outside](../no.md) [Next](folder/next.md#section)",
+      version: "1",
+    })
+    .mockResolvedValueOnce({ content: "# Section", version: "2" })
+    .mockResolvedValueOnce({
+      entries: [{ name: "next.md", directory: false }],
+    });
+  render(<MobileEditor />);
+  fireEvent.click(await screen.findByText("Docs"));
+  fireEvent.click(await screen.findByText("start.md"));
+  fireEvent.click(await screen.findByText("Outside"));
+  expect((await screen.findByRole("alert")).textContent).toContain("outside");
+  expect(invoke).toHaveBeenCalledTimes(4);
+  fireEvent.click(screen.getByText("Next"));
+  await screen.findByRole("heading", { name: "Section" });
+  expect(invoke).toHaveBeenCalledWith("mobile_location", {
+    request: { action: "read", id: root.id, path: ["folder", "next.md"] },
+  });
+});
+
+test("mobile searches saved text and paths, resolves scoped wiki links and loads only granted images", async () => {
+  vi.stubGlobal("innerWidth", 390);
+  // Vitest's jsdom atob delegates to itself on Node 22.
+  vi.stubGlobal("atob", (data: string) => {
+    expect(data).toBe("AQI=");
+    return "\x01\x02";
+  });
+  const revoke = vi.fn();
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL = (blob: Blob) => `blob:${blob.type}`;
+      static revokeObjectURL = revoke;
+    },
+  );
+  const roots = [
+    { id: "docs", name: "Notes" },
+    { id: "repo", name: "team/repo", branch: "main" },
+  ];
+  const tree: Record<string, string[]> = {
+    "": ["guide", "reference"],
+    guide: ["start.md", "local.md", "a", "b"],
+    "guide/a": ["choice.md"],
+    "guide/b": ["choice.mdx"],
+    reference: ["local.md", "other.markdown"],
+  };
+  const reads: string[] = [];
+  const images: string[][] = [];
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_documents") return noIncoming;
+    expect(cmd).toBe("mobile_location");
+    const { action, id, path } = (
+      args as { request: { action: string; id: string; path: string[] } }
+    ).request;
+    if (action === "locations") return { entries: roots };
+    const key = path.join("/");
+    if (action === "list")
+      return {
+        entries: (id === "repo" ? ["start.md"] : tree[key]).map((name) => ({
+          name,
+          directory: !name.includes("."),
+        })),
+      };
+    if (action === "image") {
+      images.push(path);
+      return { content: "AQI=" };
+    }
+    if (action === "match")
+      return key === "guide/start.md" ? { snippet: "the little fox" } : {};
+    if (action === "read") {
+      reads.push(`${id}/${key}`);
+      return {
+        version: "1",
+        content:
+          key === "guide/start.md"
+            ? "the little fox\n\n[[local]] [[choice|Choose]] [[other]]\n\n![Map](../images/road%20map.png)\n\n![Invalid](../../hidden.jpg)"
+            : `# ${key}`,
+      };
+    }
+    throw Error(action);
+  });
+  render(<MobileEditor />);
+  await screen.findByText("Save as new file…");
+  fireEvent.click(screen.getByText("Search locations…"));
+  const input = screen.getByRole("searchbox");
+  fireEvent.change(input, { target: { value: "start" } });
+  expect(await screen.findByTitle("team/repo · main/start.md")).toBeTruthy();
+  expect(screen.getByTitle("Notes/guide/start.md")).toBeTruthy();
+  expect(reads).toEqual([]);
+  fireEvent.click(screen.getByLabelText("Search locations"));
+  fireEvent.change(input, { target: { value: "fox" } });
+  await screen.findByText(/GitHub supports file/);
+  expect(invoke).not.toHaveBeenCalledWith("mobile_location", {
+    request: expect.objectContaining({ action: "match", id: "repo" }),
+  });
+  fireEvent.click(screen.getByRole("option"));
+  await waitFor(() =>
+    expect(
+      document.querySelector(".editor-search-match-active")?.textContent,
+    ).toBe("fox"),
+  );
+  expect((await screen.findByAltText("Map")).getAttribute("src")).toBe(
+    "blob:image/png",
+  );
+  expect(images).toEqual([["images", "road map.png"]]);
+  fireEvent.click(screen.getByText("Choose"));
+  const picker = within(
+    await screen.findByRole("dialog", { name: "Search workspace" }),
+  );
+  await picker.findByTitle("Notes/guide/b/choice.mdx");
+  expect(picker.getAllByRole("option")).toHaveLength(2);
+  fireEvent.click(picker.getByTitle("Notes/guide/a/choice.md"));
+  await screen.findByRole("heading", { name: "guide/a/choice.md" });
+  expect(revoke).toHaveBeenCalledWith("blob:image/png");
+  fireEvent.click(screen.getByLabelText("Previous page"));
+  fireEvent.click(await screen.findByText("local"));
+  await screen.findByRole("heading", { name: "guide/local.md" });
+  fireEvent.click(screen.getByLabelText("Previous page"));
+  fireEvent.click(screen.getByLabelText("Previous page"));
+  fireEvent.click(await screen.findByText("other"));
+  await screen.findByRole("heading", { name: "reference/other.markdown" });
+  expect(reads).toEqual([
+    "docs/guide/start.md",
+    "docs/guide/a/choice.md",
+    "docs/guide/local.md",
+    "docs/reference/other.markdown",
+  ]);
+});
+
+test("mobile search stops stale scans and reports incomplete results instead of guessing a wiki target", async () => {
+  const source = mobileLibrary([
+    { id: "repo", name: "org/docs", branch: "main" },
+  ]);
+  const options = {
+    id: "repo",
+    query: "page",
+    files: true,
+    wikiFrom: "index.md",
+  };
+  const controller = new AbortController();
+  const folders = Array.from({ length: 10 }, (_, i) => ({
+    name: `folder${i}`,
+    directory: true,
+  }));
+  vi.mocked(invoke).mockImplementation(async (_, args) => {
+    const { path } = (args as { request: { path: string[] } }).request;
+    if (!path.length) {
+      controller.abort();
+      return { entries: folders };
+    }
+    return {
+      entries:
+        path[0] === "folder0" ? [{ name: "page.md", directory: false }] : [],
+    };
+  });
+  await expect(
+    source.search({ ...options, signal: controller.signal }),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(await source.search(options)).toEqual({
+    entries: [{ path: "folder0/page.md", directory: false }],
+    truncated: true,
+  });
+  expect(invoke).toHaveBeenCalledTimes(8);
+});
+
+test("mobile creates a linked copy without overwriting or retargeting the draft and detects external changes", async () => {
+  const root = { id: "files", name: "Notes" };
+  const original = "My unsaved draft";
+  const created: string[] = [];
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_documents") return noIncoming;
+    const { action, path, content } = (
+      args as { request: { action: string; path: string[]; content: string } }
+    ).request;
+    if (action === "locations")
+      return {
+        entries: [root, { id: "repo", name: "team/docs", branch: "main" }],
+      };
+    if (action === "list") return { entries: [] };
+    if (action === "create") {
+      created.push(path.join("/"));
+      if (path[0] === "taken.md") throw Error("Already exists");
+      expect(content).toBe(original);
+      return { version: "one" };
+    }
+    if (action === "version") return { version: "two" };
+    if (action === "read") return { content: "From Files", version: "two" };
+    throw Error(action);
+  });
+  render(<MobileEditor />);
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: original },
+  });
+  fireEvent.click(await screen.findByText("Save as new file…"));
+  const dialog = within(
+    screen.getByRole("dialog", { name: "Save as new file" }),
+  );
+  expect(dialog.getAllByRole("option")).toHaveLength(1);
+  const create = (value: string) => {
+    fireEvent.change(dialog.getByRole("textbox"), { target: { value } });
+    fireEvent.click(dialog.getByText("Create file"));
+  };
+  create("../escape.md");
+  await dialog.findByText(/Enter a relative path/);
+  create("taken.md");
+  await dialog.findByText(/Already exists/);
+  create("nested/new.md");
+  await screen.findByRole("region", { name: "new.md" });
+  expect(created).toEqual(["taken.md", "nested/new.md"]);
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "Later edit" },
+  });
+  fireEvent(document, new Event("visibilitychange"));
+  await screen.findByText(/This file changed in Files/);
+  expect(screen.getByDisplayValue("Later edit")).toBeTruthy();
+  fireEvent.click(screen.getByText("Reload from Files…"));
+  fireEvent.click(await screen.findByText("Open latest"));
+  await screen.findByText("From Files");
+  fireEvent.click(screen.getByLabelText("Previous page"));
+  await screen.findByText("Later edit");
+  fireEvent.click(screen.getByLabelText("Previous page"));
+  await screen.findByText(original);
+  expect(screen.queryByLabelText("Show folders")).toBeNull();
+  expect(localStorage.workspace).not.toContain(original);
+});
+
+test("mobile shares the documentation tree, compact folders and book resume without losing drafts", async () => {
+  const root = { id: "native", name: "Notes" };
+  const tree: Record<string, string[]> = {
+    "": ["shelf", "empty", "loose.md"],
+    empty: [],
+    shelf: ["manual"],
+    "shelf/manual": [
+      "10-end.md",
+      "02-setup.md",
+      "01-start.md",
+      "index.md",
+      "examples",
+    ],
+    "shelf/manual/examples": ["sample.md"],
+  };
+  const reads: string[] = [];
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_documents") return noIncoming;
+    if (cmd !== "mobile_location") throw Error(cmd);
+    const { action, id, path } = (
+      args as { request: { action: string; id: string; path: string[] } }
+    ).request;
+    if (action === "locations") return { entries: [root] };
+    if (id !== root.id) throw Error("Wrong root");
+    if (action === "remove") return { entries: [] };
+    const key = path.join("/");
+    if (action === "list")
+      return {
+        entries: tree[key].map((name) => ({
+          name,
+          directory: !name.endsWith(".md"),
+        })),
+      };
+    if (action === "title")
+      return path.at(-1) === "01-start.md" ? "Welcome aboard" : null;
+    if (action === "read") {
+      reads.push(key);
+      return { content: `# Reading ${key}`, version: "v1" };
+    }
+    throw Error(action);
+  });
+  const view = render(<MobileEditor />);
+  const locations = () => within(screen.getByLabelText("Locations"));
+  fireEvent.click(await screen.findByLabelText("Expand Notes"));
+  await locations().findByText("empty");
+  fireEvent.click(
+    screen.getByLabelText("Hide folders without Markdown, MDX or CSV files"),
+  );
+  await locations().findByTitle("Notes/shelf/manual");
+  expect(locations().queryByText("empty")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Documentation view"));
+  fireEvent.click(screen.getByLabelText("Expand manual"));
+  const first = await locations().findByText("Welcome aboard");
+  expect(reads).toEqual([]);
+  fireEvent.click(first);
+  await screen.findByText("Reading shelf/manual/01-start.md");
+  const book = within(await screen.findByLabelText("Documentation"));
+  expect(
+    book
+      .getAllByRole("button")
+      .filter((b) => b.hasAttribute("data-nav-item"))
+      .map((b) => b.textContent),
+  ).toEqual(["index", "Welcome aboard", "setup", "end", "examples"]);
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "Still editing" },
+  });
+  fireEvent.click(book.getByLabelText("Expand examples"));
+  fireEvent.click(await book.findByText("sample"));
+  const sample = await screen.findByText(
+    "Reading shelf/manual/examples/sample.md",
+  );
+  const panel = sample.closest(".md-prose")!;
+  panel.scrollTop = 207;
+  fireEvent.scroll(panel);
+  fireEvent.click(book.getByText("Welcome aboard"));
+  await screen.findByText("Still editing");
+  expect(reads).toHaveLength(2);
+  fireEvent.click(book.getByText("sample"));
+  await screen.findByText("Reading shelf/manual/examples/sample.md");
+  expect(localStorage.workspace).not.toContain("Still editing");
+  expect(JSON.parse(localStorage.workspace).books).toEqual([
+    {
+      id: root.id,
+      path: "shelf/manual",
+      page: "shelf/manual/examples/sample.md",
+    },
+  ]);
+  view.unmount();
+  render(<MobileEditor />);
+  fireEvent.click(await screen.findByTitle("Notes/shelf/manual"));
+  const resumed = await screen.findByText(
+    "Reading shelf/manual/examples/sample.md",
+  );
+  await waitFor(() =>
+    expect(resumed.closest(".md-prose")!.scrollTop).toBe(207),
+  );
+  expect(screen.getByLabelText("Documentation")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Location settings for Notes"));
+  vi.mocked(confirm).mockResolvedValueOnce(true);
+  fireEvent.click(screen.getByLabelText("Disconnect Notes"));
+  await waitFor(() =>
+    expect(JSON.parse(localStorage.workspace).books).toEqual([]),
+  );
+  expect(JSON.parse(localStorage.workspace).expanded).toEqual({});
+  expect(
+    screen.getByText("Reading shelf/manual/examples/sample.md"),
+  ).toBeTruthy();
+});
+
+test("mobile Library limits GitHub scans and isolates cached titles by location", async () => {
+  const roots = ["main", "draft"].map((branch) => ({
+    id: branch,
+    name: "org/docs",
+    branch,
+  }));
+  const source = mobileLibrary(roots);
+  const folders = Array.from({ length: 10 }, (_, i) => ({
+    name: `folder${i}`,
+    directory: true,
+  }));
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    expect(command).toBe("mobile_location");
+    const { action, id, path } = (
+      args as { request: { action: string; id: string; path: string[] } }
+    ).request;
+    if (action === "title") return id;
+    if (action !== "list") throw Error(action);
+    return { entries: path.length ? [] : folders };
+  });
+  expect((await source.list("main", "", true, false)).entries).toHaveLength(10);
+  expect(invoke).toHaveBeenCalledTimes(1);
+  const filtered = await source.list("main", "", true, true);
+  expect(invoke).toHaveBeenCalledTimes(9);
+  expect(filtered.truncated).toBe(true);
+  expect(filtered.entries.map((entry) => entry.path)).toEqual([
+    "folder8",
+    "folder9",
+  ]);
+  expect(await source.title("main", "note.md")).toBe("main");
+  expect(await source.title("draft", "note.md")).toBe("draft");
+  expect(await source.title("main", "note.md")).toBe("main");
+  expect(invoke).toHaveBeenCalledTimes(11);
+});
+
+test("iPhone opens README only on a name tap; breadcrumbs and refresh just reveal the tree", async () => {
+  vi.stubGlobal("innerWidth", 390);
+  const root = { id: "repo", name: "org/docs", branch: "main" };
+  const entry = { name: "README.md", directory: false };
+  vi.mocked(invoke)
+    .mockResolvedValueOnce({ entries: [root] })
+    .mockResolvedValueOnce(noIncoming)
+    .mockResolvedValueOnce({ entries: [entry] })
+    .mockResolvedValueOnce({ content: "# Home", version: "one" })
+    .mockResolvedValueOnce({ entries: [entry] });
+  render(<MobileEditor />);
+  fireEvent.click(screen.getByLabelText("Show library"));
+  fireEvent.click(await screen.findByLabelText("Expand org/docs · main"));
+  await waitFor(() =>
+    expect(screen.queryByLabelText("Collapse org/docs · main")).toBeNull(),
+  );
+  expect(invoke).toHaveBeenCalledTimes(3);
+  fireEvent.click(screen.getByTitle("org/docs · main"));
+  await screen.findByRole("heading", { name: "Home" });
+  fireEvent.click(screen.getByText("Source"));
+  const draft = screen.getByLabelText("Markdown source");
+  fireEvent.change(draft, { target: { value: "Unsaved README" } });
+  fireEvent.click(
+    within(document.getElementById("mobile-folders")!).getByText(
+      "org/docs · main",
+    ),
+  );
+  fireEvent.click(await screen.findByLabelText("Refresh locations"));
+  await waitFor(() => expect(invoke).toHaveBeenCalledTimes(5));
+  expect(screen.getByDisplayValue("Unsaved README")).toBe(draft);
 });
 
 test("mobile MCP restricts access to one page and checks permissions and revisions", async () => {
@@ -265,7 +1261,50 @@ test("mobile MCP restricts access to one page and checks permissions and revisio
   live.send.mockClear();
   live.receive({ token: "late", name: "current_document", args: {} });
   expect(live.send).not.toHaveBeenCalled();
-  expect(invoke).not.toHaveBeenCalled();
+  expect(vi.mocked(invoke).mock.calls).toEqual([
+    ["mobile_location", { request: { action: "locations" } }],
+    ["incoming_documents"],
+  ]);
+});
+
+test("mobile editing follows keyboard pans without double-counting scroll or chasing pinch zoom", async () => {
+  const viewport = Object.assign(new EventTarget(), {
+    height: window.innerHeight,
+    pageTop: 0,
+    scale: 1,
+  });
+  vi.stubGlobal("visualViewport", viewport);
+  const { unmount } = render(<MobileEditor />);
+  fireEvent.click(screen.getByText("Source"));
+  const field = await screen.findByLabelText("Markdown source");
+  fireEvent.change(field, { target: { value: "draft" } });
+  expect(field.getAttribute("autocorrect")).toBe("off");
+  const root = document.documentElement;
+  viewport.height -= 320;
+  viewport.dispatchEvent(new Event("resize"));
+  expect(root.hasAttribute("data-keyboard")).toBe(true);
+  expect(root.style.getPropertyValue("--visual-bottom")).toBe("320px");
+  vi.stubGlobal("scrollY", 60);
+  viewport.pageTop = 108;
+  viewport.dispatchEvent(new Event("scroll"));
+  expect(root.style.getPropertyValue("--visual-top")).toBe("48px");
+  expect(root.style.getPropertyValue("--visual-bottom")).toBe("272px");
+  viewport.scale = 2;
+  viewport.height /= 2;
+  viewport.dispatchEvent(new Event("resize"));
+  expect(root.style.getPropertyValue("--visual-bottom")).toBe("272px");
+  Object.assign(viewport, {
+    scale: 1,
+    height: window.innerHeight,
+    pageTop: 60,
+  });
+  window.dispatchEvent(new Event("scroll"));
+  expect(root.hasAttribute("data-keyboard")).toBe(false);
+  expect(root.style.getPropertyValue("--visual-bottom")).toBe("0px");
+  expect(screen.getByDisplayValue("draft")).toBe(field);
+  unmount();
+  viewport.dispatchEvent(new Event("resize"));
+  expect(root.style.getPropertyValue("--visual-top")).toBe("");
 });
 
 test("the mobile library resizes without replacing the editor", () => {
@@ -275,7 +1314,9 @@ test("the mobile library resizes without replacing the editor", () => {
   const start = String(Math.round(window.innerWidth * 0.3));
   expect(divider.getAttribute("aria-valuenow")).toBe(start);
   fireEvent.keyDown(divider, { key: "End" });
-  expect(divider.getAttribute("aria-valuenow")).toBe(String(Math.round(window.innerWidth * 0.6)));
+  expect(divider.getAttribute("aria-valuenow")).toBe(
+    String(Math.round(window.innerWidth * 0.6)),
+  );
   fireEvent.doubleClick(divider);
   expect(divider.getAttribute("aria-valuenow")).toBe(start);
   expect(screen.getByRole("region", { name: "Untitled.md" })).toBe(editor);
@@ -727,88 +1768,125 @@ test("script excerpts highlight, edit and paste as literal fenced code without r
   );
 });
 
-test("MDX opens as source and saves prose without changing JSX, imports or line endings", async () => {
-  const root = { id: "blog", path: "/blog" };
-  const path = "post.MDX";
-  const content = [
-    "---",
-    "title: A walk",
-    "---",
-    "import Map from './Map'",
-    "",
-    "# Hello",
-    "<Map points={[1, 2]} />",
-    "{post.date}",
-    "",
-  ].join("\r\n");
-  vi.mocked(invoke).mockImplementation(async (cmd) => {
-    if (cmd === "incoming_files") return [{ root, path }];
-    if (cmd === "folder_files") return { content, version: "v1" };
-    if (cmd === "save_folder_file") return { version: "v2" };
-    throw Error(cmd);
-  });
-  render(<App />);
-  const field = await screen.findByLabelText("MDX source");
-  const source = content.replaceAll("\r\n", "\n");
-  expect((field as HTMLTextAreaElement).value).toBe(source);
-  expect(screen.queryByTitle("Return to editor")).toBeNull();
-  fireEvent.change(field, {
-    target: { value: source.replace("Hello", "Welcome") },
-  });
-  fireEvent.click(screen.getByTitle("Save (⌘S)"));
-  await waitFor(() =>
-    expect(invoke).toHaveBeenCalledWith("save_folder_file", {
-      id: root.id,
-      path,
-      version: "v1",
-      content: content.replace("Hello", "Welcome"),
-    }),
+// Run the same editing scenarios through the actual shells. Only the native
+// handoff and persistence contracts differ: a file grant vs an imported copy.
+const shells = ["desktop", "iPhone", "iPad"] as const;
+function openDocument(
+  platform: (typeof shells)[number],
+  path: string,
+  content: string,
+) {
+  const desktop = platform === "desktop";
+  const root = { id: "folder", path: "/project" };
+  vi.stubGlobal(
+    "innerWidth",
+    desktop ? 1110 : platform === "iPhone" ? 390 : 834,
   );
-  await screen.findByText("Saved");
-});
-
-test("CSV edits preserve literal text, quoting, BOM, newlines and file version", async () => {
-  const root = { id: "data", path: "/reports" };
-  const path = "shoot.CSV";
-  const content =
-    '\ufeff"Name",Notes,ID\r\n"A, B","line one\r\n""two""",001\r\n<script>,=SUM(A1),**bold**\r\n';
   vi.mocked(invoke).mockImplementation(async (cmd) => {
-    if (cmd === "incoming_files") return [{ root, path }];
-    if (cmd === "folder_files") return { content, version: "v1" };
-    if (cmd === "save_folder_file") return { version: "v2" };
+    if (desktop) {
+      if (cmd === "incoming_files") return [{ root, path }];
+      if (cmd === "folder_files") return { content, version: "v1" };
+      if (cmd === "save_folder_file") return { version: "v2" };
+      if (cmd === "markdown_default") return false;
+    } else {
+      if (cmd === "mobile_location") return { entries: [] };
+      if (cmd === "incoming_documents")
+        return { files: [[path, content]], errors: [] };
+      if (cmd === "export_document") return true;
+    }
     throw Error(cmd);
   });
-  render(<App />);
-  const grid = (await screen.findByLabelText("CSV table")) as HTMLElement & {
-    editor: import("@beepky/ui/rich-editor").RichEditorInstance;
+  render(desktop ? <App /> : <MobileEditor />);
+  return async (edited: string) => {
+    const dirty = () =>
+      desktop
+        ? screen.queryByText("Unsaved")
+        : screen.queryByLabelText("Unsaved changes");
+    expect(dirty()).toBeTruthy();
+    expect(localStorage.workspace).not.toContain(JSON.stringify(edited));
+    await act(async () =>
+      fireEvent.click(screen.getByText(desktop ? "Save" : "Save copy")),
+    );
+    await waitFor(() => expect(dirty()).toBeNull());
+    if (desktop) {
+      expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+        id: root.id,
+        path,
+        version: "v1",
+        content: edited,
+      });
+      expect(screen.getByText("Saved")).toBeTruthy();
+    } else {
+      expect(invoke).toHaveBeenCalledWith("export_document", {
+        name: path,
+        content: edited,
+      });
+      expect(invoke).toHaveBeenCalledWith("mobile_location", {
+        request: { action: "locations" },
+      });
+      expect(invoke).toHaveBeenCalledWith("incoming_documents");
+      expect(invoke).toHaveBeenCalledTimes(3);
+    }
   };
-  expect(grid.querySelector("script,strong,a")).toBeNull();
-  expect(grid.querySelectorAll("td")[1]?.textContent).toBe('line one\n"two"');
-  expect(grid.querySelector("td")?.textContent).toBe("A, B");
-  expect(screen.getByText("Saved")).toBeTruthy();
-  act(() => {
-    grid.editor.commands.insertContentAt(4, 'Last, "first" ');
-  });
-  fireEvent.click(screen.getByTitle("Save (⌘S)"));
-  await waitFor(() =>
-    expect(invoke).toHaveBeenCalledWith("save_folder_file", {
-      id: root.id,
-      path,
-      version: "v1",
-      content: content.replace('"Name"', '"Last, ""first"" Name"'),
-    }),
-  );
-  await screen.findByText("Saved");
-  fireEvent.click(screen.getByText("Source"));
-  expect(
-    (screen.getByLabelText("CSV source") as HTMLTextAreaElement).value,
-  ).toContain('"A, B","line one\n""two""",001');
-  fireEvent.click(screen.getByText("Editor"));
-  expect(
-    (await screen.findByLabelText("CSV table")).querySelector("th")
-      ?.textContent,
-  ).toBe('Last, "first" Name');
-});
+}
+
+test.each(shells)(
+  "%s: MDX opens as source and saves prose without changing JSX, imports or line endings",
+  async (platform) => {
+    const content = [
+      "---",
+      "title: A walk",
+      "---",
+      "import Map from './Map'",
+      "",
+      "# Hello",
+      "<Map points={[1, 2]} />",
+      "{post.date}",
+      "",
+    ].join("\r\n");
+    const save = openDocument(platform, "post.MDX", content);
+    const field = await screen.findByLabelText("MDX source");
+    expect(screen.queryByText("Connect assistant…")).toBeNull();
+    expect(screen.queryByText("Insert table")).toBeNull();
+    const source = content.replaceAll("\r\n", "\n");
+    expect((field as HTMLTextAreaElement).value).toBe(source);
+    expect(screen.queryByTitle("Return to editor")).toBeNull();
+    fireEvent.change(field, {
+      target: { value: source.replace("Hello", "Welcome") },
+    });
+    await save(content.replace("Hello", "Welcome"));
+  },
+);
+
+test.each(shells)(
+  "%s: CSV edits preserve literal text, quoting, BOM and newlines",
+  async (platform) => {
+    const content =
+      '\ufeff"Name",Notes,ID\r\n"A, B","line one\r\n""two""",001\r\n<script>,=SUM(A1),**bold**\r\n';
+    const save = openDocument(platform, "shoot.CSV", content);
+    const grid = (await screen.findByLabelText("CSV table")) as HTMLElement & {
+      editor: import("@beepky/ui/rich-editor").RichEditorInstance;
+    };
+    expect(grid.querySelector("script,strong,a")).toBeNull();
+    expect(grid.querySelectorAll("td")[1]?.textContent).toBe('line one\n"two"');
+    expect(grid.querySelector("td")?.textContent).toBe("A, B");
+    expect(screen.queryByText("Metadata…")).toBeNull();
+    if (platform === "desktop") expect(screen.getByText("Saved")).toBeTruthy();
+    act(() => {
+      grid.editor.commands.insertContentAt(4, 'Last, "first" ');
+    });
+    await save(content.replace('"Name"', '"Last, ""first"" Name"'));
+    fireEvent.click(screen.getByText("Source"));
+    expect(
+      (screen.getByLabelText("CSV source") as HTMLTextAreaElement).value,
+    ).toContain('"A, B","line one\n""two""",001');
+    fireEvent.click(screen.getByText("Editor"));
+    expect(
+      (await screen.findByLabelText("CSV table")).querySelector("th")
+        ?.textContent,
+    ).toBe('Last, "first" Name');
+  },
+);
 
 test("CSV grids never replace malformed, ragged or oversized source with partial data", async () => {
   const change = vi.fn();
@@ -1016,57 +2094,68 @@ test("location icons persist independently, reject invalid uploads and reset wit
   );
 });
 
-test("file actions keep Source and settings out of the clean toolbar; metadata edits preserve YAML and body bytes", async () => {
-  const root = { id: "folder", path: "/project" };
-  const path = "page.md";
-  const content =
-    "\ufeff---\r\ntitle: Old # retain\r\ntags: [places, film]\r\nnote: |\r\n  keep spaces\r\n...\r\n\r\n# Original\r\n";
-  vi.mocked(invoke).mockImplementation(async (cmd) => {
-    if (cmd === "incoming_files") return [{ root, path }];
-    if (cmd === "folder_files") return { content, version: "v1" };
-    if (cmd === "save_folder_file") return { version: "v2" };
-    throw Error(cmd);
-  });
-  render(<App />);
-  await screen.findByRole("heading", { name: "Original" });
-  expect(screen.queryByTitle("Save (⌘S)")).toBeNull();
-  const menu = screen.getByLabelText("File actions menu");
-  expect(within(menu).getByText("Source")).toBeTruthy();
-  expect(within(menu).getByLabelText("Settings")).toBeTruthy();
-  fireEvent.click(within(menu).getByText("Metadata…"));
-  fireEvent.change(screen.getByLabelText("title"), {
-    target: { value: "Night ferry" },
-  });
-  fireEvent.click(screen.getByText("Apply"));
-  expect(screen.getByText("Unsaved")).toBeTruthy();
-  const surface = screen.getByLabelText("Document text") as HTMLElement & {
-    editor: import("@beepky/ui/rich-editor").RichEditorInstance;
-  };
-  act(() => {
-    surface.editor.commands.insertContentAt(1, "New ");
-  });
-  fireEvent.click(screen.getByText("Save"));
-  await screen.findByText("Saved");
-  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
-    id: root.id,
-    path,
-    version: "v1",
-    content: content
-      .replace("Old", "Night ferry")
-      .replace("Original", "New Original"),
-  });
-  fireEvent.click(screen.getByText("Source"));
-  expect(screen.getByText("Editor").closest("[popover]")).toBeNull();
-  fireEvent.click(screen.getByText("Metadata…"));
-  fireEvent.click(screen.getByText("Edit YAML"));
-  fireEvent.change(screen.getByLabelText("YAML frontmatter"), {
-    target: { value: "title: [" },
-  });
-  fireEvent.click(screen.getByText("Apply"));
-  expect(screen.getByRole("alert")).toBeTruthy();
-  fireEvent.click(screen.getByText("Cancel"));
-  expect(screen.queryByTitle("Save (⌘S)")).toBeNull();
-});
+test.each(shells)(
+  "%s: file actions respect platform capabilities; metadata edits preserve YAML and body bytes",
+  async (platform) => {
+    const content =
+      "\ufeff---\r\ntitle: Old # retain\r\ntags: [places, film]\r\nnote: |\r\n  keep spaces\r\n...\r\n\r\n# Original\r\n";
+    const save = openDocument(platform, "page.md", content);
+    await screen.findByRole("heading", { name: "Original" });
+    expect(screen.queryByTitle("Save (⌘S)")).toBeNull();
+    const menu = within(screen.getByLabelText("File actions menu"));
+    for (const action of ["Source", "Insert table", "New CSV", "Pin document"])
+      expect(menu.getByText(action)).toBeTruthy();
+    const desktop = platform === "desktop";
+    for (const action of [
+      "Install MCP…",
+      "Open in small window",
+      "Save as…",
+      "Reload from disk…",
+    ])
+      expect(!!menu.queryByText(action), action).toBe(desktop);
+    for (const action of [
+      "Connect assistant…",
+      "Share a copy…",
+      "Save copy",
+      "Close page",
+    ])
+      expect(!!menu.queryByText(action), action).toBe(!desktop);
+    expect(screen.queryByText(/Review and push|Commit and push/)).toBeNull();
+    fireEvent.click(menu.getByLabelText("Settings"));
+    expect(screen.getByRole("combobox", { name: "Page width" })).toBeTruthy();
+    expect(!!screen.queryByText("Finder")).toBe(desktop);
+    expect(!!screen.queryByText("Updates")).toBe(desktop);
+    expect(getVersion).toHaveBeenCalledTimes(desktop ? 1 : 0);
+    fireEvent.click(screen.getByLabelText("Close settings"));
+    fireEvent.click(menu.getByText("Metadata…"));
+    fireEvent.change(screen.getByLabelText("title"), {
+      target: { value: "Night ferry" },
+    });
+    fireEvent.click(screen.getByText("Apply"));
+    const surface = screen.getByLabelText("Document text") as HTMLElement & {
+      editor: import("@beepky/ui/rich-editor").RichEditorInstance;
+    };
+    act(() => {
+      surface.editor.commands.insertContentAt(1, "New ");
+    });
+    await save(
+      content.replace("Old", "Night ferry").replace("Original", "New Original"),
+    );
+    fireEvent.click(screen.getByText("Source"));
+    expect(screen.getByText("Editor").closest("[popover]")).toBeNull();
+    fireEvent.click(screen.getByText("Metadata…"));
+    fireEvent.click(screen.getByText("Edit YAML"));
+    fireEvent.change(screen.getByLabelText("YAML frontmatter"), {
+      target: { value: "title: [" },
+    });
+    fireEvent.click(screen.getByText("Apply"));
+    expect(screen.getByRole("alert")).toBeTruthy();
+    const metadata = screen.getByRole("dialog", { name: "Metadata" });
+    fireEvent.click(within(metadata).getByText("Cancel"));
+    expect(screen.queryByTitle("Save (⌘S)")).toBeNull();
+    expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
+  },
+);
 
 test("Git history is opt-in, compares versions, filters the tree and restores only a draft", async () => {
   const root = { id: "film", path: "/Film" },
@@ -1979,7 +3068,10 @@ test("first launch opens an editable welcome note without creating a file", asyn
     "save_destination",
     expect.objectContaining({ name: "Welcome to Beepky.md" }),
   );
-  expect(invoke).not.toHaveBeenCalledWith("save_folder_file", expect.anything());
+  expect(invoke).not.toHaveBeenCalledWith(
+    "save_folder_file",
+    expect.anything(),
+  );
   vi.mocked(confirm).mockResolvedValue(true);
   await act(async () => menu({ payload: "new" }));
   expect(confirm).toHaveBeenCalledOnce();
@@ -2005,7 +3097,9 @@ test("later launches focus a blank editor; first save creates a loose file witho
   );
   expect(screen.queryByRole("navigation")).toBeNull();
   expect(invoke).toHaveBeenCalledTimes(1);
-  expect(screen.getByAltText("Beepky").getAttribute("src")).toContain("preview/icon");
+  expect(screen.getByAltText("Beepky").getAttribute("src")).toContain(
+    "preview/icon",
+  );
   fireEvent.click(screen.getByText("Source"));
   fireEvent.change(screen.getByLabelText("Markdown source"), {
     target: { value: "private text" },
@@ -2081,7 +3175,9 @@ test.each([
   expect(screen.queryByLabelText("Add iCloud Drive folder")).toBeNull();
   expect(invoke).toHaveBeenCalledWith("open_folder");
   fireEvent.click(screen.getByText("Source"));
-  const source = screen.getByLabelText("Markdown source") as HTMLTextAreaElement;
+  const source = screen.getByLabelText(
+    "Markdown source",
+  ) as HTMLTextAreaElement;
   fireEvent.change(source, { target: { value: "my draft" } });
   await act(async () => menu({ payload: "save" }));
   expect(invoke).toHaveBeenCalledWith("save_folder_file", {
@@ -2304,7 +3400,9 @@ test("search scopes, text snippets, result shortcuts and file paths use separate
   const trail = screen.getByLabelText("Document path");
   expect(trail.closest("header")?.querySelector(".md-find")).toBeTruthy();
   expect(trail.textContent).toContain("b.md");
-  expect(within(trail).getByTitle("/Beta").querySelector("img")?.src).toBe(logo);
+  expect(within(trail).getByTitle("/Beta").querySelector("img")?.src).toBe(
+    logo,
+  );
   act(() => menu({ payload: "search" }));
   expect(screen.getByLabelText("Search scope").textContent).toBe("Beta");
   fireEvent.keyDown(window, { key: "p", metaKey: true });

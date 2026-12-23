@@ -40,7 +40,7 @@ type Review = { canCommit: boolean; status: string; previous: string | null };
 type Version = {
   commit: Commit;
   path: string;
-  before: string | null;
+  before?: string | null;
   after: string | null;
 };
 type Author = Commit & { text: string };
@@ -120,6 +120,85 @@ export function Timeline({
   );
 }
 
+export function VersionDetail({
+  version,
+  profile,
+  draft,
+  back,
+  restore,
+  open,
+}: {
+  version: Version;
+  profile?: Profiles[string];
+  draft?: string;
+  back: () => void;
+  restore: (text: string, copyPath?: string) => void;
+  open?: (path: string) => void;
+}) {
+  const { commit, before, after, path } = version;
+  const [view, setView] = useState(
+    before === undefined ? "Compare with draft" : "Changes",
+  );
+  return (
+    <>
+      <div className="md-version-actions">
+        <button onClick={back}>
+          <ArrowLeft /> Back
+        </button>
+        <strong>{path}</strong>
+      </div>
+      <h3>{commit.subject}</h3>
+      <p className="md-version-actions">
+        <Avatar author={commit.author} profile={profile} />
+        {commit.author} · {date(commit.time)} · {commit.hash.slice(0, 7)}
+      </p>
+      <div className="md-version-actions">
+        {[
+          ...(before !== undefined ? ["Changes"] : []),
+          "Preview",
+          "Source",
+          ...(draft !== undefined ? ["Compare with draft"] : []),
+        ].map((label) => (
+          <button
+            key={label}
+            aria-pressed={view === label}
+            onClick={() => setView(label)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {view === "Changes" ? (
+        <Comparison before={before ?? ""} after={after ?? ""} />
+      ) : view === "Compare with draft" ? (
+        <Comparison before={after ?? ""} after={draft ?? ""} />
+      ) : after === null ? (
+        <p>Deleted in this version.</p>
+      ) : view === "Source" ? (
+        <pre>{after}</pre>
+      ) : (
+        <VersionPreview text={after} path={path} />
+      )}
+      <footer>
+        {draft === undefined && (after ?? before) != null && (
+          <button onClick={() => restore((after ?? before)!, path)}>
+            Open as new draft
+          </button>
+        )}
+        {draft !== undefined && after !== null ? (
+          <button disabled={draft === after} onClick={() => restore(after)}>
+            Restore as draft
+          </button>
+        ) : (
+          draft === undefined &&
+          after !== null &&
+          open && <button onClick={() => open(path)}>Open current file</button>
+        )}
+      </footer>
+    </>
+  );
+}
+
 // Keep the surrounding bytes, including CRLF and any unaffected hunks.
 export function ConflictReview({
   text,
@@ -166,6 +245,26 @@ export function ConflictReview({
   );
 }
 
+export function useGitOperation() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  async function run(action: () => Promise<unknown>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setStatus("");
+    try {
+      await action();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, error, status, run, setError, setStatus };
+}
+
 export function GitDialog({
   request,
   team,
@@ -197,12 +296,9 @@ export function GitDialog({
   const [review, setReview] = useState<Review>();
   const [history, setHistory] = useState<Commit[]>([]);
   const [version, setVersion] = useState<Version>();
-  const [view, setView] = useState("Changes");
   const [message, setMessage] = useState("");
   const [branch, setBranch] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [status, setStatus] = useState("");
+  const { busy, error, status, run, setError, setStatus } = useGitOperation();
   const [authors, setAuthors] = useState<Author[]>([]);
   const [lines, setLines] = useState(() =>
     selectedLines(file?.content ?? "", selection ?? ""),
@@ -225,19 +321,6 @@ export function GitDialog({
   const conflict = data?.changes.some((c) => c.path === path && c.conflict);
   const expected = data && revision(data);
   const fileArgs = { id, path, version: current?.version };
-  const run = async (action: () => Promise<void>) => {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    setStatus("");
-    try {
-      await action();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
   async function load(reload = false) {
     const project = await git<Project>(id, { kind: "overview" });
     setTeam((current) =>
@@ -314,7 +397,6 @@ export function GitDialog({
         path: name,
       });
       setVersion({ ...snap, commit, path: name });
-      setView("Changes");
       dialog.current?.querySelector("fieldset")?.scrollTo?.(0, 0);
     });
   }
@@ -468,87 +550,14 @@ export function GitDialog({
           {data && (
             <fieldset disabled={busy}>
               {version ? (
-                <>
-                  <div className="md-version-actions">
-                    <button onClick={() => setVersion(undefined)}>
-                      <ArrowLeft /> Back
-                    </button>
-                    <strong>{version.path}</strong>
-                  </div>
-                  <h3>{version.commit.subject}</h3>
-                  <p className="md-version-actions">
-                    <Avatar
-                      author={version.commit.author}
-                      profile={profiles[version.commit.hash]}
-                    />
-                    {version.commit.author} · {date(version.commit.time)} ·{" "}
-                    {version.commit.hash.slice(0, 7)}
-                  </p>
-                  <div className="md-version-actions">
-                    {[
-                      "Changes",
-                      "Preview",
-                      "Source",
-                      ...(match ? ["Compare with draft"] : []),
-                    ].map((label) => (
-                      <button
-                        key={label}
-                        aria-pressed={view === label}
-                        onClick={() => setView(label)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  {view === "Changes" ? (
-                    <Comparison
-                      before={version.before ?? ""}
-                      after={version.after ?? ""}
-                    />
-                  ) : view === "Compare with draft" ? (
-                    <Comparison
-                      before={version.after ?? ""}
-                      after={match?.draft ?? ""}
-                    />
-                  ) : version.after === null ? (
-                    <p>Deleted in this version.</p>
-                  ) : view === "Source" ? (
-                    <pre>{version.after}</pre>
-                  ) : (
-                    <VersionPreview text={version.after} path={version.path} />
-                  )}
-                  <footer>
-                    {!match && (version.after ?? version.before) != null && (
-                      <button
-                        onClick={() =>
-                          void run(() =>
-                            restore(
-                              (version.after ?? version.before)!,
-                              version.path,
-                            ),
-                          )
-                        }
-                      >
-                        Open as new draft
-                      </button>
-                    )}
-                    {match && version.after !== null ? (
-                      <button
-                        disabled={match.draft === version.after}
-                        onClick={() => void run(() => restore(version.after!))}
-                      >
-                        Restore as draft
-                      </button>
-                    ) : (
-                      !match &&
-                      version.after !== null && (
-                        <button onClick={() => open(version.path)}>
-                          Open current file
-                        </button>
-                      )
-                    )}
-                  </footer>
-                </>
+                <VersionDetail
+                  version={version}
+                  profile={profiles[version.commit.hash]}
+                  draft={match?.draft}
+                  back={() => setVersion(undefined)}
+                  open={open}
+                  restore={(text, path) => void run(() => restore(text, path))}
+                />
               ) : pane === "Versions" && current ? (
                 <>
                   <h3>{path}</h3>

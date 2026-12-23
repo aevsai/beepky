@@ -8,19 +8,21 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 const origin = "http://127.0.0.1:18787";
 const resource = origin + "/mcp";
-const redirect_uri = "http://localhost:9876/callback";
-function register(redirect_uris) {
+const loopback = "http://127.0.0.1:41234/callback";
+function register(redirect_uris, client_name = "Fake trusted assistant") {
   return fetch(origin + "/register", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      client_name: "Fake trusted assistant",
+      client_name,
       redirect_uris,
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
       token_endpoint_auth_method: "none",
     }),
   });
 }
-async function grant(pair, client_id) {
+async function grant(pair, client_id, redirect_uri) {
   const code_verifier = randomBytes(32).toString("base64url");
   const code_challenge = createHash("sha256")
     .update(code_verifier)
@@ -38,7 +40,8 @@ async function grant(pair, client_id) {
   const page = await fetch(origin + "/authorize?" + query);
   const html = await page.text();
   assert.equal(page.status, 200, html);
-  assert.doesNotMatch(html, /Fake trusted assistant/);
+  assert.doesNotMatch(html, /Fake trusted assistant|T3 Code/);
+  assert.ok(html.includes(new URL(redirect_uri).host));
   const handle = html.match(/name="handle" value="([^"]+)"/)[1];
   const approval = await fetch(origin + "/authorize", {
     method: "POST",
@@ -94,17 +97,43 @@ test(
       headers: { Origin: "https://untrusted.example" },
     });
     assert.equal(blocked.status, 403);
-    const trusted = "https://chatgpt.com/connector_platform_oauth_redirect";
-    assert.equal((await register([trusted])).status, 201);
     for (const url of [
-      trusted + "?redirect=other",
-      "https://chatgpt.com.example/callback",
+      "http://localhost.example/callback",
+      "https://user@assistant.example/callback",
+      "https://assistant.example/callback#fragment",
     ]) {
-      assert.equal((await register([trusted, url])).status, 400);
+      assert.equal((await register([url])).status, 400);
     }
-    const registration = await register([redirect_uri]);
-    const { client_id } = await registration.json();
-    assert.ok(client_id);
+    const hosted = "https://assistant.example/callback";
+    const registration = await register([
+      hosted,
+      "https://chatgpt.com/connector_platform_oauth_redirect",
+    ]);
+    assert.equal(registration.status, 201);
+    const web = await registration.json();
+    const local = await register([loopback], "T3 Code");
+    assert.equal(local.status, 201);
+    const desktop = await local.json();
+    for (const [client, redirect_uri] of [
+      [web, hosted + "?redirect=other"],
+      [web, loopback],
+      [desktop, loopback + "/other"],
+    ]) {
+      const query = new URLSearchParams({
+        client_id: client.client_id,
+        redirect_uri,
+        response_type: "code",
+        code_challenge_method: "S256",
+        code_challenge: "a".repeat(43),
+        resource,
+        scope: "draft",
+      });
+      const rejected = await fetch(origin + "/authorize?" + query, {
+        redirect: "manual",
+      });
+      assert.equal(rejected.status, 400);
+      assert.equal(rejected.headers.get("location"), null);
+    }
     const sessions = [];
     for (const mode of ["denied", "read", "suggest", "live"]) {
       const socket = new WebSocket(
@@ -116,12 +145,19 @@ test(
       const [{ data }] = await once(socket, "message");
       const { pair } = JSON.parse(data);
       const paired = once(socket, "message");
-      const access = await grant(pair, client_id);
+      const { client_id } = mode === "live" ? web : desktop;
+      const redirect_uri =
+        mode === "live"
+          ? hosted
+          : mode === "suggest"
+            ? "http://127.0.0.1:49876/callback"
+            : loopback;
+      const access = await grant(pair, client_id, redirect_uri);
       assert.ok(access);
       assert.deepEqual(JSON.parse((await paired)[0].data), {
-        request: "localhost:9876",
+        request: new URL(redirect_uri).host,
       });
-      assert.equal(await grant(pair, client_id), null);
+      assert.equal(await grant(pair, client_id, redirect_uri), null);
       let calls = 0;
       socket.onmessage = (event) => {
         calls++;
@@ -178,7 +214,7 @@ test(
     // A minute boundary can reset the local limiter during this test.
     let status;
     for (let i = 0; i < 6 && status !== 429; i++) {
-      status = (await register([redirect_uri])).status;
+      status = (await register([loopback])).status;
     }
     assert.equal(status, 429);
   },

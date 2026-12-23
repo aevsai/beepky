@@ -13,6 +13,46 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 
+test("iOS replaces desktop capabilities and only connects to the production draft relay", () => {
+  const config = (suffix) =>
+    JSON.parse(
+      readFileSync(`apps/editor/src-tauri/tauri${suffix}.conf.json`, "utf8"),
+    );
+  const desktop = config("");
+  const ios = config(".ios");
+  const shared = [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "dialog:allow-message",
+  ];
+  const permissions = desktop.app.security.capabilities.flatMap(
+    (cap) => cap.permissions,
+  );
+  for (const grant of [
+    ...shared,
+    "updater:allow-check",
+    "updater:allow-download",
+    "updater:allow-install",
+  ])
+    assert.ok(permissions.includes(grant), grant);
+  assert.ok(desktop.plugins.updater.pubkey);
+  assert.equal(ios.plugins.updater, null);
+  assert.equal(ios.bundle.resources["pi-editor.ts"], null);
+  const { capabilities } = ios.app.security;
+  assert.equal(capabilities.length, 1);
+  assert.deepEqual(capabilities[0].windows, ["main"]);
+  assert.equal(capabilities[0].remote, undefined);
+  assert.deepEqual(capabilities[0].permissions.sort(), shared.sort());
+  const connections = ({ app }) =>
+    app.security.csp
+      .match(/(?:^|;)\s*connect-src\s+([^;]+)/)[1]
+      .split(/\s+/)
+      .sort();
+  const ipc = ["http://ipc.localhost", "ipc:"];
+  assert.deepEqual(connections(desktop), ipc);
+  assert.deepEqual(connections(ios), [...ipc, "wss://mcp.beepky.app"]);
+});
+
 test("Quick Look formats Markdown without loading links, images or raw HTML", () => {
   const render = runInNewContext(
     readFileSync("packages/ui/node_modules/marked/lib/marked.umd.js", "utf8") +

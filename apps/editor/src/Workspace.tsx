@@ -49,9 +49,11 @@ import {
 const platform = import.meta.env.TAURI_ENV_PLATFORM ?? "darwin";
 export const mac = platform === "darwin";
 export const canShareDraft = platform !== "windows";
-export type Location = { id: string; path: string };
+export type Location = { id: string; path: string; branch?: string };
+export const rootName = (root: Location) =>
+  root.branch ? root.path : basename(root.path);
 export type Target = { root: Location; path: string };
-type Bookmark = { id: string; path: string; page: string };
+export type Bookmark = { id: string; path: string; page: string };
 export const fullPath = ({ root, path }: Target) => `${root.path}/${path}`;
 const drivePath = "/Library/Mobile Documents/com~apple~CloudDocs";
 export const basename = (path: string) =>
@@ -64,7 +66,7 @@ export const inCloudStorage = (path: string) =>
 export const defaultWorkspace = {
   locations: [] as (Location & { icon?: string })[],
   pins: [] as Target[],
-  recent: [] as Target[],
+  recent: [] as (Target & { scrollTop?: number })[],
   books: [] as Bookmark[],
   sidebar: false,
   expanded: {} as Record<string, boolean>,
@@ -83,12 +85,30 @@ export const defaultWorkspace = {
 type Workspace = typeof defaultWorkspace;
 type Update = (values: Partial<Workspace>) => void;
 
-export function useWorkspace() {
+export function withoutLocation(workspace: Workspace, id: string) {
+  return {
+    locations: workspace.locations.filter((item) => item.id !== id),
+    expanded: Object.fromEntries(
+      Object.entries(workspace.expanded).filter(
+        ([key]) => !key.startsWith(`${id}/`),
+      ),
+    ),
+    books: workspace.books.filter((item) => item.id !== id),
+    pins: workspace.pins.filter((item) => item.root.id !== id),
+    recent: workspace.recent.filter((item) => item.root.id !== id),
+  };
+}
+
+export function useWorkspace(
+  pageKey = fullPath,
+  hideEmpty = defaultWorkspace.hideEmpty,
+) {
   const [workspace, set] = useState<Workspace>(() => {
     try {
       const stored = JSON.parse(localStorage.getItem("workspace") ?? "{}");
       return {
         ...defaultWorkspace,
+        hideEmpty,
         ...stored,
         sidebar: window.innerWidth >= 760 && !!stored.sidebar,
       };
@@ -138,9 +158,65 @@ export function useWorkspace() {
         : { ...current, expanded: { ...current.expanded, [key]: open } },
     );
   }, []);
+  // Store references only. The caller's file may also carry a draft and revision.
+  const samePage = (a: Target, b: Target) => pageKey(a) === pageKey(b);
+  function isPinned(target: Target) {
+    return workspace.pins.some((item) => samePage(item, target));
+  }
+  function togglePin({ root, path }: Target) {
+    const target = { root, path };
+    update({
+      pins: isPinned(target)
+        ? workspace.pins.filter((item) => !samePage(item, target))
+        : [target, ...workspace.pins],
+    });
+  }
+  const remember = useCallback(
+    ({ root, path }: Target) => {
+      set((current) => {
+        const { recent } = current;
+        if (recent[0]?.root.id === root.id && recent[0].path === path)
+          return current;
+        const target = { root, path };
+        const key = pageKey(target);
+        return {
+          ...current,
+          recent: [
+            {
+              ...target,
+              scrollTop: recent.find((item) => pageKey(item) === key)
+                ?.scrollTop,
+            },
+            ...recent.filter((item) => pageKey(item) !== key),
+          ].slice(0, 10),
+        };
+      });
+    },
+    [pageKey],
+  );
   return {
     workspace,
     update,
+    remember,
+    readingPosition(file: Target) {
+      const key = pageKey(file);
+      return {
+        key,
+        top:
+          workspace.recent.find((item) => pageKey(item) === key)?.scrollTop ??
+          0,
+        save(scrollTop: number) {
+          set((current) => ({
+            ...current,
+            recent: current.recent.map((item) =>
+              pageKey(item) === key ? { ...item, scrollTop } : item,
+            ),
+          }));
+        },
+      };
+    },
+    isPinned,
+    togglePin,
     disclosure: { expanded: workspace.expanded, setExpanded },
   };
 }
@@ -156,15 +232,16 @@ export function Settings({
   close,
 }: {
   icon: string;
-  version: string;
-  updater: ReturnType<typeof useUpdater>;
-  installLocked: boolean;
-  install: () => void;
+  version?: string;
+  updater?: ReturnType<typeof useUpdater>;
+  installLocked?: boolean;
+  install?: () => void;
   workspace: Workspace;
   update: Update;
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const finder = mac && !!updater;
   const [isDefault, setIsDefault] = useState<boolean>();
   const [defaultError, setDefaultError] = useState("");
   async function markdownDefault(set: boolean) {
@@ -179,8 +256,8 @@ export function Settings({
   }
   useEffect(() => {
     dialog.current?.showModal();
-    if (mac) void markdownDefault(false);
-  }, []);
+    if (finder) void markdownDefault(false);
+  }, [finder]);
   function select(
     key: "light" | "dark" | "size" | "width" | "updates" | "stream",
     label: string,
@@ -189,13 +266,14 @@ export function Settings({
     return (
       <SelectField
         label={label}
-        disabled={(key === "updates" || key === "stream") && updater.busy}
+        disabled={(key === "updates" || key === "stream") && updater?.busy}
         value={workspace[key]}
         onChange={(value) => update({ [key]: value })}
         options={Object.fromEntries(
           options.map((option) => [
             option,
-            option.charAt(0).toUpperCase() + option.slice(1).replaceAll("-", " "),
+            option.charAt(0).toUpperCase() +
+              option.slice(1).replaceAll("-", " "),
           ]),
         )}
       />
@@ -224,7 +302,7 @@ export function Settings({
           <X />
         </button>
       </header>
-      {version && (
+      {version && updater && (
         <>
           <h3>Updates</h3>
           <div className="md-options">
@@ -326,7 +404,7 @@ export function Settings({
         {select("size", "Text size", ["Small", "Standard", "Large"])}
         {select("width", "Page width", ["Narrow", "Standard", "Wide"])}
       </div>
-      {mac && (
+      {finder && (
         <>
           <h3>Finder</h3>
           <div className="md-options">
@@ -362,6 +440,7 @@ export function locationIcon(
       books.some((b) => b.id === root.id && !b.path)
     )
       return <BookOpen />;
+    if (root.branch) return <GitBranch />;
     if (inCloudStorage(root.path)) return <Cloud />;
   }
   return <LocationIcon icon={root.icon} />;
@@ -431,6 +510,38 @@ const pageLabel = (name: string) =>
     .replace(/^\d+[-_ ]+(?=\D)/, "")
     .replace(/[-_]+/g, " ");
 
+export function relativePath(document: string, path: string) {
+  if (/^(?:[a-z][a-z\d+.-]*:|\/)/i.test(path) || path.includes("\\"))
+    throw Error("Expected a relative path.");
+  const parts = document.split("/").slice(0, -1);
+  for (const part of path.split("/")) {
+    if (!part || part === ".") continue;
+    if (part !== "..") parts.push(part);
+    else if (!parts.pop())
+      throw Error("This link points outside the current location.");
+  }
+  return parts.join("/");
+}
+
+export function documentLink(href: string, document?: string) {
+  const [relative, fragment] = href.split("#");
+  const anchor = fragment && decodeURIComponent(fragment);
+  if (!relative && anchor) return { anchor };
+  const path = decodeURIComponent(relative.split("?")[0]);
+  if (
+    /^(?:[a-z][a-z\d+.-]*:|\/)/i.test(path) ||
+    !/\.(md|markdown|mdx|csv)$/i.test(path)
+  )
+    throw Error(
+      "Only relative Markdown, MDX, CSV and heading links can be opened here.",
+    );
+  if (!document)
+    throw Error(
+      "Add this document’s folder as a location to follow links to other files.",
+    );
+  return { anchor, path, target: relativePath(document, path) };
+}
+
 export function documentLabel(path: string, title?: string | null) {
   return isCsv(path) ? basename(path) : title || pageLabel(basename(path));
 }
@@ -497,15 +608,115 @@ function orderedEntries(listing: Listing, docs: boolean) {
 const parent = (path: string) =>
   path.slice(0, Math.max(0, path.lastIndexOf("/")));
 
-function bookListing(id: string, path: string, hideEmpty: boolean) {
-  return invoke<Listing>("folder_files", {
-    id,
-    path,
-    read: false,
-    query: "",
-    titles: true,
-    hideEmpty,
-  });
+export type LibrarySource = {
+  search: (options: {
+    id: string;
+    query: string;
+    files: boolean;
+    titles?: boolean;
+    wikiFrom?: string;
+    signal?: AbortSignal;
+  }) => Promise<Listing>;
+  image: (id: string, path: string) => Promise<ArrayBuffer>;
+  list: (
+    id: string,
+    path: string,
+    titles: boolean,
+    hideEmpty: boolean,
+  ) => Promise<Listing>;
+  title: (id: string, path: string) => Promise<string | null>;
+  key: (target: Target) => string;
+  expandRoots: boolean;
+  lazyTitles?: boolean;
+};
+
+export const desktopLibrary: LibrarySource = {
+  key: fullPath,
+  image: (id, path) => invoke<ArrayBuffer>("read_image", { id, path }),
+  search: ({ id, query, files, titles, wikiFrom }) =>
+    files
+      ? invoke<Listing>("find_files", {
+          id,
+          query,
+          ...(titles !== undefined && { titles }),
+          ...(wikiFrom && { wikiFrom }),
+        })
+      : invoke<Listing>("folder_files", {
+          id,
+          path: "",
+          query,
+          read: false,
+          titles,
+          hideEmpty: false,
+        }),
+  expandRoots: true,
+  list: (id, path, titles, hideEmpty) =>
+    invoke<Listing>("folder_files", {
+      id,
+      path,
+      read: false,
+      query: "",
+      titles,
+      hideEmpty,
+    }),
+  title: (id, path) => invoke<string | null>("file_title", { id, path }),
+};
+
+export function useFileImages(file?: Target, source = desktopLibrary) {
+  const id = file?.root.id;
+  const documentPath = file?.path;
+  return useMemo(() => {
+    if (!id || !documentPath) return;
+    return async (src: string) => {
+      const path = relativePath(
+        documentPath,
+        decodeURIComponent(src.split(/[?#]/)[0]),
+      );
+      const ext = path.split(".").pop()!.toLowerCase();
+      const type =
+        ext === "svg"
+          ? "image/svg+xml"
+          : `image/${ext === "jpg" ? "jpeg" : ext}`;
+      return new Blob([await source.image(id, path)], { type });
+    };
+  }, [id, documentPath, source]);
+}
+
+export async function resolveLink(
+  href: string,
+  wiki: string | undefined,
+  file?: Target,
+  source = desktopLibrary,
+) {
+  const { anchor, path, target } = documentLink(href, file?.path);
+  if (!file || !path || !target) return { anchor };
+  let resolved = target;
+  if (wiki && !path.includes("/") && target !== file.path) {
+    const page = wiki.slice(2, -2).split(/[|#]/)[0].trim();
+    const { entries, truncated } = await source.search({
+      id: file.root.id,
+      files: true,
+      query: page,
+      wikiFrom: file.path,
+    });
+    if (truncated || entries.length > 1) return { anchor, wiki: page };
+    if (!entries.length)
+      throw Error(`Couldn’t find “${page}” in ${rootName(file.root)}.`);
+    resolved = entries[0].path;
+  }
+  return { anchor, target: { root: file.root, path: resolved } };
+}
+
+export function linkedPage(target: Target, book?: Target): OpenTarget {
+  return {
+    ...target,
+    bookPath:
+      book &&
+      book.root.id === target.root.id &&
+      (!book.path || target.path.startsWith(`${book.path}/`))
+        ? book.path
+        : undefined,
+  };
 }
 
 export function useBook(
@@ -513,6 +724,7 @@ export function useBook(
   { docs, hideEmpty, books }: Workspace,
   revision: number,
   update: Update,
+  source = desktopLibrary,
 ) {
   const id = file?.root.id;
   const [directory, setDirectory] = useState<{
@@ -553,7 +765,8 @@ export function useBook(
   useEffect(() => {
     if (!id || fresh) return;
     let active = true;
-    bookListing(id, path, hideEmpty)
+    source
+      .list(id, path, true, hideEmpty)
       .then((result) => {
         if (active)
           setDirectory({
@@ -571,7 +784,7 @@ export function useBook(
     return () => {
       active = false;
     };
-  }, [id, path, revision, fresh, hideEmpty]);
+  }, [id, path, revision, fresh, hideEmpty, source]);
   return {
     book:
       file && cached && qualifies
@@ -579,7 +792,8 @@ export function useBook(
             root: file.root,
             path,
             listing: cached.listing,
-            current: fullPath(file),
+            current: source.key(file),
+            source,
             hideEmpty,
             revision,
           }
@@ -588,7 +802,7 @@ export function useBook(
       root: Location,
       { path, page }: Bookmark,
     ): Promise<OpenTarget> {
-      const listing = await bookListing(root.id, path, hideEmpty);
+      const listing = await source.list(root.id, path, true, hideEmpty);
       const readme = folderReadme(listing);
       if (readme) return { root, path: readme, bookPath: path, listing };
       // A subsection's page belongs to its own listing, not the book's direct pages.
@@ -598,7 +812,7 @@ export function useBook(
       );
       const pages =
         folder !== path && inSection
-          ? await bookListing(root.id, folder, hideEmpty)
+          ? await source.list(root.id, folder, true, hideEmpty)
           : listing;
       const available = pages.entries.some(
         (entry) => !entry.directory && entry.path === page,
@@ -639,10 +853,10 @@ export function PageNavigation({
   book: NonNullable<ReturnType<typeof useBook>["book"]>;
   open: (target: OpenTarget) => void;
 }) {
-  const { root, path, current, revision, listing } = book;
+  const { root, path, current, revision, listing, source } = book;
   const readme = folderReadme(listing);
   const home = readme && fullPath({ root, path: readme });
-  const label = pageLabel(basename(path || root.path));
+  const label = pageLabel(path ? basename(path) : rootName(root));
   const [expanded, setExpanded] = useState(false);
   function select(page: string) {
     setExpanded(false);
@@ -694,7 +908,11 @@ export function PageNavigation({
             <button
               data-nav-item=""
               title={home}
-              aria-current={current === home ? "page" : undefined}
+              aria-current={
+                current === source.key({ root, path: readme })
+                  ? "page"
+                  : undefined
+              }
               onClick={() => select(readme)}
             >
               {label}
@@ -710,6 +928,7 @@ export function PageNavigation({
           nav={{
             disclosure,
             current,
+            source,
             revision,
             docs: true,
             hideEmpty: book.hideEmpty,
@@ -724,6 +943,10 @@ export function PageNavigation({
 }
 
 type Navigation = {
+  source?: LibrarySource;
+  savedIcon?: (id: string) => ReactNode;
+  fileIcon?: (path: string) => ReactNode;
+  readOnly?: (root: Location) => boolean;
   disclosure: ReturnType<typeof useWorkspace>["disclosure"];
   clearReveal?: () => void;
   team?: TeamTree;
@@ -774,6 +997,7 @@ function Directory({
         )
           return null;
         const target = { root, path: entry.path };
+        const selected = current === (nav.source ?? desktopLibrary).key(target);
         return entry.directory ? (
           <Branch
             key={entry.compactPath ?? entry.path}
@@ -785,20 +1009,30 @@ function Directory({
           <button
             key={entry.path}
             data-nav-item=""
-            ref={current === fullPath(target) ? active : undefined}
-            aria-current={current === fullPath(target) ? "page" : undefined}
+            ref={selected ? active : undefined}
+            aria-current={selected ? "page" : undefined}
             title={fullPath(target)}
             onClick={() => nav.open({ ...target, listing })}
           >
-            {isCsv(entry.path) ? (
+            {!docs && nav.fileIcon ? (
+              nav.fileIcon(entry.path)
+            ) : isCsv(entry.path) ? (
               <FileSpreadsheet />
             ) : (
               !nav.docs && <FileText />
             )}
             <span>
-              {docs
-                ? documentLabel(entry.path, entry.title)
-                : basename(entry.path)}
+              {docs && nav.source?.lazyTitles && !isCsv(entry.path) ? (
+                <SavedPageTitle
+                  file={target}
+                  revision={nav.revision}
+                  source={nav.source}
+                />
+              ) : docs ? (
+                documentLabel(entry.path, entry.title)
+              ) : (
+                basename(entry.path)
+              )}
             </span>
             {tree && <FileBadge tree={tree} path={entry.path} />}
           </button>
@@ -837,7 +1071,8 @@ function Branch({
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const readme = useMemo(() => listing && folderReadme(listing), [listing]);
-  const selected = readme && nav.current === fullPath({ root, path: readme });
+  const source = nav.source ?? desktopLibrary;
+  const selected = readme && nav.current === source.key({ root, path: readme });
   const leaf = readme && listing?.entries.length === 1 && !listing.truncated;
   const nameToggles = listing && !resume && !readme;
   // A newly discovered book starts collapsed in Locations, independently of its pages.
@@ -846,8 +1081,12 @@ function Branch({
   const { expanded: choices, setExpanded } = nav.disclosure;
   const expanded =
     choices[key] ??
-    (!book && ((!path && !saved) || !!nav.current?.startsWith(`${folder}/`)));
-  const label = basename(path || root.path);
+    (!book &&
+      ((!path && !saved && source.expandRoots) ||
+        !!nav.current?.startsWith(
+          source.key({ root, path: path ? `${path}/` : "" }),
+        )));
+  const label = path ? basename(path) : rootName(root);
   const { current, reveal } = nav;
   // Only a name click can open a page. Expanding, revealing a breadcrumb or
   // refreshing the tree must never navigate away from the editor.
@@ -866,14 +1105,8 @@ function Branch({
   useEffect(() => {
     if (!visible) return;
     let active = true;
-    invoke<Listing>("folder_files", {
-      id: root.id,
-      path,
-      read: false,
-      query: "",
-      titles: docs,
-      hideEmpty,
-    })
+    source
+      .list(root.id, path, docs, hideEmpty)
       .then((result) => {
         if (active) loaded(result);
       })
@@ -886,7 +1119,7 @@ function Branch({
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- loaded is an Effect Event, not a reason to refetch.
-  }, [root.id, path, nav.revision, retry, docs, hideEmpty, visible]);
+  }, [source, root.id, path, nav.revision, retry, docs, hideEmpty, visible]);
   useEffect(() => {
     visit.current = false;
   }, [current, folder, book]);
@@ -941,7 +1174,10 @@ function Branch({
             ) : (
               !nav.docs && (expanded ? <FolderOpen /> : <Folder />)
             ))}
-          <span>{path && nav.docs ? pageLabel(label) : label}</span>
+          <span>
+            {path && nav.docs ? pageLabel(label) : label}
+            {!path && nav.readOnly?.(root) && <small> · Read only</small>}
+          </span>
         </button>
         {nav.history && (tree || !path) && (
           <button
@@ -978,11 +1214,20 @@ function Branch({
       <div hidden={!expanded}>
         {visible &&
           (error ? (
-            <button title={error} onClick={() => setRetry(retry + 1)}>
-              Unavailable · Retry
-            </button>
+            <>
+              {" "}
+              <p className="md-folder-error">{error}</p>
+              <button title={error} onClick={() => setRetry(retry + 1)}>
+                Retry
+              </button>
+            </>
           ) : listing ? (
-            <Directory root={root} listing={listing} readme={readme} nav={nav} />
+            <Directory
+              root={root}
+              listing={listing}
+              readme={readme}
+              nav={nav}
+            />
           ) : (
             <p>Loading…</p>
           ))}
@@ -1284,19 +1529,43 @@ function ManualMcp({ id, client }: { id: string; client: string }) {
   );
 }
 
-function LocationSettings({
+export function LocationIconButton({
+  name,
+  icon,
+  edit,
+}: {
+  name: string;
+  icon: ReactNode;
+  edit: () => void;
+}) {
+  return (
+    <button
+      className="md-location-icon"
+      aria-haspopup="dialog"
+      aria-label={`Change icon for ${name}`}
+      title="Change icon or logo"
+      onClick={edit}
+    >
+      {icon}
+    </button>
+  );
+}
+
+export function LocationSettings({
   location,
+  name = basename(location.path),
   project,
   sync,
-  locked,
+  locked = false,
   save,
   remove,
   close,
 }: {
   location: Workspace["locations"][number];
+  name?: string;
   project?: Project;
-  sync: (action?: SyncAction) => void;
-  locked: boolean;
+  sync?: (action?: SyncAction) => void;
+  locked?: boolean;
   save: (icon?: string) => void;
   remove: () => void;
   close: () => void;
@@ -1317,7 +1586,7 @@ function LocationSettings({
       aria-labelledby="icon-heading"
     >
       <header>
-        <h2 id="icon-heading">{basename(location.path)}</h2>
+        <h2 id="icon-heading">{name}</h2>
         <button title="Close" aria-label="Close icon settings" onClick={close}>
           <X />
         </button>
@@ -1330,7 +1599,7 @@ function LocationSettings({
         }}
       >
         <input
-          autoFocus
+          autoFocus={!!sync}
           aria-label="Emoji"
           placeholder="Paste an emoji"
           maxLength={100}
@@ -1362,44 +1631,47 @@ function LocationSettings({
       </button>
       {location.icon && <button onClick={() => save()}>Reset icon</button>}
       {error && <p role="alert">{error}</p>}
-      <section className="md-location-sync">
-        <h3>Git sync</h3>
-        {project ? (
-          <>
-            <button
-              onClick={() => sync()}
-              title="Review branch and working changes"
-            >
-              <GitBranch /> {project.branch} · {syncStatus(project)}{" "}
-              <ChevronRight />
-            </button>
-            <p>Based on the last fetch. Push sends all committed files.</p>
-            <SyncControls project={project} locked={locked} act={sync} />
-            {(locked || project.dirty) && (
-              <p>
-                Finish reviewing proposals, save drafts and commit or move local
-                changes before pulling.
-              </p>
+      {sync && (
+        <>
+          <section className="md-location-sync">
+            <h3>Git sync</h3>
+            {project ? (
+              <>
+                <button
+                  onClick={() => sync()}
+                  title="Review branch and working changes"
+                >
+                  <GitBranch /> {project.branch} · {syncStatus(project)}{" "}
+                  <ChevronRight />
+                </button>
+                <p>Based on the last fetch. Push sends all committed files.</p>
+                <SyncControls project={project} locked={locked} act={sync} />
+                {(locked || project.dirty) && (
+                  <p>
+                    Finish reviewing proposals, save drafts and commit or move
+                    local changes before pulling.
+                  </p>
+                )}
+              </>
+            ) : (
+              <button onClick={() => sync()} aria-haspopup="dialog">
+                <GitBranch /> Set up Git sync…
+              </button>
             )}
-          </>
-        ) : (
-          <button onClick={() => sync()} aria-haspopup="dialog">
-            <GitBranch /> Set up Git sync…
-          </button>
-        )}
-      </section>
-      <div className="md-assistant">
-        <button onClick={() => setMcp(true)}>
-          <Plug />
-          Install MCP…
-        </button>
-      </div>
-      {mcp && <McpDialog locations={[location]} close={() => setMcp(false)} />}
+          </section>
+          <div className="md-assistant">
+            <button onClick={() => setMcp(true)}>
+              <Plug />
+              Install MCP…
+            </button>
+          </div>
+          {mcp && (
+            <McpDialog locations={[location]} close={() => setMcp(false)} />
+          )}
+        </>
+      )}
       <div className="md-disconnect">
-        <button
-          aria-label={`Disconnect ${basename(location.path)}`}
-          onClick={remove}
-        >
+        <button aria-label={`Disconnect ${name}`} onClick={remove}>
           Disconnect location…
         </button>
       </div>
@@ -1478,59 +1750,83 @@ export function SidebarDivider({
 
 // Recent and pinned files can sit outside any listed directory. Fetch only
 // their title, never their siblings or a full document just to label a row.
-function SavedPageTitle({
+export function SavedPageTitle({
   file,
   revision,
+  source,
 }: {
   file: Target;
   revision: number;
+  source: LibrarySource;
 }) {
   const {
     root: { id },
     path,
   } = file;
   const [title, setTitle] = useState<string | null>(null);
+  const row = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     let active = true;
-    invoke<string | null>("file_title", { id, path })
-      .catch(() => null)
-      .then((result) => {
-        if (active) setTitle(result);
+    const load = () =>
+      source
+        .title(id, path)
+        .catch(() => null)
+        .then((result) => {
+          if (active) setTitle(result);
+        });
+    // Expanding a remote folder must not fetch every document in it.
+    let observer: IntersectionObserver | undefined;
+    if (
+      source.lazyTitles &&
+      row.current &&
+      typeof IntersectionObserver !== "undefined"
+    ) {
+      observer = new IntersectionObserver(([entry]) => {
+        if (!entry.isIntersecting || !active) return;
+        observer?.disconnect();
+        void load();
       });
+      observer.observe(row.current);
+    } else void load();
     return () => {
       active = false;
+      observer?.disconnect();
     };
-  }, [id, path, revision]);
-  return documentLabel(path, title);
+  }, [id, path, revision, source]);
+  const text = documentLabel(path, title);
+  return source.lazyTitles ? <span ref={row}>{text}</span> : text;
 }
 
 export function Sidebar({
   appUpdate,
-  cloudRevision,
-  teams,
+  cloudRevision = 0,
+  teams = [],
   sync,
-  locked,
+  locked = false,
   workspace,
   update,
   nav,
   add,
   remove,
   pick,
+  actions,
 }: {
-  appUpdate: ReactNode;
-  cloudRevision: number;
-  teams: Team[];
-  sync: (root: Location, action?: SyncAction) => void;
-  locked: boolean;
+  appUpdate?: ReactNode;
+  cloudRevision?: number;
+  teams?: Team[];
+  sync?: (root: Location, action?: SyncAction) => void;
+  locked?: boolean;
   workspace: Workspace;
   update: Update;
   nav: Navigation;
-  add: () => void;
+  add?: () => void;
   remove: (root: Location) => void;
-  pick: () => void;
+  pick?: () => void;
+  actions?: ReactNode;
 }) {
   const [editing, setEditing] = useState<Workspace["locations"][number]>();
   const cloudNav = { ...nav, revision: nav.revision + cloudRevision };
+  const source = nav.source ?? desktopLibrary;
   function group(label: "Pinned" | "Recent", files: Target[]) {
     if (!files.length) return null;
     const recent = label === "Recent";
@@ -1549,25 +1845,35 @@ export function Sidebar({
         <div className={recent ? "md-sidebar-scroll" : undefined}>
           {files.map((file) => (
             <button
-              key={fullPath(file)}
+              key={source.key(file)}
               data-nav-item=""
               title={fullPath(file)}
-              aria-current={nav.current === fullPath(file) ? "page" : undefined}
+              aria-current={
+                nav.current === source.key(file) ? "page" : undefined
+              }
               onClick={() => nav.open(file)}
             >
-              {isCsv(file.path) ? (
+              {nav.savedIcon ? (
+                nav.savedIcon(file.root.id)
+              ) : isCsv(file.path) ? (
                 <FileSpreadsheet />
               ) : (
                 !nav.docs && <FileText />
               )}
               <span>
                 {nav.docs && !isCsv(file.path) ? (
-                  <SavedPageTitle file={file} revision={nav.revision} />
+                  <SavedPageTitle
+                    file={file}
+                    revision={nav.revision}
+                    source={source}
+                  />
                 ) : (
                   basename(file.path)
                 )}
               </span>
-              <small>{fullPath(file).split("/").at(-2)}</small>
+              <small>
+                {file.path.split("/").at(-2) ?? rootName(file.root)}
+              </small>
             </button>
           ))}
         </div>
@@ -1579,12 +1885,16 @@ export function Sidebar({
       {editing && (
         <LocationSettings
           location={editing}
+          name={rootName(editing)}
           project={teams.find((team) => team.id === editing.id)?.project}
           locked={locked}
-          sync={(action) => {
-            setEditing(undefined);
-            sync(editing, action);
-          }}
+          sync={
+            sync &&
+            ((action) => {
+              setEditing(undefined);
+              sync(editing, action);
+            })
+          }
           remove={() => {
             setEditing(undefined);
             remove(editing);
@@ -1606,10 +1916,13 @@ export function Sidebar({
         data-docs={workspace.docs}
       >
         <div className="md-sidebar-scroll">
-          <button onClick={pick} aria-keyshortcuts="Meta+O">
-            <FolderOpen />
-            Open file…
-          </button>
+          {actions}
+          {pick && (
+            <button onClick={pick} aria-keyshortcuts="Meta+O">
+              <FolderOpen />
+              Open file…
+            </button>
+          )}
           {group("Pinned", workspace.pins)}
           <div className="md-row md-group">
             <span>Locations</span>
@@ -1653,7 +1966,7 @@ export function Sidebar({
                 <BookOpen />
               </button>
             )}
-            {workspace.locations.length > 0 && (
+            {add && workspace.locations.length > 0 && (
               <button
                 aria-label="Add location"
                 title="Add location (⇧⌘O)"
@@ -1664,7 +1977,7 @@ export function Sidebar({
               </button>
             )}
           </div>
-          {!workspace.locations.length && (
+          {add && !workspace.locations.length && (
             <button onClick={add} aria-keyshortcuts="Shift+Meta+O">
               <FolderPlus />
               Add location…
@@ -1675,22 +1988,19 @@ export function Sidebar({
             return (
               <Branch
                 key={root.id}
-                root={{ id: root.id, path: root.path }}
+                root={{ id: root.id, path: root.path, branch: root.branch }}
                 path=""
                 icon={
-                  <button
-                    className="md-location-icon"
-                    aria-haspopup="dialog"
-                    aria-label={`Change icon for ${basename(root.path)}`}
-                    title="Change icon or logo"
-                    onClick={() => setEditing(root)}
-                  >
-                    {locationIcon(root, workspace.books, nav.book)}
-                  </button>
+                  <LocationIconButton
+                    name={rootName(root)}
+                    icon={locationIcon(root, workspace.books, nav.book)}
+                    edit={() => setEditing(root)}
+                  />
                 }
                 nav={inCloudStorage(root.path) ? cloudNav : nav}
                 settings={() => setEditing(root)}
                 syncRow={
+                  sync &&
                   project?.origin && (
                     <div className="md-sync-row">
                       <button
@@ -1718,8 +2028,10 @@ export function Sidebar({
           "Recent",
           workspace.recent.filter(
             (item) =>
-              fullPath(item) !== nav.current &&
-              !workspace.pins.some((pin) => fullPath(pin) === fullPath(item)),
+              source.key(item) !== nav.current &&
+              !workspace.pins.some(
+                (pin) => source.key(pin) === source.key(item),
+              ),
           ),
         )}
         {appUpdate}

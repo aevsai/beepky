@@ -1,6 +1,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod commands;
+mod github;
+mod incoming;
 mod platform;
 
 use beepky_folders::FolderStore;

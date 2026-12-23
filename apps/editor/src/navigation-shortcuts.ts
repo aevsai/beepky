@@ -1,3 +1,39 @@
+import { useEffect, useEffectEvent, type RefObject } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+// Register before draining launch documents, so a second open can't fall between them.
+export function useEditorActions(
+  workspace: RefObject<HTMLElement | null>,
+  action: (name: string) => void,
+  setError: (message: string) => void,
+) {
+  const dispatch = useEffectEvent(action);
+  useEffect(() => {
+    const off = navigationShortcuts(workspace.current!, (name) =>
+      dispatch(name),
+    );
+    if (!isTauri()) return off;
+    let active = true;
+    const subscription = listen<string>("editor-action", ({ payload }) => {
+      if (active) dispatch(payload);
+    });
+    void subscription.then(
+      () => {
+        if (active) dispatch("incoming");
+      },
+      (cause) => {
+        if (active) setError(String(cause));
+      },
+    );
+    return () => {
+      active = false;
+      off();
+      void subscription.then((unlisten) => unlisten(), console.error);
+    };
+  }, [workspace, setError]);
+}
+
 // Use the rendered order: pinned items, tree, recents, folder pages, outline.
 // A shortcut clicks the actual control so it keeps the same draft and grant checks.
 function navigationRows(workspace: HTMLElement) {
@@ -10,9 +46,9 @@ function navigationRows(workspace: HTMLElement) {
       button.closest("[inert], [hidden], details:not([open])")
     )
       continue;
-    const panel = button.closest(
-      ".md-sidebar-scroll, .md-docs nav, .md-outline",
-    );
+    const panel =
+      button.closest(".md-library") ??
+      button.closest(".md-sidebar-scroll, .md-docs nav, .md-outline");
     if (!panel) continue;
     const row = button.getBoundingClientRect();
     const bounds = panel.getBoundingClientRect();
@@ -25,16 +61,28 @@ function navigationRows(workspace: HTMLElement) {
   return rows;
 }
 
-export function navigationShortcuts(workspace: HTMLElement) {
+function navigationShortcuts(
+  workspace: HTMLElement,
+  dispatch: (action: string) => void,
+) {
+  const mobile = workspace.classList.contains("md-mobile-frame");
+  const scope = () =>
+    workspace.querySelector<HTMLElement>("dialog.md-library[open]") ??
+    workspace;
   let delay: number | undefined;
   const hints = document.createElement("div");
   hints.className = "md-key-hints";
   hints.setAttribute("aria-hidden", "true");
   let numbered: HTMLButtonElement[] = [];
   const blocked = () =>
-    workspace.inert ||
-    !!document.querySelector('dialog[open], [role="dialog"], :popover-open');
-  const observer = new MutationObserver(refresh);
+    !!workspace.closest("[inert]") ||
+    !!workspace.querySelector(".md-accept") ||
+    !!document.querySelector(
+      'dialog[open]:not(.md-library, .md-search-dialog), [role="dialog"], :popover-open',
+    );
+  const observer = new MutationObserver((records) => {
+    if (records.some(({ target }) => !hints.contains(target))) refresh();
+  });
   function clear() {
     for (const row of numbered) row.removeAttribute("aria-keyshortcuts");
     numbered = [];
@@ -58,22 +106,22 @@ export function navigationShortcuts(workspace: HTMLElement) {
     clear();
     // Opening a page briefly makes the workspace inert. Resume on the new page
     // if Command is still held.
-    if (blocked()) return;
-    for (const control of workspace.querySelectorAll<HTMLElement>(
+    if (blocked() || document.querySelector(".md-search-dialog[open]")) return;
+    for (const control of scope().querySelectorAll<HTMLElement>(
       "[aria-keyshortcuts]:not(:disabled)",
     )) {
       const target = control.closest("label") ?? control;
       target.dataset.keyHint = control
         .getAttribute("aria-keyshortcuts")!
-        .replace("Shift+", "⇧")
-        .replace("Meta+", "⌘");
+        .replaceAll("Shift+", "⇧")
+        .replaceAll("Meta+", "⌘");
     }
     // Put keycaps in the margins rather than covering titles or reflowing rows.
-    numbered = navigationRows(workspace);
+    numbered = navigationRows(scope());
     numbered.forEach((row, index) => {
       const rect = row.getBoundingClientRect();
       const hint = document.createElement("kbd");
-      const sidebar = row.closest(".md-locations");
+      const sidebar = row.closest(".md-locations, .md-library");
       const x = sidebar
         ? 2
         : row.closest(".md-outline")
@@ -87,7 +135,8 @@ export function navigationShortcuts(workspace: HTMLElement) {
     });
   }
   function show() {
-    workspace.after(hints);
+    if (scope() === workspace) workspace.after(hints);
+    else scope().append(hints);
     observer.observe(workspace, {
       childList: true,
       subtree: true,
@@ -99,39 +148,51 @@ export function navigationShortcuts(workspace: HTMLElement) {
     refresh();
   }
   function down(event: KeyboardEvent) {
-    if (!event.metaKey && event.key !== "Meta") return hide();
     if (
+      event.defaultPrevented ||
       event.isComposing ||
       event.altKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
+      (event.ctrlKey && event.metaKey) ||
+      !(event.metaKey || event.key === "Meta" || (!mobile && event.ctrlKey)) ||
       blocked()
     )
       return hide();
-    if (event.key === "Meta") {
+    const key = event.key.toLowerCase();
+    if (key === "f" || (key === "p" && !event.shiftKey)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat)
+        dispatch(key === "p" ? "files" : event.shiftKey ? "search" : "find");
+      return hide();
+    }
+    if (event.ctrlKey || document.querySelector(".md-search-dialog[open]"))
+      return hide();
+    // Desktop's native menus already dispatch these actions. Use the actual
+    // mobile buttons, including their disabled state and save/grant checks.
+    if (event.key === "Meta" && !event.shiftKey) {
       // Avoid flashing hints on ordinary copy, paste and formatting shortcuts.
       delay ??= window.setTimeout(show, 200);
       return;
     }
     const digit = /^Digit([1-9])$/.exec(event.code)?.[1] ?? event.key;
-    const toggle =
-      event.code === "KeyE" ||
-      event.key.toLowerCase() === "e" ||
-      event.key === "\\";
-    const button = toggle
-      ? workspace.querySelector<HTMLButtonElement>(
-          '[aria-keyshortcuts="Meta+E"]',
-        )
-      : /^[1-9]$/.test(digit)
-        ? (hints.isConnected ? numbered : navigationRows(workspace))[
-            Number(digit) - 1
-          ]
-        : undefined;
+    const letter = event.code === "KeyE" || key === "\\" ? "e" : key;
+    let button;
+    if (!event.shiftKey && /^[1-9]$/.test(digit)) {
+      button = (hints.isConnected ? numbered : navigationRows(scope()))[
+        Number(digit) - 1
+      ];
+    } else if (letter === "e" || (mobile && /^[a-z,]$/.test(letter))) {
+      const chord = `${event.shiftKey ? "Shift+" : ""}Meta+${letter.toUpperCase()}`;
+      button = scope().querySelector<HTMLButtonElement>(
+        `button[aria-keyshortcuts~="${chord}"]`,
+      );
+    }
     if (!button) return hide();
     // Capture before TipTap handles Mod-E as inline code.
     event.preventDefault();
     event.stopPropagation();
     if (!event.repeat) button.click();
+    if (mobile) hide();
   }
   function up(event: KeyboardEvent) {
     if (!event.metaKey || event.key === "Meta") hide();

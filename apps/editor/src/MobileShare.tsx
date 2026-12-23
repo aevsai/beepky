@@ -53,7 +53,7 @@ export function useMobileShare(
   const [session, setSession] = useState<Connection>();
   const [proposal, setProposal] = useState<Proposal>();
   const [mode, setMode] = useState<Permission>("read");
-  const [find, setFind] = useState<{ query: string }>();
+  const [find, setFind] = useState<{ query?: string }>();
   const dialog = useRef<HTMLDialogElement>(null);
   const historyDialog = useRef<HTMLDialogElement>(null);
   const [history, setHistory] = useState<string[]>([]);
@@ -283,6 +283,7 @@ export function useMobileShare(
     edited,
     switched,
     find,
+    setFind,
     review: proposal && {
       ...proposal,
       discard: () => {

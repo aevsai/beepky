@@ -8,7 +8,11 @@
         {
           "identifier": "editor-ios",
           "windows": ["main"],
-          "permissions": ["dialog:allow-message"]
+          "permissions": [
+            "dialog:allow-message",
+            "core:event:allow-listen",
+            "core:event:allow-unlisten"
+          ]
         }
       ]
     }

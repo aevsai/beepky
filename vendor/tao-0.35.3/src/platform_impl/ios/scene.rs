@@ -47,6 +47,16 @@ pub unsafe fn multiple_scenes_enabled() -> bool {
   (*num).as_bool()
 }
 
+fn open_urls(contexts: &NSSet<UIOpenURLContext>) {
+  let urls: Vec<_> = contexts
+    .iter()
+    .filter_map(|ctx| ctx.URL().absoluteString()?.to_string().parse().ok())
+    .collect();
+  if !urls.is_empty() {
+    unsafe { app_state::handle_nonuser_event(EventWrapper::StaticEvent(Event::Opened { urls })) };
+  }
+}
+
 define_class!(
   #[unsafe(super(NSObject))]
   #[name = "TaoSceneDelegate"]
@@ -66,6 +76,13 @@ define_class!(
     ) {
       unsafe {
         app_state::connect_scene(scene, connection_options);
+      }
+      // UIKit supplies initial document URLs here instead of calling openURLContexts.
+      // iOS 27 can return nil on a normal launch despite the nonnull SDK annotation.
+      let contexts: Option<Retained<NSSet<UIOpenURLContext>>> =
+        unsafe { objc2::msg_send![connection_options, URLContexts] };
+      if let Some(contexts) = contexts {
+        open_urls(&contexts);
       }
     }
 
@@ -108,26 +125,7 @@ define_class!(
 
     #[unsafe(method(scene:openURLContexts:))]
     fn scene_openURLContexts(&self, _scene: &UIScene, url_contexts: &NSSet<UIOpenURLContext>) {
-      unsafe {
-        let urls: Vec<url::Url> = url_contexts
-          .iter()
-          .filter_map(|ctx| {
-            ctx.URL().absoluteString().and_then(|url| {
-              let url = url.to_string();
-              url
-                .parse()
-                .map_err(|e| {
-                  log::error!("failed to parse URL {url} from scene:openURLContexts: {e}");
-                  e
-                })
-                .ok()
-            })
-          })
-          .collect();
-        if !urls.is_empty() {
-          app_state::handle_nonuser_event(EventWrapper::StaticEvent(Event::Opened { urls }));
-        }
-      }
+      open_urls(url_contexts);
     }
 
     #[unsafe(method(stateRestorationActivityForScene:))]

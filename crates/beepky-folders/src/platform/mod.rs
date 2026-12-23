@@ -457,17 +457,7 @@ impl Folder {
                     } else {
                         scan.bytes -= size as usize;
                         if let Ok(body) = child(&self.dir, name, false).and_then(|f| text(f, MAX)) {
-                            snippet = body.lines().find_map(|line| {
-                                let line = if editor { line.trim() } else { line };
-                                let lower = line.to_lowercase();
-                                let at = lower.find(&scan.query)?;
-                                let start = if editor {
-                                    lower[..at].chars().count().saturating_sub(40)
-                                } else {
-                                    0
-                                };
-                                Some(line.chars().skip(start).take(180).collect::<String>())
-                            });
+                            snippet = search_snippet(&body, &scan.query, editor);
                             if titles && snippet.is_some() {
                                 title = page_title(body.as_bytes());
                             }
@@ -613,7 +603,7 @@ fn write_at(dir: &File, name: &str, body: &str, expected: Option<&str>) -> io::R
 fn version(body: &str) -> String {
     format!("{:x}", Sha256::digest(body))
 }
-fn page_title(file: impl Read) -> Option<String> {
+pub fn page_title(file: impl Read) -> Option<String> {
     let mut prefix = Vec::new();
     file.take(4096).read_to_end(&mut prefix).ok()?;
     let text = String::from_utf8_lossy(&prefix);
@@ -640,6 +630,21 @@ fn page_title(file: impl Read) -> Option<String> {
     }
     let title = first.strip_prefix("# ")?.trim();
     (!title.is_empty()).then(|| title.chars().take(160).collect())
+}
+
+/// The caller normalizes the query once per search, not once per line.
+pub fn search_snippet(body: &str, lowercase_query: &str, editor: bool) -> Option<String> {
+    body.lines().find_map(|line| {
+        let line = if editor { line.trim() } else { line };
+        let lower = line.to_lowercase();
+        let at = lower.find(lowercase_query)?;
+        let start = if editor {
+            lower[..at].chars().count().saturating_sub(40)
+        } else {
+            0
+        };
+        Some(line.chars().skip(start).take(180).collect())
+    })
 }
 
 fn wiki_stem(name: &str) -> Option<&str> {

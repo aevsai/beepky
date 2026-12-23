@@ -1,7 +1,9 @@
 //! Local folder operations. Each application supplies its own private grant directory.
 
 mod platform;
-pub use platform::{FolderStore, absolute_path, open_absolute, update_text_file};
+pub use platform::{
+    FolderStore, absolute_path, open_absolute, page_title, search_snippet, update_text_file,
+};
 
 pub fn is_editor_file(path: &str) -> bool {
     is_assistant_file(path)

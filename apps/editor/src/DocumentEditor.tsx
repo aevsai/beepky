@@ -13,7 +13,19 @@ import { MIN_OUTLINE_ITEMS, OutlineSlot } from "@beepky/ui/document-outline";
 import { mermaidNodeView } from "@beepky/ui/mermaid-code-block";
 import { csvTable, isCsv } from "@beepky/ui/csv";
 import { CsvEditor } from "@beepky/ui/csv-editor";
-import { CodeXml, Ellipsis, FileSliders, ListTree, Search } from "lucide-react";
+import {
+  CodeXml,
+  Ellipsis,
+  FileSliders,
+  ListTree,
+  Pin,
+  PinOff,
+  RotateCw,
+  Save,
+  Search,
+  Settings2,
+  Table2,
+} from "lucide-react";
 import { FindBar } from "./FindBar";
 import { Metadata } from "./Metadata";
 import { Formatting } from "./Formatting";
@@ -259,6 +271,20 @@ function DraftReview({
   );
 }
 
+export const blankCsv = { name: "Untitled.csv", content: ",,\n,,\n,,\n" };
+
+type DocumentActions = {
+  newCsv: () => void;
+  saveAs: () => void;
+  saveAsDefault?: boolean;
+  settings: () => void;
+  pin?: () => void;
+  pinned?: boolean;
+  reload?: () => void;
+  reloadLabel?: string;
+  extra?: ReactNode;
+};
+
 /** Key by opened document, not by save version, to isolate selection and undo. */
 export function DocumentEditor({
   name,
@@ -268,6 +294,7 @@ export function DocumentEditor({
   searchAction,
   saveActions,
   fileActions,
+  actions,
   authors,
   title,
   notice,
@@ -275,6 +302,7 @@ export function DocumentEditor({
   breadcrumbs,
   navigation,
   compact = false,
+  position,
   outlineButton,
   findRequest,
   onLink,
@@ -287,16 +315,15 @@ export function DocumentEditor({
   searchAction?: ReactNode;
   saveActions?: ReactNode;
   authors?: (selection: string) => void;
-  fileActions?: (
-    editor: RichEditorInstance | null,
-    inTable: boolean,
-  ) => ReactNode;
+  fileActions?: ReactNode;
+  actions?: DocumentActions;
   title?: string;
   notice?: ReactNode;
   review?: Review;
   breadcrumbs?: ReactNode;
   navigation?: ReactNode;
   compact?: boolean;
+  position?: { key: string; top: number; save: (top: number) => void };
   outlineButton?: Ref<HTMLButtonElement>;
   findRequest?: { query?: string };
   onLink?: (href: string, wiki?: string) => void;
@@ -320,6 +347,38 @@ export function DocumentEditor({
   const [metadata, setMetadata] = useState(false);
   const [inTable, setInTable] = useState(false);
   const menuId = useId();
+  useLayoutEffect(() => {
+    if (!position || csv || (source && !mdx)) return;
+    const panel = mdx
+      ? area
+      : editor?.view.dom.closest<HTMLElement>(".md-prose");
+    if (!panel) return;
+    // Restore once when the page mounts. Explicit heading and search jumps take precedence.
+    if (!jump && !findRequest && position.top > 0)
+      panel.scrollTop = position.top;
+    let timer: number | undefined;
+    let top = position.top;
+    const flush = () => {
+      if (timer === undefined) return;
+      window.clearTimeout(timer);
+      timer = undefined;
+      position.save(top);
+    };
+    const moved = () => {
+      if (panel.closest("[hidden]")) return;
+      top = Math.max(0, Math.round(panel.scrollTop));
+      window.clearTimeout(timer);
+      timer = window.setTimeout(flush, 300);
+    };
+    panel.addEventListener("scroll", moved);
+    document.addEventListener("visibilitychange", flush);
+    return () => {
+      panel.removeEventListener("scroll", moved);
+      document.removeEventListener("visibilitychange", flush);
+      flush();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- never reapply the position while reading.
+  }, [position?.key, editor, area, csv, mdx, source]);
   useEffect(() => {
     if (findRequest) setFind(findRequest);
   }, [findRequest]);
@@ -436,7 +495,62 @@ export function DocumentEditor({
                   Metadata…
                 </button>
               )}
-              {fileActions?.(source || csv ? null : editor, inTable)}
+              {!source && !csv && editor && (
+                <button
+                  disabled={inTable}
+                  onClick={() =>
+                    editor
+                      .chain()
+                      .focus()
+                      .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+                      .run()
+                  }
+                >
+                  <Table2 /> Insert table
+                </button>
+              )}
+              {fileActions}
+              {actions && (
+                <>
+                  <button onClick={actions.newCsv}>
+                    <Table2 /> New CSV
+                  </button>
+                  <button
+                    aria-keyshortcuts={
+                      actions.saveAsDefault
+                        ? "Meta+S Shift+Meta+S"
+                        : "Shift+Meta+S"
+                    }
+                    onClick={actions.saveAs}
+                  >
+                    <Save />
+                    {compact ? "Save copy" : "Save as…"}
+                  </button>
+                  {actions.pin && (
+                    <button onClick={actions.pin}>
+                      {actions.pinned ? <PinOff /> : <Pin />}
+                      {actions.pinned ? "Unpin" : "Pin document"}
+                    </button>
+                  )}
+                  {actions.reload && (
+                    <button onClick={actions.reload}>
+                      <RotateCw />
+                      {actions.reloadLabel ?? "Reload from disk…"}
+                    </button>
+                  )}
+                  <hr />
+                  {actions.extra}
+                  <button
+                    aria-label="Settings"
+                    title="Settings (⌘,)"
+                    aria-keyshortcuts="Meta+,"
+                    onClick={actions.settings}
+                  >
+                    <Settings2 />
+                    <span>Settings…</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </header>
@@ -462,6 +576,8 @@ export function DocumentEditor({
                 csv ? "CSV source" : mdx ? "MDX source" : "Markdown source"
               }
               spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
               value={value.replace(/\r\n?/g, "\n")}
               onChange={(event) =>
                 onChange(sourceEdit(value, event.currentTarget.value))
@@ -525,7 +641,7 @@ export function DocumentEditor({
               >
                 <RichEditor
                   ariaLabel="Document text"
-                  autoFocus={rich.content === ""}
+                  autoFocus={!compact && rich.content === ""}
                   content={rich.content}
                   preserveSource
                   codeBlock={scripts}
@@ -554,7 +670,7 @@ export function DocumentEditor({
                 register={setContents}
                 jump={(offset) => {
                   const field = area!;
-                  field.focus();
+                  field.focus({ preventScroll: true });
                   field.setSelectionRange(offset, offset);
                   const line =
                     field.value.slice(0, offset).split("\n").length - 1;

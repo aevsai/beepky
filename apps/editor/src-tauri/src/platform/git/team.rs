@@ -1,4 +1,5 @@
 use super::{git, github, repository};
+use crate::github::oid;
 use beepky_folders::{FolderStore, is_editor_file};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -55,9 +56,6 @@ pub struct Expected {
     pub merge: String,
 }
 
-pub(super) fn oid(value: &str) -> bool {
-    matches!(value.len(), 40 | 64) && value.bytes().all(|c| c.is_ascii_hexdigit())
-}
 fn visible(path: &str) -> bool {
     !path.contains('\\')
         && !path.chars().any(char::is_control)

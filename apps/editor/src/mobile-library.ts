@@ -1,0 +1,205 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { LibrarySource, Listing, Target } from "./Workspace";
+
+export type MobileRoot = {
+  id: string;
+  name: string;
+  branch?: string;
+  account?: string;
+};
+export const label = (root: MobileRoot) =>
+  root.branch ? `${root.name} · ${root.branch}` : root.name;
+// Two providers may use the same folder name.
+export const pageKey = ({ root, path }: Target) => `${root.id}/${path}`;
+export const location = async <T>(request: object) =>
+  invoke<T>("mobile_location", { request });
+
+type Entry = { name: string; directory: boolean };
+
+// One cache per Library refresh. Only directory metadata and page labels, never drafts.
+export function mobileLibrary(roots: MobileRoot[]): LibrarySource {
+  const folders = new Map<string, Promise<Entry[]>>();
+  const titles = new Map<string, Promise<string | null>>();
+  function directory(id: string, path: string) {
+    const key = `${id}/${path}`;
+    const pending = folders.get(key);
+    if (pending) return pending;
+    const result = location<{ entries: Entry[] }>({
+      action: "list",
+      id,
+      path: path ? path.split("/") : [],
+    })
+      .then(({ entries }) => entries)
+      .catch((cause) => {
+        folders.delete(key);
+        throw cause;
+      });
+    if (folders.size >= 100) folders.delete(folders.keys().next().value!);
+    folders.set(key, result);
+    return result;
+  }
+  return {
+    async image(id, path) {
+      const { content } = await location<{ content: string }>({
+        action: "image",
+        id,
+        path: path.split("/"),
+      });
+      const binary = atob(content);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes.buffer;
+    },
+    async search({ id, query, files, titles, wikiFrom, signal }) {
+      const remote = roots.find((root) => root.id === id)?.branch;
+      if (remote && !files)
+        throw Error("GitHub supports file and path search only. Choose Files.");
+      const needle = query.trim().toLowerCase();
+      const listing: Listing = { entries: [], truncated: false };
+      if (!needle) return listing;
+      const extension = /\.(?:md|markdown|mdx)$/i;
+      const sibling = extension.test(query) ? query : `${query}.md`;
+      const parents = wikiFrom?.split("/").slice(0, -1) ?? [];
+      const home = parents.join("/");
+      const seen = new Set<string>();
+      let foldersLeft = remote ? 8 : 64;
+      let documentsLeft = files ? 10000 : 64;
+      // A sibling wins; otherwise search the nearest subtree before widening to its parent.
+      do {
+        const start = parents.join("/");
+        const queue = [start];
+        for (const folder of queue) {
+          if (seen.has(folder)) continue;
+          seen.add(folder);
+          signal?.throwIfAborted();
+          if (!foldersLeft--) return { ...listing, truncated: true };
+          let children: Entry[];
+          try {
+            children = await directory(id, folder);
+          } catch (error) {
+            if (!folder) throw error;
+            listing.truncated = true;
+            continue;
+          }
+          const prefix = folder ? `${folder}/` : "";
+          if (
+            wikiFrom &&
+            folder === home &&
+            children.some((entry) => !entry.directory && entry.name === sibling)
+          ) {
+            return {
+              entries: [{ path: prefix + sibling, directory: false }],
+              truncated: false,
+            };
+          }
+          for (const entry of children) {
+            signal?.throwIfAborted();
+            const path = prefix + entry.name;
+            if (entry.directory) {
+              if (queue.length < 1000) queue.push(path);
+              else listing.truncated = true;
+              continue;
+            }
+            if (!documentsLeft--) return { ...listing, truncated: true };
+            if (files) {
+              const name = entry.name.toLowerCase();
+              const matches = wikiFrom
+                ? extension.test(name) &&
+                  (extension.test(needle)
+                    ? name
+                    : name.replace(extension, "")) === needle
+                : path.toLowerCase().includes(needle);
+              if (matches) listing.entries.push({ path, directory: false });
+            } else {
+              try {
+                const match = await location<{
+                  snippet?: string;
+                  title?: string;
+                }>({
+                  action: "match",
+                  id,
+                  path: path.split("/"),
+                  query,
+                  titles,
+                });
+                if (match.snippet)
+                  listing.entries.push({
+                    path,
+                    directory: false,
+                    snippet: match.snippet,
+                    title: match.title,
+                  });
+              } catch {
+                listing.truncated = true;
+              }
+            }
+            if (listing.entries.length >= 100)
+              return { ...listing, truncated: true };
+          }
+        }
+        if (listing.entries.length || listing.truncated) break;
+      } while (parents.pop() !== undefined);
+      return listing;
+    },
+    key: pageKey,
+    expandRoots: false,
+    lazyTitles: true,
+    title(id, path) {
+      const key = `${id}/${path}`;
+      const pending = titles.get(key);
+      if (pending) return pending;
+      const result = location<string | null>({
+        action: "title",
+        id,
+        path: path.split("/"),
+      }).catch((cause) => {
+        titles.delete(key);
+        throw cause;
+      });
+      titles.set(key, result);
+      return result;
+    },
+    async list(id, path, _titles, hideEmpty) {
+      const children = await directory(id, path);
+      const listing: Listing = {
+        entries: [],
+        truncated: children.length > 1000,
+      };
+      // Probing is opt-in. Never treat a slow, unavailable or unexplored branch as empty.
+      let remaining = roots.find((root) => root.id === id)?.branch ? 8 : 64;
+      async function probe(folder: string): Promise<string | undefined> {
+        if (remaining-- <= 0) {
+          listing.truncated = true;
+          return folder;
+        }
+        try {
+          const entries = await directory(id, folder);
+          if (entries.some((entry) => !entry.directory)) return folder;
+          let only: string | undefined;
+          for (const entry of entries) {
+            const child = await probe(`${folder}/${entry.name}`);
+            if (!child) continue;
+            if (only || listing.truncated) return folder;
+            only = child;
+          }
+          return only;
+        } catch {
+          listing.truncated = true;
+          return folder;
+        }
+      }
+      for (const entry of children.slice(0, 1000)) {
+        const child = path ? `${path}/${entry.name}` : entry.name;
+        const visible =
+          hideEmpty && entry.directory ? await probe(child) : child;
+        if (visible)
+          listing.entries.push({
+            path: child,
+            directory: entry.directory,
+            compactPath: visible === child ? undefined : visible,
+          });
+      }
+      return listing;
+    },
+  };
+}
