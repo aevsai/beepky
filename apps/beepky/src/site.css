@@ -723,6 +723,11 @@ footer {
 footer p {
   font-size: 14px;
 }
+.star-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 footer p a {
   text-decoration: underline;
   text-underline-offset: 3px;
