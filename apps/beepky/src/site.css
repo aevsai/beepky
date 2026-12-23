@@ -112,6 +112,11 @@ nav a {
 #faq h2 span {
   color: var(--orange);
 }
+.star-link {
+  gap: 6px;
+  justify-content: center;
+  min-width: 32px;
+}
 #theme {
   width: 44px;
   height: 44px;
@@ -723,11 +728,6 @@ footer {
 footer p {
   font-size: 14px;
 }
-.star-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
 footer p a {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -751,6 +751,12 @@ footer p a {
     transform: rotate(0) translateY(-4px);
   }
 }
+@media (max-width: 1050px) {
+  .star-link {
+    font-size: 0;
+    gap: 0;
+  }
+}
 @media (max-width: 900px) {
   .window {
     width: 82%;
@@ -765,7 +771,7 @@ footer p a {
     height: 38px;
   }
 }
-@media (max-width: 720px) {
+@media (max-width: 800px) {
   .compact {
     display: none;
   }
@@ -776,7 +782,7 @@ footer p a {
   }
   nav {
     font-size: 15px;
-    gap: 16px;
+    gap: clamp(4px, 10vw - 28px, 16px);
     padding: 12px 5%;
   }
   .brand {
@@ -872,14 +878,9 @@ footer p a {
     padding: 65px 0 42px;
   }
 }
-@media (max-width: 480px) {
+@media (max-width: 500px) {
   .brand {
     font-size: 0;
-  }
-}
-@media (max-width: 370px) {
-  nav {
-    gap: 9px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
