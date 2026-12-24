@@ -7,6 +7,7 @@ textarea,
 .md-prose,
 .md-sidebar-scroll,
 .md-docs nav,
+.md-outline nav,
 .md-outline,
 .md-search-results,
 .md-agent-apps,
@@ -228,7 +229,8 @@ textarea,
   scrollbar-width: none;
   justify-content: safe center;
 }
-.md-path::-webkit-scrollbar {
+.md-path::-webkit-scrollbar,
+.md-workspace .md-sidebar-scroll::-webkit-scrollbar {
   display: none;
 }
 .md-path > span {
@@ -398,6 +400,43 @@ textarea,
 .md-sidebar-scroll {
   overflow: auto;
 }
+.md-workspace .md-sidebar-scroll {
+  scrollbar-width: none;
+}
+/* Snapshot just the sidebar, not the editor or its caret. */
+:root:has(.md-workspace) {
+  view-transition-name: none;
+}
+.md-workspace > .md-locations {
+  view-transition-name: locations;
+}
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-group(locations),
+  ::view-transition-old(locations),
+  ::view-transition-new(locations) {
+    animation-duration: 150ms;
+    animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  ::view-transition-new(locations):only-child,
+  ::view-transition-old(locations):only-child {
+    animation: locations-slide 220ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  ::view-transition-old(locations):only-child {
+    animation-direction: reverse;
+    animation-timing-function: cubic-bezier(1, 0, 0.68, 0.28);
+  }
+  .md-workspace .md-locations summary svg {
+    transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
+@keyframes locations-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
 .md-locations > .md-sidebar-scroll {
   flex: 1;
 }
@@ -470,12 +509,14 @@ textarea,
 }
 .md-app
   .md-locations[data-docs="true"]
-  button:has(> span):not(.md-location-icon) {
+  button:has(> span):not(.md-location-icon, :where(.md-sync-row *)) {
   height: auto;
   min-height: 32px;
   padding-block: 6px;
 }
-.md-locations[data-docs="true"] button:not(.md-location-icon) > span {
+.md-locations[data-docs="true"]
+  button:not(.md-location-icon, :where(.md-sync-row *))
+  > span {
   white-space: normal;
   overflow-wrap: anywhere;
   text-overflow: clip;
@@ -521,7 +562,10 @@ textarea,
   display: none;
 }
 @media (hover: hover) {
-  .md-locations .md-row:not(:hover, :focus-within) .md-secondary {
+  .md-locations
+    .md-row:not(:hover, :focus-within, .md-location-card *)
+    .md-secondary,
+  .md-location-card:not(:hover, :focus-within) .md-secondary {
     opacity: 0;
   }
 }
@@ -907,7 +951,7 @@ textarea,
     display: none;
   }
 }
-.md-actions:has(.md-incoming-file) .md-ask-agent span {
+.md-actions:has(.md-publish-button) .md-ask-agent span {
   display: none;
 }
 .md-mcp {
@@ -1049,7 +1093,7 @@ textarea,
   gap: 8px;
   margin: 16px 0 12px;
 }
-.md-icon-settings input:not([hidden]) {
+.md-icon-settings form input {
   min-width: 0;
   flex: 1;
   padding: 6px 8px;
@@ -1273,7 +1317,41 @@ textarea,
   display: flex;
   flex-direction: column;
 }
-.md-docs nav {
+/* Scroll the lists, not their backdrops. Only the glass fades at the edges. */
+.md-workspace .md-body > :is(.md-docs, .md-outline) {
+  --rail-padding: 8px;
+  --rail-bleed: 10px;
+  padding: var(--rail-padding);
+  z-index: 2;
+}
+.md-workspace .md-body > :is(.md-docs, .md-outline)::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--rail-bleed));
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 32px;
+  background: color-mix(in srgb, var(--background) 76%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  --feather: calc(var(--rail-padding) + var(--rail-bleed) / 2);
+  --fade:
+    transparent, black var(--feather), black calc(100% - var(--feather)),
+    transparent;
+  mask-image:
+    linear-gradient(to right, var(--fade)), linear-gradient(var(--fade));
+  mask-composite: intersect;
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .md-workspace .md-body > :is(.md-docs, .md-outline)::before {
+    background: var(--background);
+    mask-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.md-docs nav,
+.md-workspace .md-outline nav {
   overflow: auto;
   scrollbar-width: none;
 }
@@ -1354,7 +1432,12 @@ textarea,
   .md-docs {
     left: 10px;
     width: auto;
-    z-index: 1;
+  }
+  .md-workspace .md-body > :is(.md-docs, .md-outline) {
+    --rail-bleed: 4px;
+  }
+  .md-workspace .md-body > .md-docs[data-expanded="false"] {
+    --rail-padding: 4px;
   }
   .md-page .md-docs > button {
     display: flex;
@@ -1368,10 +1451,6 @@ textarea,
     top: 42px;
     left: 4px;
     width: min(252px, 100% - 32px);
-    padding: 6px;
-    background: var(--surface-2);
-    border-radius: 10px;
-    box-shadow: var(--shadow-lg);
   }
 }
 .md-outline:empty {
@@ -1391,6 +1470,11 @@ textarea,
   .md-body:has(.md-outline:not([hidden]) nav) {
     --inset: max(var(--gutter), var(--outline-space));
   }
+}
+.md-workspace .md-outline:where(:not([hidden], :empty)) {
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
 }
 .md-page .md-outline nav {
   padding: 0;
@@ -1429,16 +1513,15 @@ textarea,
   position: relative;
 }
 @media (width < 784px) {
-  :where(.md-workspace) .md-page .md-outline {
+  .md-workspace .md-body > .md-outline {
     right: 4px;
-    width: 24px;
-    padding: 4px 0;
+    width: 34px;
+  }
+  .md-workspace .md-body > .md-outline:not(:hover, :has(:focus-visible)) {
+    --rail-padding: 4px;
   }
   :where(.md-workspace) .md-page .md-outline:is(:hover, :has(:focus-visible)) {
     width: min(248px, 100% - 32px);
-    border-radius: 10px;
-    background: var(--surface-2);
-    box-shadow: var(--shadow-lg);
   }
   :where(.md-workspace) .md-page .md-outline button span {
     display: block;

@@ -15,7 +15,6 @@ import {
   ArrowDownCircle,
   ChevronDown,
   FileSearch,
-  GitBranch,
   Plug,
   FolderOpen,
   Maximize2,
@@ -24,19 +23,27 @@ import {
   PanelsLeftRight,
   PanelLeft,
   Share,
+  Save,
   SquarePen,
 } from "lucide-react";
 import { FileImageLoader } from "@beepky/ui/rich-editor";
 import { isCsv } from "@beepky/ui/csv";
 import { AskAgent } from "./AskAgent";
-import { blankCsv, DocumentEditor, isMdx } from "./DocumentEditor";
+import { NoteBoard } from "./NoteBoard";
+import { attachNotes } from "./Sticky";
+import { dateKey, type Tab } from "./Notes";
+import { blankCsv, DocumentEditor, isMdx, sourceEdit } from "./DocumentEditor";
 import { SearchDialog, type SearchMode } from "./SearchDialog";
 import { GitDialog, type GitRequest } from "./GitDialog";
 import {
   git as projectGit,
+  canCommitDocument,
+  canGetLatest,
+  revision as gitRevision,
+  GitIcon,
   teamTree,
+  hasMultipleAuthors,
   type Team,
-  type SyncAction,
   type Profiles,
   type Project,
 } from "./Versions";
@@ -47,6 +54,7 @@ import { useWelcomeNote } from "./welcome";
 import {
   basename,
   Breadcrumbs,
+  desktopLibrary,
   canShareDraft,
   linkedPage,
   resolveLink,
@@ -60,6 +68,7 @@ import {
   Settings,
   Sidebar,
   SidebarDivider,
+  transitionLocations,
   useBook,
   useWorkspace,
   withoutLocation,
@@ -68,6 +77,7 @@ import {
   type Target,
 } from "./Workspace";
 
+type IncomingItem = Target | { location: Location } | { error: string };
 type FileData = { content: string; version: string };
 type Document = Target & FileData & { bookPath?: string };
 
@@ -99,6 +109,7 @@ export function App() {
   }, []);
   const [browsing, setBrowsing] = useState(false);
   function showSidebar(visible: boolean) {
+    if (visible && window.innerWidth < 760) setGit(undefined);
     if (small || agent) setCompactSidebar(visible);
     else {
       setBrowsing(visible);
@@ -143,9 +154,15 @@ export function App() {
   const updateLabel = updater.ready ? "Restart to update" : "Update available";
   const [mcp, setMcp] = useState(false);
   const [git, setGit] = useState<GitRequest>();
-  // Trust and fetched branch state belong to the location, never to a loose file.
+  const [gitBlocked, blockGit] = useState(false);
+  const [shared, setShared] = useState("");
+  useEffect(() => {
+    if (!shared) return;
+    const timer = window.setTimeout(() => setShared(""), 4000);
+    return () => window.clearTimeout(timer);
+  }, [shared]);
+  // Git trust lives with the native folder grant. Branch data is session-only.
   const [teams, setTeams] = useState<Team[]>([]);
-  const team = teams[0];
   function setTeam(id: string, update: React.SetStateAction<Team | undefined>) {
     setTeams((all) => {
       const current = all.find((item) => item.id === id);
@@ -155,8 +172,19 @@ export function App() {
       return next ? [next, ...rest] : rest;
     });
   }
-  const photoLocation = team?.photos ? team.id : undefined;
-  const publishedTip = team?.project.tip;
+  const photoTeam = useMemo(
+    () =>
+      teams.find(
+        (item) =>
+          item.photos &&
+          item.project.origin &&
+          item.photoTip !== item.project.tip &&
+          hasMultipleAuthors(item.project),
+      ),
+    [teams],
+  );
+  const photoLocation = photoTeam?.id;
+  const publishedTip = photoTeam?.project.tip;
   useEffect(() => {
     if (!photoLocation) return;
     let active = true;
@@ -166,7 +194,7 @@ export function App() {
           current?.photos &&
           current.id === photoLocation &&
           current.project.tip === publishedTip
-            ? { ...current, profiles, photoError }
+            ? { ...current, profiles, photoError, photoTip: publishedTip }
             : current,
         );
     }
@@ -184,9 +212,23 @@ export function App() {
   function activity(target: Target) {
     if (!pending.current) setGit({ ...target, folder: true });
   }
-  function sync(root: Location, action?: SyncAction) {
-    if (!pending.current)
-      setGit({ root, path: "", folder: true, sync: action ?? "review" });
+  function sync(root: Location, tools = false) {
+    if (pending.current) return;
+    const team = teams.find((t) => t.id === root.id);
+    const path = projectFile?.root.id === root.id ? projectFile.path : "";
+    if (window.innerWidth < 760) showSidebar(false);
+    setGit(
+      git?.sync && git.root?.id === root.id
+        ? undefined
+        : {
+            root,
+            path,
+            folder: !path,
+            sync: true,
+            trustOnly: !repositories.get(root.id) && !tools,
+            quick: !!team && !tools && !team.project.busy,
+          },
+    );
   }
   const outlineButton = useRef<HTMLButtonElement>(null);
   const [reveal, setReveal] = useState<Target>();
@@ -194,15 +236,37 @@ export function App() {
   const [search, setSearch] = useState<SearchMode>();
   const [findRequest, setFindRequest] = useState<{ query?: string }>();
   const [revision, setRevision] = useState(0);
+  const [repositories, setRepositories] = useState(new Map<string, boolean>());
+  const detection = useRef(0);
+  async function setTrust(id: string, trusted: boolean) {
+    await invoke("set_git_trust", { id, trusted });
+    detection.current++;
+    setRepositories((current) => new Map(current).set(id, trusted));
+    if (!trusted) {
+      asked.current.add(id);
+      setTeam(id, undefined);
+      if (git?.root?.id === id) setGit(undefined);
+    }
+  }
+  const asked = useRef(new Set<string>());
+  const added = useRef<Location | undefined>(undefined);
+  const [justSaved, setJustSaved] = useState<string>();
   const [file, setFile] = useState<Document>();
   const [session, setSession] = useState(0);
+  const [temporary, setTemporary] = useState(
+    () => `draft:${crypto.randomUUID()}`,
+  );
+  const [tab, showNotes] = useState<Tab>();
+  const [board, showBoard] = useState(false);
+  const [reference, setReference] = useState<Document & { draft: string }>();
+  const referenceDirty = !!reference && reference.draft !== reference.content;
   const welcome = useWelcomeNote("desktop");
   const [template, setTemplate] = useState(welcome);
   const [draft, setDraft] = useState(template?.content ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
-  const incoming = useRef<Target[]>([]);
+  const incoming = useRef<IncomingItem[]>([]);
   const [origin, setOrigin] = useState<{ beside: Target; name?: string }>();
   const [saving, setSaving] = useState(false);
   const dirty =
@@ -212,6 +276,18 @@ export function App() {
     : (origin?.name ?? template?.name ?? "Untitled");
   const newCsv = !file && !origin?.name && isCsv(name);
   const current = file && fullPath(file);
+  const writing = (current && workspace.pageStyles[current]) || workspace;
+  const shortcutEnabled = useRef(false);
+  useEffect(() => {
+    const enabled = workspace.captureShortcut;
+    if (!isTauri() || (!enabled && !shortcutEnabled.current)) return;
+    shortcutEnabled.current = enabled;
+    void invoke("capture_shortcut", { enabled }).catch((cause) => {
+      if (shortcutEnabled.current !== enabled) return;
+      if (enabled) update({ captureShortcut: false });
+      setError(`Couldn’t change the quick capture shortcut. ${String(cause)}`);
+    });
+  }, [workspace.captureShortcut]);
 
   // Refresh listings, but never replace a draft or its undo history on focus.
   const [cloudRevision, setCloudRevision] = useState(0);
@@ -271,7 +347,188 @@ export function App() {
   const { live } = sharing;
   const reviewText = live?.preview?.text ?? live?.proposal;
   const reviewing = reviewText !== undefined;
-  const project = teams.find((item) => item.id === id)?.project;
+  const repository = !!id && repositories.has(id);
+  const trusted = !!id && repositories.get(id);
+  const activeTeam = trusted ? teams.find((item) => item.id === id) : undefined;
+  // Don't run Git in every remembered location at launch. Restore the one in use.
+  const dialogRoot = git?.root?.id;
+  useEffect(() => {
+    if (!id || !trusted || activeTeam || dialogRoot === id) return;
+    let active = true;
+    void projectGit<Project>(id, { kind: "overview" })
+      .then((project) => {
+        if (active)
+          setTeam(
+            id,
+            (current) =>
+              current ?? {
+                id,
+                project,
+                profiles: {},
+                only: false,
+                photos: true,
+              },
+          );
+      })
+      .catch((cause) => console.error("Git status unavailable", cause));
+    return () => {
+      active = false;
+    };
+  }, [id, trusted, activeTeam, dialogRoot]);
+  const project = activeTeam?.project;
+  const keepUpdated = !!(activeTeam?.keepUpdated && project?.supported);
+  const checking = useRef(false);
+  const receiveLatest = useEffectEvent((item: Team, latest?: Project) => {
+    if (
+      !activeTeam?.keepUpdated ||
+      project !== item.project ||
+      git ||
+      pending.current ||
+      !file
+    )
+      return;
+    if (!latest || latest.branch !== project.branch) {
+      setTeam(item.id, (old) => old && { ...old, checkFailed: true });
+      return;
+    }
+    const checked = { branch: latest.branch, tip: latest.tip, at: Date.now() };
+    setTeam(
+      item.id,
+      (old) => old && { ...old, project: latest, checked, checkFailed: false },
+    );
+    if (dirty || reviewing || document.querySelector("dialog[open]")) return;
+    if (latest.head !== project.head) {
+      if (
+        latest.head === latest.tip &&
+        !latest.busy &&
+        !latest.changes.some((change) => change.path === documentPath)
+      )
+        void run(() => refreshOpenFile(item.id));
+      return;
+    }
+    if (!canGetLatest(latest)) return;
+    void run(async () => {
+      if ((await readFile(file)).version !== file.version) return;
+      await projectGit(item.id, {
+        kind: "fastForward",
+        expected: gitRevision(latest),
+      });
+      await refreshOpenFile(item.id);
+      const updated = await projectGit<Project>(item.id, { kind: "overview" });
+      setTeam(item.id, (old) => old && { ...old, project: updated });
+      if (updated.head === latest.tip) setShared("Documents updated");
+    });
+  });
+  const checkLatest = useEffectEvent(async () => {
+    const item = activeTeam;
+    if (
+      !item ||
+      !keepUpdated ||
+      git ||
+      pending.current ||
+      checking.current ||
+      item.project.busy ||
+      document.hidden
+    )
+      return;
+    checking.current = true;
+    try {
+      await projectGit(item.id, { kind: "fetch" });
+      receiveLatest(
+        item,
+        await projectGit<Project>(item.id, { kind: "overview" }),
+      );
+    } catch {
+      receiveLatest(item);
+    } finally {
+      checking.current = false;
+    }
+  });
+  useEffect(() => {
+    if (!keepUpdated) return;
+    void checkLatest();
+    const timer = window.setInterval(() => void checkLatest(), 180000);
+    return () => window.clearInterval(timer);
+  }, [keepUpdated, id, documentPath]);
+  const detectRepositories = useEffectEvent(
+    (found: Map<string, boolean>, focused: boolean) => {
+      setRepositories(found);
+      if (git?.root && !gitBlocked && !found.has(git.root.id))
+        setGit(undefined);
+      for (const item of teams) {
+        if (!found.get(item.id)) setTeam(item.id, undefined);
+        else if (focused && !git && !pending.current && item.id === id) {
+          if (keepUpdated) void checkLatest();
+          else refreshProject(item);
+        }
+      }
+      const root = added.current;
+      added.current = undefined;
+      if (
+        root &&
+        found.get(root.id) === false &&
+        !document.querySelector("dialog[open]")
+      )
+        sync(root);
+    },
+  );
+  useEffect(() => {
+    if (!locations.length) return;
+    const detect = async (event?: Event) => {
+      const token = ++detection.current;
+      const found = await invoke<[string, boolean][]>("git_repositories", {
+        ids: locations.map((root) => root.id),
+      }).catch(() => []);
+      if (detection.current === token)
+        detectRepositories(new Map(found), !!event);
+    };
+    void detect();
+    window.addEventListener("focus", detect);
+    return () => {
+      detection.current++;
+      window.removeEventListener("focus", detect);
+    };
+  }, [locations]);
+  // Ask once when a repository is first used, not for every restored location at launch.
+  const offerTrust = useEffectEvent(() => {
+    if (git?.root) asked.current.add(git.root.id);
+    if (
+      location &&
+      repositories.get(location.id) === false &&
+      !asked.current.has(location.id) &&
+      !dirty &&
+      !reviewing &&
+      !git &&
+      !document.querySelector("dialog[open]")
+    )
+      sync(location);
+  });
+  useEffect(() => {
+    offerTrust();
+  }, [id, repository, trusted, git]);
+  const publishable =
+    project?.supported &&
+    !project.busy &&
+    (dirty ||
+      project.changes.some(canCommitDocument) ||
+      project.ahead ||
+      (project.head && !project.tip));
+  const gitNotice = project?.merge
+    ? "Resolve changes"
+    : project?.behind
+      ? !dirty && canGetLatest(project)
+        ? "Get latest"
+        : "Updates available"
+      : publishable
+        ? "Publish"
+        : activeTeam?.checkFailed
+          ? "Retry update"
+          : !project && justSaved === current
+            ? "Enable publishing"
+            : undefined;
+  const showPublish =
+    gitNotice === "Publish" && !saving && !reviewing && !error;
+  const team = activeTeam ?? teams[0];
   const changedPath = dirty && team?.id === id ? documentPath : undefined;
   const tree = useMemo(
     () => team && teamTree(team, changedPath),
@@ -299,12 +556,13 @@ export function App() {
   const rail = Math.max(180, Math.min(workspace.sidebarWidth, maxRail));
   const both = viewport >= 720 + 2 * (rail + 224);
   const sidebar =
-    small || agent
+    !(git && viewport < 760) &&
+    (small || agent
       ? compactSidebar
-      : workspace.sidebar && (!book || both || browsing);
+      : workspace.sidebar && (!book || both || browsing));
 
   // Native menu events can arrive before a disabled button has re-rendered.
-  async function run(action: () => Promise<void>, writing = false) {
+  async function run(action: () => Promise<unknown>, writing = false) {
     if (pending.current) return;
     pending.current = true;
     setFindRequest(undefined);
@@ -345,6 +603,15 @@ export function App() {
     else sharing.switched();
     setGit(undefined);
     const next = csv ? blankCsv : undefined;
+    if (!document) setTemporary(`draft:${crypto.randomUUID()}`);
+    if (tab === "Selection") showNotes("Document");
+    if (
+      document &&
+      reference &&
+      fullPath(document) === fullPath(reference) &&
+      !referenceDirty
+    )
+      setReference(undefined);
     setTemplate(next);
     setOrigin(undefined);
     setBrowsing(false);
@@ -353,13 +620,22 @@ export function App() {
     setFindRequest(undefined);
     setSearch(undefined);
     setFile(document);
+    setJustSaved(undefined);
     setDraft(document?.content ?? next?.content ?? "");
     setSession((value) => value + 1);
     if (window.innerWidth < 760) showSidebar(false);
   }
 
-  async function open(target: OpenTarget, reload = false, anchor?: string) {
+  async function open(
+    target: OpenTarget,
+    reload = false,
+    anchor?: string,
+    reviewGit = false,
+  ) {
+    if (referenceDirty && reference && fullPath(reference) === fullPath(target))
+      throw Error("Save or close the edited reference first.");
     if (!reload && current === fullPath(target)) {
+      setGit(undefined);
       if (
         target.bookPath !== undefined &&
         file &&
@@ -377,11 +653,23 @@ export function App() {
     if (!(await canLeave())) return;
     const { root, path } = target;
     const data = await readFile(target);
-    rememberListing(target);
-    show({ root, path, ...data, bookPath: target.bookPath });
-    if (target.find) setFindRequest({ query: target.find });
-    if (anchor) setJump({ anchor });
-    remember(target);
+    const display = () => {
+      rememberListing(target);
+      show({ root, path, ...data, bookPath: target.bookPath });
+      if (reviewGit) setGit({ root, path });
+      if (target.find) setFindRequest({ query: target.find });
+      if (anchor) setJump({ anchor });
+      remember(target);
+    };
+    if (
+      sidebar &&
+      (viewport < 760 ||
+        (locations.length > 1 &&
+          (id !== root.id ||
+            document.querySelector(".md-other-locations[open]"))))
+    )
+      await transitionLocations(display);
+    else display();
   }
 
   async function follow(href: string, wiki?: string) {
@@ -392,22 +680,34 @@ export function App() {
     else if (link.anchor) setJump({ anchor: link.anchor });
   }
 
-  async function addLocation() {
-    const root = await invoke<Location | null>("open_folder");
-    if (!root) return;
-    const existing = locations.find((item) => item.id === root.id);
-    update({
-      locations: [
-        existing ?? root,
-        ...locations.filter((item) => item.id !== root.id),
-      ],
-    });
+  async function addLocation(reconnect?: Location) {
+    const root = reconnect
+      ? await invoke<Location | null>("open_folder", {
+          reconnect: reconnect.path,
+        })
+      : await invoke<Location | null>("open_folder");
+    if (root) addLocations([root], !!reconnect);
+  }
+
+  function addLocations(roots: Location[], reconnect = false) {
+    // A replacement folder at the same path must not inherit Git trust.
+    for (const root of roots) {
+      if (git?.root?.id === root.id) setGit(undefined);
+      setTeam(root.id, undefined);
+    }
+    added.current = roots[0];
+    const next = new Map<string, Location>();
+    if (!reconnect) for (const root of roots) next.set(root.id, root);
+    for (const root of locations) next.set(root.id, root);
+    update({ locations: [...next.values()] });
     showSidebar(true);
     setRevision((value) => value + 1);
   }
 
   async function disconnect(root: Location) {
     const active = file?.root.id === root.id;
+    if (referenceDirty && reference?.root.id === root.id)
+      throw Error("Save or close the edited reference first.");
     if (
       !(await confirm(
         `Disconnect ${root.path}? Files will stay on disk.${active && dirty ? " Your unsaved changes will be discarded." : ""}${live?.id === root.id && reviewing ? " The assistant proposal will be discarded." : ""}`,
@@ -421,14 +721,16 @@ export function App() {
     )
       return;
     await invoke("disconnect_folder", { id: root.id });
+    if (reference?.root.id === root.id) setReference(undefined);
+    if (git?.root?.id === root.id) setGit(undefined);
     setTeam(root.id, undefined);
     if (active) show();
     else if (live?.id === root.id) sharing.switched();
     update(withoutLocation(workspace, root.id));
   }
 
-  async function save(action: "save" | "save-as" = "save") {
-    const as = action !== "save";
+  async function save(action: "save" | "save-as" | "git" = "save") {
+    const as = action === "save-as";
     if (reviewing)
       throw Error("Accept or discard the assistant changes before saving.");
     if (file && !as && !dirty) return;
@@ -460,12 +762,15 @@ export function App() {
     }
     if (!target) return;
     const { root, path } = target;
+    if (reference && fullPath(reference) === fullPath(target))
+      throw Error("Close the reference before saving to this file.");
     const { version } = await invoke<{ version: string }>("save_folder_file", {
       id: root.id,
       path,
       content: draft,
       version: target.version ?? null,
     });
+    if (!file) attachNotes(temporary, fullPath(target));
     // Commit the snapshot, never reset text typed while the save was in flight.
     setFile({
       root,
@@ -482,25 +787,145 @@ export function App() {
     }
     if (!file || as || workspace.docs || book)
       setRevision((value) => value + 1);
+    setJustSaved(fullPath(target));
+    if (action === "git") return version;
     for (const item of teams) {
       const location = locations.find((root) => root.id === item.id);
       if (!location || !fullPath(target).startsWith(`${location.path}/`))
         continue;
-      void projectGit<Project>(item.id, { kind: "overview" })
-        .then((project) =>
-          setTeam(item.id, (active) =>
-            active?.project === item.project ? { ...active, project } : active,
-          ),
-        )
-        .catch((cause) => {
-          console.error("Version refresh failed", cause);
-          setTeam(item.id, (active) =>
-            active?.project === item.project ? undefined : active,
-          );
-        });
+      refreshProject(item);
     }
   }
 
+  async function refreshOpenFile(rootId: string) {
+    setRevision((value) => value + 1);
+    const root = locations.find((location) => location.id === rootId);
+    if (!file || !root || !fullPath(file).startsWith(`${root.path}/`)) return;
+    try {
+      const data = await readFile(file);
+      if (data.version !== file.version) {
+        sharing.reset();
+        setFile({ ...file, ...data });
+        setDraft(data.content);
+        setSession((value) => value + 1);
+      }
+    } catch (cause) {
+      throw Error(
+        `The folder changed. The previous text is still open; use Save as to keep a copy. ${String(cause)}`,
+      );
+    }
+  }
+
+  function refreshProject(item: Team) {
+    void projectGit<Project>(item.id, { kind: "overview" })
+      .then((project) =>
+        setTeam(item.id, (active) =>
+          active?.project === item.project ? { ...active, project } : active,
+        ),
+      )
+      .catch((cause) => {
+        console.error("Version refresh failed", cause);
+        setTeam(item.id, (active) =>
+          active?.project === item.project ? undefined : active,
+        );
+      });
+  }
+
+  const noteRoot =
+    location ??
+    (!file
+      ? (locations.find((item) => item.id === origin?.beside.root.id) ??
+        locations[0])
+      : undefined);
+  function daily(date: string, root = noteRoot) {
+    if (!root || !/^\d{4}-\d\d-\d\d$/.test(date)) return;
+    void run(async () => {
+      const path = `${date}.md`;
+      const listing = await desktopLibrary.list(root.id, "", false, false);
+      if (listing.entries.some((e) => e.path === path))
+        return open({ root, path });
+      if (!(await canLeave())) return;
+      const content = `# ${date}\n\n`;
+      const { version } = await invoke<{ version: string }>(
+        "save_folder_file",
+        { id: root.id, path, content, version: null },
+      );
+      show({ root, path, content, version });
+      remember({ root, path });
+      setRevision((v) => v + 1);
+    });
+  }
+  function exportNote(
+    content: string,
+    done?: (name: string) => void,
+    link = false,
+  ) {
+    void run(async () => {
+      const destination = await invoke<(Target & { version?: string }) | null>(
+        "save_destination",
+        {
+          name: "Note.md",
+          location: file?.root.id ?? noteRoot?.id ?? null,
+          beside: file?.path,
+        },
+      );
+      if (!destination) return;
+      const { root, path } = destination;
+      if (destination.version || !/\.(md|markdown)$/i.test(path))
+        throw Error(
+          "Choose a new Markdown file. Existing documents won’t be replaced.",
+        );
+      if (
+        link &&
+        (!projectFile ||
+          !current ||
+          fullPath(destination) !==
+            current.slice(0, current.lastIndexOf("/") + 1) + path ||
+          path.trim() !== path ||
+          /[\[\]#|\n\r\\/]/.test(path))
+      )
+        throw Error(
+          "Choose a new file beside the current document with a simple name for the wiki link.",
+        );
+      await invoke("save_folder_file", {
+        id: root.id,
+        path,
+        content,
+        version: null,
+      });
+      remember({ root, path });
+      setRevision((v) => v + 1);
+      done?.(path);
+      setShared(`Saved ${path}`);
+    });
+  }
+  function beside(target: Target) {
+    void run(async () => {
+      if (fullPath(target) === current)
+        throw Error("Choose a different file for the reference.");
+      if (referenceDirty)
+        throw Error("Save or close the edited reference first.");
+      const data = await readFile(target);
+      setReference({ ...target, ...data, draft: data.content });
+      showNotes("References");
+    });
+  }
+  function saveReference() {
+    if (!reference || !referenceDirty) return;
+    void run(async () => {
+      const { root, path, version, draft: content } = reference;
+      const result = await invoke<{ version: string }>("save_folder_file", {
+        id: root.id,
+        path,
+        content,
+        version,
+      });
+      setReference({ ...reference, content, version: result.version });
+      setRevision((v) => v + 1);
+      const team = teams.find((t) => t.id === root.id);
+      if (team) refreshProject(team);
+    });
+  }
   function startDraft(csv: boolean, suggestedName?: string) {
     const beside = file ?? origin?.beside;
     show(undefined, csv);
@@ -516,12 +941,17 @@ export function App() {
     });
   }
 
-  // Finder can deliver more files while a picker or save is still running.
+  // Finder and native drops can arrive while a picker or save is running.
   const openIncoming = useEffectEvent(() => {
-    if (pending.current || git || !incoming.current.length) return;
-    const files = incoming.current.splice(0);
+    if (pending.current || gitBlocked || !incoming.current.length) return;
+    const items = incoming.current.splice(0);
     void run(async () => {
-      await open(files[0]);
+      const folders = items.flatMap((item) =>
+        "location" in item ? [item.location] : [],
+      );
+      const files = items.filter((item) => "root" in item);
+      if (folders.length) addLocations(folders);
+      if (files.length) await open(files[0]);
       if (files.length > 1) {
         const paths = new Set(files.map(fullPath));
         showSidebar(true);
@@ -532,25 +962,49 @@ export function App() {
           ].slice(0, 10),
         });
       }
+      const failure = items.find((item) => "error" in item);
+      if (failure) setError(failure.error);
     });
   });
 
   useEffect(() => {
-    if (!git) openIncoming();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Drain queued Finder opens only when the Git dialog closes.
-  }, [git]);
+    if (!gitBlocked) openIncoming();
+  }, [gitBlocked]);
+  const launching = useRef(true);
+  const openToday = useEffectEvent(() => {
+    const root = locations.find((item) => item.id === workspace.dailyLocation);
+    if (
+      root &&
+      !file &&
+      !dirty &&
+      !reviewing &&
+      !session &&
+      !pending.current &&
+      !document.querySelector("dialog[open]")
+    )
+      daily(dateKey(new Date()), root);
+  });
   useEditorActions(
     workspaceElement,
     (action) => {
-      if (git && action !== "incoming") return;
+      if (gitBlocked && action !== "incoming") return;
+      if (git && action !== "incoming" && action !== "sidebar")
+        setGit(undefined);
       if (action === "incoming") {
-        void invoke<Target[]>("incoming_files")
+        void invoke<IncomingItem[]>("incoming_files")
           .then((files) => {
+            if (launching.current && !files.length) openToday();
+            launching.current = false;
             incoming.current.push(...files);
             openIncoming();
           })
           .catch((cause) => setError(String(cause)));
       }
+      if (
+        action === "save" &&
+        document.activeElement?.matches('[aria-label="Reference source"]')
+      )
+        return saveReference();
       if (action === "save" || action === "save-as")
         void run(() => save(action), true);
       if (action === "new" || action === "new-csv")
@@ -571,6 +1025,15 @@ export function App() {
       if (action === "search" || action === "files") setSearch(action);
       if (action === "quit")
         void run(async () => {
+          if (
+            referenceDirty &&
+            !(await confirm("Discard unsaved reference edits?", {
+              kind: "warning",
+              okLabel: "Discard",
+              cancelLabel: "Keep editing",
+            }))
+          )
+            return;
           if (await canLeave()) await invoke("quit");
         });
     },
@@ -603,12 +1066,15 @@ export function App() {
       data-small={small}
       data-size={workspace.size}
       data-width={workspace.width}
+      data-typeface={writing.typeface}
+      data-paper={writing.paper}
+      data-spacing={writing.spacing}
       aria-busy={busy}
     >
       <div
         className="md-workspace"
         ref={workspaceElement}
-        inert={busy}
+        inert={busy || gitBlocked}
         style={{ "--sidebar-width": `${rail}px` } as CSSProperties}
       >
         <div className="md-tools" data-tauri-drag-region>
@@ -617,7 +1083,9 @@ export function App() {
             title={`${toggle} (⌘E)`}
             aria-keyshortcuts="Meta+E"
             aria-expanded={sidebar}
-            onClick={() => showSidebar(!sidebar)}
+            onClick={() =>
+              void transitionLocations(() => showSidebar(!sidebar))
+            }
           >
             <PanelLeft />
           </button>
@@ -664,11 +1132,27 @@ export function App() {
         )}
         {sidebar && (
           <Sidebar
+            activeLocation={id}
             appUpdate={updateButton}
             cloudRevision={cloudRevision}
             teams={teams}
             sync={sync}
-            locked={dirty || reviewing || saving}
+            gitTools={(root) => sync(root, true)}
+            toggleUpdates={(id) =>
+              setTeam(
+                id,
+                (old) =>
+                  old && {
+                    ...old,
+                    keepUpdated: !old.keepUpdated,
+                    checkFailed: false,
+                  },
+              )
+            }
+            stopTrust={(id) => void run(() => setTrust(id, false))}
+            repositories={repositories}
+            unsaved={dirty ? id : undefined}
+            publishInToolbar={showPublish ? id : undefined}
             workspace={workspace}
             update={update}
             nav={{
@@ -676,6 +1160,7 @@ export function App() {
               current,
               reveal,
               clearReveal: () => setReveal(undefined),
+              reconnect: (root) => void run(() => addLocation(root)),
               team: tree,
               history: activity,
               toggleChanges: () =>
@@ -698,6 +1183,90 @@ export function App() {
           <DocumentEditor
             key={session}
             position={file && readingPosition(file)}
+            notes={{
+              document: current ?? temporary,
+              workspace: noteRoot?.path,
+              tab,
+              show: showNotes,
+              board: () => showBoard(true),
+              daily,
+              automatic: !!noteRoot && workspace.dailyLocation === noteRoot.id,
+              setAutomatic: (enabled) =>
+                update({
+                  dailyLocation: enabled && noteRoot ? noteRoot.id : "",
+                }),
+              export: exportNote,
+              reference: (
+                <>
+                  <button onClick={() => showBoard(true)}>
+                    Browse folders…
+                  </button>
+                  {reference && (
+                    <>
+                      <h3 title={fullPath(reference)}>
+                        {basename(reference.path)}
+                        {referenceDirty && " · Unsaved"}
+                      </h3>
+                      <textarea
+                        aria-label="Reference source"
+                        spellCheck={false}
+                        value={reference.draft}
+                        onChange={(event) =>
+                          setReference({
+                            ...reference,
+                            draft: sourceEdit(
+                              reference.draft,
+                              event.target.value,
+                            ),
+                          })
+                        }
+                      />
+                      <button
+                        disabled={!referenceDirty}
+                        onClick={saveReference}
+                      >
+                        Save reference
+                      </button>
+                      <button
+                        onClick={async () => {
+                          if (
+                            !referenceDirty ||
+                            (await confirm("Discard unsaved reference edits?", {
+                              kind: "warning",
+                              okLabel: "Discard",
+                              cancelLabel: "Keep editing",
+                            }))
+                          )
+                            setReference(undefined);
+                        }}
+                      >
+                        Close reference
+                      </button>
+                    </>
+                  )}
+                  <h3>Pinned & recent</h3>
+                  <div className="note-choices">
+                    {[...workspace.pins, ...recent]
+                      .filter(
+                        (target, i, list) =>
+                          fullPath(target) !== current &&
+                          list.findIndex(
+                            (t) => fullPath(t) === fullPath(target),
+                          ) === i,
+                      )
+                      .map((target) => (
+                        <button
+                          key={fullPath(target)}
+                          title={fullPath(target)}
+                          onClick={() => beside(target)}
+                        >
+                          {basename(target.path)}
+                        </button>
+                      ))}
+                  </div>
+                </>
+              ),
+            }}
             name={name}
             newCsv={newCsv}
             title={current}
@@ -739,7 +1308,7 @@ export function App() {
                 />
               )
             }
-            authors={projectFile && !reviewing ? history : undefined}
+            authors={repository && !reviewing ? history : undefined}
             outlineButton={outlineButton}
             findRequest={busy ? undefined : findRequest}
             jump={jump}
@@ -800,18 +1369,23 @@ export function App() {
             }
             saveActions={
               <>
-                {projectFile &&
-                  project &&
-                  !project.merge &&
-                  project.incomingFiles.includes(projectFile.path) && (
+                {repository &&
+                  projectFile &&
+                  gitNotice &&
+                  !saving &&
+                  !reviewing &&
+                  !error && (
                     <button
-                      className="md-incoming-file"
-                      aria-label="Newer version available"
-                      title={`Newer version of ${name} on origin/${project.branch} · Review updates`}
+                      className="md-publish-button"
                       aria-haspopup="dialog"
+                      title={
+                        gitNotice === "Publish"
+                          ? "See what will be shared before publishing"
+                          : gitNotice
+                      }
                       onClick={() => sync(projectFile.root)}
                     >
-                      <ArrowDownCircle /> <span>Newer version</span>
+                      {gitNotice}
                     </button>
                   )}
                 {mac && !small && (
@@ -851,7 +1425,7 @@ export function App() {
                 >
                   {saving ? "" : dirty ? "Unsaved" : file ? "Saved" : ""}
                 </span>
-                {(dirty || saving) && (
+                {!showPublish && (dirty || saving) && (
                   <button
                     className="md-save"
                     disabled={saving}
@@ -875,6 +1449,21 @@ export function App() {
             }}
             fileActions={
               <>
+                <button onClick={() => showBoard(true)}>Note board…</button>
+                {referenceDirty && (
+                  <button onClick={() => showNotes("References")}>
+                    Unsaved reference
+                  </button>
+                )}
+                {dirty && showPublish && (
+                  <button
+                    title="Save on this device (⌘S)"
+                    aria-keyshortcuts="Meta+S"
+                    onClick={() => void run(save, true)}
+                  >
+                    <Save /> Save
+                  </button>
+                )}
                 <button
                   onClick={toggleWindow}
                   title="Toggle small window (⇧⌘K)"
@@ -882,13 +1471,18 @@ export function App() {
                   {small ? <Maximize2 /> : <Minimize2 />}
                   {small ? "Return to full window" : "Open in small window"}
                 </button>
-                {file && (
+                {repository && (
                   <button
                     title="Git versions and team activity"
                     onClick={() => history()}
                   >
-                    <GitBranch />
+                    <GitIcon />
                     Version history…
+                  </button>
+                )}
+                {project && projectFile && (
+                  <button onClick={() => sync(projectFile.root, true)}>
+                    <GitIcon /> Git tools…
                   </button>
                 )}
                 <button onClick={() => setMcp(true)}>
@@ -909,6 +1503,21 @@ export function App() {
           />
         </FileImageLoader.Provider>
       </div>
+      {board && (
+        <NoteBoard
+          locations={locations}
+          current={projectFile}
+          close={() => showBoard(false)}
+          open={(target) => {
+            showBoard(false);
+            void run(() => open(target));
+          }}
+          beside={(target) => {
+            showBoard(false);
+            beside(target);
+          }}
+        />
+      )}
       {search && (
         <SearchDialog
           locations={locations}
@@ -962,15 +1571,30 @@ export function App() {
           close={sharing.close}
         />
       )}
+      {shared && (
+        <div className="md-shared" role="status">
+          {shared}
+        </div>
+      )}
       {git && (
         <GitDialog
+          key={[git.root?.id, git.path, git.sync, git.folder].join("\0")}
+          block={blockGit}
+          shared={(message) => {
+            setShared(message);
+            if (window.innerWidth < 760) showSidebar(false);
+            setGit(undefined);
+          }}
           request={git}
+          trusted={!!git.root && !!repositories.get(git.root.id)}
+          setTrust={setTrust}
           team={teams.find((item) => item.id === git.root?.id)}
           setTeam={(update) => git.root && setTeam(git.root.id, update)}
           file={
             projectFile && file && id === git.root?.id
               ? {
                   ...projectFile,
+                  justSaved: justSaved === current,
                   version: file.version,
                   content: file.content,
                   draft,
@@ -978,10 +1602,13 @@ export function App() {
               : undefined
           }
           locked={dirty || reviewing}
-          open={(path) => {
+          save={() => save("git")}
+          open={(path, reviewGit) => {
             if (git.root) {
               setGit(undefined);
-              void run(() => open({ root: git.root!, path }));
+              void run(() =>
+                open({ root: git.root!, path }, false, undefined, reviewGit),
+              );
             }
           }}
           restore={async (text, copyPath) => {
@@ -1001,37 +1628,24 @@ export function App() {
             setDraft(text);
             setError("");
           }}
-          updated={async () => {
-            setRevision((value) => value + 1);
-            if (
-              !file ||
-              !git.root ||
-              !fullPath(file).startsWith(`${git.root.path}/`)
-            )
-              return;
-            try {
-              const data = await readFile(file);
-              if (data.version !== file.version) {
-                sharing.reset();
-                setFile({ ...file, ...data });
-                setDraft(data.content);
-                setSession((value) => value + 1);
-              }
-            } catch (cause) {
-              setError(
-                `The repository changed. The previous text is still open; use Save as to keep a copy. ${String(cause)}`,
-              );
-            }
+          updated={() => refreshOpenFile(git.root!.id)}
+          close={() => {
+            if (window.innerWidth < 760 && projectFile) showSidebar(false);
+            setGit(undefined);
           }}
-          close={() => setGit(undefined)}
         />
       )}
       {settings && (
         <Settings
+          documentPath={
+            current && !isCsv(name) && !isMdx(name) ? current : undefined
+          }
           icon={icon}
           version={version}
           updater={updater}
-          installLocked={dirty || reviewing || saving || busy || !!git}
+          installLocked={
+            dirty || referenceDirty || reviewing || saving || busy || !!git
+          }
           install={() => void run(() => updater.perform("install"))}
           workspace={workspace}
           update={update}

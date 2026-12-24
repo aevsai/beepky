@@ -70,18 +70,84 @@ fn document(path: &str) -> Result<(), String> {
 pub async fn open_folder(
     app: AppHandle,
     store: State<'_, FolderStore>,
+    reconnect: Option<String>,
 ) -> Result<Option<Value>, String> {
-    let Some(folder) = app.dialog().file().blocking_pick_folder() else {
+    let mut picker = app.dialog().file();
+    // The saved path is a picker hint, never permission to open a folder.
+    let expected = reconnect
+        .as_deref()
+        .map(beepky_folders::absolute_path)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    if let Some(dir) = &expected {
+        picker = picker.set_title("Reconnect location").set_directory(dir);
+    }
+    let Some(folder) = picker.blocking_pick_folder() else {
         return Ok(None);
     };
     let path = folder.into_path().map_err(|e| e.to_string())?;
+    if expected.is_some_and(|dir| dir != path) {
+        return Err("Choose the original folder to reconnect it, or use Add location for a different folder.".into());
+    }
+    folder_target(&store, path).await.map(Some)
+}
+
+async fn folder_target(store: &FolderStore, path: PathBuf) -> Result<Value, String> {
     let path = path.to_str().ok_or("Choose a folder with a UTF-8 path.")?;
     let root = store
         .remember_folder(path.to_owned())
         .await
         .map_err(|e| e.to_string())?;
-    root.map(Some)
-        .ok_or_else(|| "Choose a folder, not a link.".into())
+    let mut root = root.ok_or("Choose a folder, not a link.")?;
+    root["id"] = root["path"].clone();
+    Ok(root)
+}
+
+// Old development workspaces can outlive the app that registered their folders.
+// Ask once for missing approvals, not once per restored sidebar entry.
+#[tauri::command]
+pub async fn restore_locations(
+    app: AppHandle,
+    store: State<'_, FolderStore>,
+    paths: Vec<String>,
+) -> Result<(), String> {
+    let mut missing = Vec::new();
+    for path in paths {
+        // Leave ambiguous or oversized names to the native picker.
+        if !std::path::Path::new(&path).is_absolute()
+            || path.len() > 160
+            || path.chars().any(|c| {
+                c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            })
+        {
+            continue;
+        }
+        if store.root_path(&path).is_err() {
+            missing.push(path);
+        }
+    }
+    if missing.is_empty() || missing.len() > 8 {
+        return Ok(());
+    }
+    let folders = missing.join("\n");
+    if !app
+        .dialog()
+        .message(format!(
+            "Allow Beepky to read and edit documents in these saved locations?\n\n{folders}"
+        ))
+        .title("Restore locations")
+        .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
+        .blocking_show()
+    {
+        return Ok(());
+    }
+    for path in missing {
+        // Missing or moved folders keep their individual reconnect action.
+        if let Err(error) = store.remember_folder(path).await {
+            eprintln!("Could not restore location: {error}");
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -102,13 +168,35 @@ async fn file_target(store: &FolderStore, file: PathBuf) -> Result<Value, String
 
 #[tauri::command]
 pub async fn incoming_files(
+    app: AppHandle,
     store: State<'_, FolderStore>,
     incoming: State<'_, Incoming>,
 ) -> Result<Vec<Value>, String> {
     let files = incoming.take()?;
     let mut targets = Vec::new();
     for path in files {
-        targets.push(file_target(&store, path).await?);
+        let target = if path.is_dir() {
+            // A whole folder grants more access than opening a single document.
+            if !app
+                .dialog()
+                .message(format!(
+                    "Allow Beepky to read and edit documents in {}?",
+                    path.display()
+                ))
+                .title("Add location")
+                .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
+                .blocking_show()
+            {
+                continue;
+            }
+            folder_target(&store, path)
+                .await
+                .map(|location| json!({"location": location}))
+        } else {
+            file_target(&store, path).await
+        };
+        // One unsupported drop must not swallow the rest of the batch.
+        targets.push(target.unwrap_or_else(|error| json!({"error": error})));
     }
     Ok(targets)
 }
@@ -278,11 +366,46 @@ pub async fn save_folder_file(
 }
 
 #[tauri::command]
+pub async fn git_repositories(
+    store: State<'_, FolderStore>,
+    ids: Vec<String>,
+) -> Result<Vec<(String, bool)>, String> {
+    Ok(ids
+        .into_iter()
+        .filter(|id| crate::platform::git::is_repository(&store, id))
+        .map(|id| {
+            let trusted = store.git_trusted(&id).unwrap_or(false);
+            (id, trusted)
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn set_git_trust(
+    store: State<'_, FolderStore>,
+    id: String,
+    trusted: bool,
+) -> Result<(), String> {
+    if trusted && !crate::platform::git::is_repository(&store, &id) {
+        return Err("Choose the Git repository root again.".into());
+    }
+    store.set_git_trust(&id, trusted).map_err(|e| e.to_string())
+}
+
+fn require_git_trust(store: &FolderStore, id: &str) -> Result<(), String> {
+    if !store.git_trusted(id).map_err(|e| e.to_string())? {
+        return Err("Trust this repository before using Git.".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn project_git(
     store: State<'_, FolderStore>,
     id: String,
     action: crate::platform::git::Action,
 ) -> Result<Value, String> {
+    require_git_trust(&store, &id)?;
     crate::platform::git::project(&store, &id, action).await
 }
 
@@ -292,10 +415,10 @@ pub async fn file_git(
     id: String,
     path: String,
     version: String,
-    message: Option<String>,
     expected: crate::platform::git::Expected,
 ) -> Result<Value, String> {
-    crate::platform::git::review(&store, id, path, version, message, expected).await
+    require_git_trust(&store, &id)?;
+    crate::platform::git::review(&store, id, path, version, expected).await
 }
 
 #[tauri::command]

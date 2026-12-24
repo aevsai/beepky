@@ -21,6 +21,9 @@ import {
 export const FileImageLoader = createContext<
   ((src: string) => Promise<Blob>) | undefined
 >(undefined);
+export const FileImageTools = createContext<
+  ((src: string, alt: string) => ReactNode) | undefined
+>(undefined);
 
 function ImagePreview({
   src,
@@ -36,6 +39,7 @@ function ImagePreview({
   height?: number;
 }) {
   const load = useContext(FileImageLoader);
+  const tools = useContext(FileImageTools);
   const slot = useRef<HTMLSpanElement>(null);
   const [url, setUrl] = useState<string>();
   const [error, setError] = useState<string>();
@@ -92,16 +96,19 @@ function ImagePreview({
           {label} · {reason}
         </span>
       ) : url || embedded ? (
-        <img
-          src={embedded ? src : url}
-          alt={alt}
-          title={title}
-          width={width}
-          height={height}
-          referrerPolicy="no-referrer"
-          draggable={false}
-          onError={() => setError("Image unavailable")}
-        />
+        <>
+          <img
+            src={embedded ? src : url}
+            alt={alt}
+            title={title}
+            width={width}
+            height={height}
+            referrerPolicy="no-referrer"
+            draggable={false}
+            onError={() => setError("Image unavailable")}
+          />
+          {tools?.(src, alt)}
+        </>
       ) : remote && !remote.username && !remote.password ? (
         <button
           type="button"

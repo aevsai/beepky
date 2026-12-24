@@ -13,6 +13,15 @@ mod team;
 mod tests;
 pub use team::{Action, Expected, project};
 
+// Detection must not execute Git, load repository config, or search a parent.
+pub fn is_repository(store: &FolderStore, id: &str) -> bool {
+    repository(store, id).is_ok_and(|root| {
+        root.join(".git/HEAD")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file())
+    })
+}
+
 fn repository(store: &FolderStore, id: &str) -> Result<std::path::PathBuf, String> {
     let root = store.root_path(id).map_err(|e| e.to_string())?;
     if !root
@@ -128,18 +137,16 @@ pub async fn review(
     id: String,
     path: String,
     version: String,
-    message: Option<String>,
     expected: Expected,
 ) -> Result<Value, String> {
     if !is_editor_file(&path) {
         return Err("Choose a Markdown or CSV file.".into());
     }
     let root = repository(store, &id)?;
-    if message.is_some() {
-        team::checked(&root, &expected).await?;
-    }
-    let read = || store.folder_files(id.clone(), path.clone(), None, true);
-    let file = read().await.map_err(|e| e.to_string())?;
+    let file = store
+        .folder_files(id, path.clone(), None, true)
+        .await
+        .map_err(|e| e.to_string())?;
     if file["version"] != version {
         return Err("The file changed on disk. Reload it before reviewing Git changes.".into());
     }
@@ -164,28 +171,18 @@ pub async fn review(
         .unwrap_or_default()
         .get(..2)
         .unwrap_or_default();
-    let new = code == "??";
-    let can_commit = matches!(code, " M" | "M " | "A " | "??");
-    if let Some(message) = message {
-        let message = message.trim();
-        if team::in_progress(&root) {
-            return Err("Finish the operation in progress before saving a version.".into());
-        }
-        if !can_commit || message.is_empty() || message.len() > 4096 {
-            return Err("Review the file status and enter a commit message first.".into());
-        }
-        if read().await.map_err(|e| e.to_string())?["version"] != version {
-            return Err("File changed during review.".into());
-        }
-        if new {
-            git(&root, &["add", "--intent-to-add", "--", &path]).await?;
-        }
-        // --only excludes all unrelated staged files. Never bypass repository hooks.
-        let summary = git(&root, &["commit", "--only", "-m", message, "--", &path]).await?;
-        return Ok(json!({"committed":summary}));
-    }
+    // A rejected commit can leave our intent-to-add entry behind (" A").
+    let new = matches!(code, "??" | " A");
+    let staged_change = matches!(code, "M " | "A " | "MM" | "AM");
+    let can_commit = new || code == " M" || staged_change;
     let unborn =
         branch.starts_with("No commits yet on ") || branch.starts_with("Initial commit on ");
+    // Replacing a resolution must compare against the index, not pre-merge HEAD.
+    if !expected.merge.is_empty() && code.ends_with('M') {
+        let staged = team::staged_oid(&root, &path).await?;
+        let previous = team::blob_text(&root, &staged).await?;
+        return Ok(json!({"status":code,"previous":previous,"staged":staged,"canCommit":false}));
+    }
     let previous = if code.is_empty() || code == "!!" {
         None
     } else if new || unborn {
@@ -193,7 +190,18 @@ pub async fn review(
     } else {
         Some(team::blob(&root, "HEAD", &path).await?.unwrap_or_default())
     };
-    Ok(json!({"status":code,"previous":previous,"canCommit":can_commit}))
+    let mut result =
+        json!({"status":if new { "??" } else { code },"previous":previous,"canCommit":can_commit});
+    if staged_change {
+        // Saving an open draft can turn A/M into AM/MM after this review.
+        let staged = team::staged_oid(&root, &path).await?;
+        if code == "AM" {
+            // A new document has no HEAD version. Show the writer their latest edits.
+            result["stagedText"] = json!(team::blob_text(&root, &staged).await?);
+        }
+        result["indexVersion"] = json!(staged);
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -233,27 +241,34 @@ async fn commit_is_literal_versioned_and_excludes_unrelated_staged_changes() {
         .to_owned();
     let initial = project(&store, id, Action::Overview).await.unwrap();
     let first = || serde_json::from_value(initial.clone()).unwrap();
-    let result = review(
-        &store,
-        id.into(),
-        path.into(),
-        version.clone(),
-        None,
-        first(),
-    )
-    .await
-    .unwrap();
+    let result = review(&store, id.into(), path.into(), version.clone(), first())
+        .await
+        .unwrap();
     assert_eq!(result["status"], "??");
-    review(
-        &store,
-        id.into(),
-        path.into(),
-        version.clone(),
-        Some("First page".into()),
-        first(),
-    )
-    .await
-    .unwrap();
+    git(&root, &["add", "--intent-to-add", "--", path])
+        .await
+        .unwrap();
+    let retry = review(&store, id.into(), path.into(), version.clone(), first())
+        .await
+        .unwrap();
+    assert_eq!(retry, result);
+    let page = |version| team::CommitFile {
+        path: path.into(),
+        version,
+        staged: None,
+    };
+    let commit = |expected, files| {
+        project(
+            &store,
+            id,
+            Action::Commit {
+                expected,
+                files,
+                message: "Record changes".into(),
+            },
+        )
+    };
+    commit(first(), vec![page(version.clone())]).await.unwrap();
     assert_eq!(
         git(&root, &["diff", "--cached", "--name-only"])
             .await
@@ -264,44 +279,15 @@ async fn commit_is_literal_versioned_and_excludes_unrelated_staged_changes() {
     fs::write(root.join(path), "revised").unwrap();
     let current = project(&store, id, Action::Overview).await.unwrap();
     let expected = || serde_json::from_value(current.clone()).unwrap();
-    assert!(
-        review(
-            &store,
-            id.into(),
-            path.into(),
-            version,
-            Some("stale".into()),
-            expected()
-        )
-        .await
-        .is_err()
-    );
+    assert!(commit(expected(), vec![page(version)]).await.is_err());
     let version = read().await.unwrap()["version"]
         .as_str()
         .unwrap()
         .to_owned();
-    assert!(
-        review(
-            &store,
-            id.into(),
-            path.into(),
-            version.clone(),
-            Some("stale branch".into()),
-            first()
-        )
+    assert!(commit(first(), vec![page(version.clone())]).await.is_err());
+    let result = review(&store, id.into(), path.into(), version.clone(), expected())
         .await
-        .is_err()
-    );
-    let result = review(
-        &store,
-        id.into(),
-        path.into(),
-        version.clone(),
-        None,
-        expected(),
-    )
-    .await
-    .unwrap();
+        .unwrap();
     assert_eq!(result["previous"], "original");
     assert!(result["canCommit"].as_bool().unwrap());
     let loose = store.remember_file(root.join(path)).await.unwrap();
@@ -310,11 +296,95 @@ async fn commit_is_literal_versioned_and_excludes_unrelated_staged_changes() {
             &store,
             loose["id"].as_str().unwrap().into(),
             path.into(),
-            version,
-            None,
+            version.clone(),
             expected()
         )
         .await
         .is_err()
+    );
+    let other = "second.md";
+    fs::write(root.join(other), "new").unwrap();
+    let second = |version| team::CommitFile {
+        path: other.into(),
+        version,
+        staged: None,
+    };
+    assert!(
+        commit(
+            expected(),
+            vec![page(version.clone()), second("stale".into())]
+        )
+        .await
+        .is_err()
+    );
+    let read = store
+        .folder_files(id.into(), other.into(), None, true)
+        .await
+        .unwrap();
+    commit(
+        expected(),
+        vec![
+            page(version),
+            second(read["version"].as_str().unwrap().into()),
+        ],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        git(&root, &["show", "--name-only", "--format=", "HEAD"])
+            .await
+            .unwrap(),
+        "page [1].md\nsecond.md\n"
+    );
+    // Both a new and an existing document may be edited after git add.
+    for (name, status) in [("draft.md", "AM"), (path, "MM")] {
+        let current = project(&store, id, Action::Overview).await.unwrap();
+        let expected = || serde_json::from_value(current.clone()).unwrap();
+        fs::write(root.join(name), "earlier").unwrap();
+        git(&root, &["add", "--", name]).await.unwrap();
+        fs::write(root.join(name), "earlier\nnew line").unwrap();
+        let saved = store
+            .folder_files(id.into(), name.into(), None, true)
+            .await
+            .unwrap();
+        let version = saved["version"].as_str().unwrap().to_owned();
+        let result = review(&store, id.into(), name.into(), version.clone(), expected())
+            .await
+            .unwrap();
+        assert_eq!(result["status"], status);
+        assert_eq!(result["canCommit"], true);
+        if status == "AM" {
+            assert_eq!(result["stagedText"], "earlier");
+        } else {
+            assert_eq!(result["previous"], "revised");
+        }
+        let file = |staged| team::CommitFile {
+            path: name.into(),
+            version: version.clone(),
+            staged,
+        };
+        assert!(commit(expected(), vec![file(None)]).await.is_err());
+        assert!(
+            commit(expected(), vec![file(Some("stale".into()))])
+                .await
+                .is_err()
+        );
+        commit(
+            expected(),
+            vec![file(Some(result["indexVersion"].as_str().unwrap().into()))],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            team::blob(&root, "HEAD", name).await.unwrap().as_deref(),
+            Some("earlier\nnew line")
+        );
+    }
+    assert_eq!(
+        git(&root, &["diff", "--cached", "--name-only"])
+            .await
+            .unwrap()
+            .trim(),
+        "page 1.md"
     );
 }

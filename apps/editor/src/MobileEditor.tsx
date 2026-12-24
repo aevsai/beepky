@@ -411,7 +411,7 @@ export function MobileEditor() {
           content: draft,
         });
         update({ saved: draft, file: { ...file, version: result.version } });
-        if (workspace.docs || book) setRevision((value) => value + 1);
+        if (github || workspace.docs || book) setRevision((value) => value + 1);
         setReview(undefined);
         setMessage("");
         return;
@@ -978,6 +978,7 @@ export function MobileEditor() {
       {history && github && file && (
         <MobileGit
           root={file.root}
+          sharedAuthors={source.sharedAuthors}
           path={file.path}
           draft={draft}
           saved={saved}

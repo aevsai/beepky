@@ -4,6 +4,35 @@ use std::fs;
 use std::os::unix::fs::symlink;
 
 #[tokio::test]
+async fn git_trust_follows_the_grant_and_original_git_directory() -> io::Result<()> {
+    let base = std::env::temp_dir()
+        .canonicalize()?
+        .join(Uuid::new_v4().to_string());
+    let repo = base.join("repo");
+    let git = repo.join(".git");
+    fs::create_dir_all(&git)?;
+    let path = display_path(&repo);
+    let store = FolderStore::new(base.join("grants"));
+    store.register(&path)?;
+    assert!(!store.git_trusted(&path)?);
+    store.set_git_trust(&path, true)?;
+    fs::write(git.join("HEAD"), "ref: refs/heads/main")?;
+    let store = FolderStore::new(base.join("grants"));
+    assert!(store.git_trusted(&path)?);
+    store.set_git_trust(&path, false)?;
+    assert!(!store.git_trusted(&path)?);
+    store.set_git_trust(&path, true)?;
+    fs::rename(&git, base.join("previous"))?;
+    fs::create_dir(&git)?;
+    assert!(!store.git_trusted(&path)?);
+    store.set_git_trust(&path, true)?;
+    store.disconnect_folder(path.clone()).await?;
+    store.register(&path)?;
+    assert!(!store.git_trusted(&path)?);
+    fs::remove_dir_all(base)
+}
+
+#[tokio::test]
 async fn disconnect_revokes_duplicate_grants_without_touching_originals() {
     let root = std::env::temp_dir()
         .canonicalize()
@@ -22,7 +51,7 @@ async fn disconnect_revokes_duplicate_grants_without_touching_originals() {
     let id = connect();
     assert_eq!(connect(), id);
     let duplicate = Uuid::new_v4().to_string();
-    fs::copy(store.0.join(&id), store.0.join(&duplicate)).unwrap();
+    fs::copy(store.grants.join(&id), store.grants.join(&duplicate)).unwrap();
     let other = editor
         .remember_folder(docs.to_str().unwrap().into())
         .await
@@ -32,6 +61,12 @@ async fn disconnect_revokes_duplicate_grants_without_touching_originals() {
         .unwrap()
         .to_owned();
     assert!(store.grant(&other).is_err() && editor.grant(&id).is_err());
+    // A stale sidebar entry can be removed without touching another app's grant.
+    assert_eq!(
+        store.root_path(&other).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+    store.disconnect_folder(other.clone()).await.unwrap();
     store.disconnect_folder(id.clone()).await.unwrap();
     assert!(store.grant(&id).is_err() && store.grant(&duplicate).is_err());
     assert_eq!(editor.root_path(&other).unwrap(), docs);
@@ -51,7 +86,7 @@ async fn mac_grants_survive_device_renumbering_but_not_replacement() -> io::Resu
     let register = || store.register(docs.to_str().unwrap()).map(Option::unwrap);
     let location = register()?;
     let id = location["id"].as_str().unwrap();
-    let record = store.0.join(id);
+    let record = store.grants.join(id);
     let mut grant = store.grant(id)?;
     let volume = grant.volume.clone().expect("test volume must have a UUID");
     let write = |g: &Grant| fs::write(&record, serde_json::to_vec(g).unwrap());
@@ -74,10 +109,13 @@ async fn mac_grants_survive_device_renumbering_but_not_replacement() -> io::Resu
     write(&grant)?;
     assert_eq!(store.root_path(id)?, docs);
     assert_eq!(register()?, location);
+    let location = display_path(&docs);
+    assert_eq!(store.root_path(&location)?, docs);
     fs::rename(&docs, root.join("old"))?;
     fs::create_dir(&docs)?;
     assert!(store.root_path(id).is_err());
-    store.disconnect_folder(id.to_owned()).await?;
+    assert!(store.root_path(&location).is_err());
+    store.disconnect_folder(location).await?;
     assert!(!record.exists());
     fs::remove_dir_all(root)
 }
@@ -142,11 +180,15 @@ async fn loose_file_never_authorizes_its_parent_or_siblings() -> io::Result<()> 
         .as_str()
         .unwrap()
         .to_owned();
+    let location = display_path(&docs);
+    assert!(store.root_path(&location).is_err());
     let folder = store.register(docs.to_str().unwrap())?.unwrap()["id"]
         .as_str()
         .unwrap()
         .to_owned();
     assert_ne!(id, folder);
+    assert_eq!(store.root_path(&location)?, docs);
+    assert!(store.root_path(&display_path(&root)).is_err());
     fs::create_dir(docs.join("images"))?;
     assert_eq!(store.document_directory(&id, "one.md")?, docs);
     assert!(store.document_directory(&id, "other.md").is_err());
@@ -222,6 +264,7 @@ async fn loose_file_never_authorizes_its_parent_or_siblings() -> io::Result<()> 
             .is_err()
     );
     store.disconnect_folder(folder).await?;
+    assert!(store.root_path(&location).is_err());
     store
         .save_folder_file(id.clone(), "one.md".into(), "first".into(), None)
         .await?;

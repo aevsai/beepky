@@ -3,6 +3,7 @@
 mod commands;
 mod github;
 mod incoming;
+mod notes;
 mod platform;
 
 use beepky_folders::FolderStore;
@@ -16,7 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let id = args
             .next()
             .and_then(|arg| arg.into_string().ok())
-            .ok_or("Expected a location ID after --mcp")?;
+            .ok_or("Expected a folder path after --mcp")?;
         let data = dirs::data_dir().ok_or("Missing application data directory")?;
         let store = FolderStore::new(
             data.join(&context.config().identifier)
@@ -44,6 +45,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if bundled {
                 app.handle()
                     .plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
+            // An unsupported desktop shortcut service must not prevent editing files.
+            if let Err(error) = app
+                .handle()
+                .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+            {
+                eprintln!("Global shortcuts unavailable: {error}");
             }
             let menu = Menu::default(app.handle())?;
             #[cfg(target_os = "linux")]
@@ -108,6 +116,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .on_menu_event(|app, event| {
             let id = event.id().as_ref();
+            if id != "quit"
+                && app
+                    .webview_windows()
+                    .values()
+                    .any(|w| w.label() != "main" && w.is_focused().unwrap_or(false))
+            {
+                return;
+            }
             if matches!(
                 id,
                 "new"
@@ -131,6 +147,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            notes::open_note,
+            notes::note_window,
+            notes::capture_shortcut,
             commands::toggle_small_window,
             #[cfg(target_os = "macos")]
             platform::agent::agent_apps,
@@ -141,6 +160,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             #[cfg(target_os = "macos")]
             commands::markdown_default,
             commands::open_folder,
+            commands::restore_locations,
             commands::open_file,
             commands::incoming_files,
             commands::save_destination,
@@ -157,6 +177,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             commands::mcp::stop_sharing,
             #[cfg(unix)]
             commands::mcp::draft_reply,
+            commands::git_repositories,
+            commands::set_git_trust,
             commands::file_git,
             commands::project_git,
             commands::save_folder_file,
@@ -170,8 +192,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 RunEvent::Exit => platform::agent::restore_chat(),
                 RunEvent::WindowEvent {
                     event: WindowEvent::CloseRequested { api, .. },
+                    label,
                     ..
-                } => api.prevent_close(),
+                } if label == "main" => api.prevent_close(),
                 RunEvent::ExitRequested {
                     code: None, api, ..
                 } => api.prevent_exit(),

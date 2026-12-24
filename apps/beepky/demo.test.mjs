@@ -214,6 +214,10 @@ test("the homepage shows features, one editor screenshot, downloads and guides",
   }
   const homeGuides = await page.locator('#use-cases a').evaluateAll(nodes => nodes.map(a => a.href));
   await page.getByRole('link', { name: 'Use cases', exact: true }).click();
+  await page.getByRole('link', { name: 'What is Git?' }).click();
+  assert.equal(new URL(page.url()).pathname, '/use-cases/what-is-git/');
+  assert.equal(await page.locator('h1').textContent(), 'What is Git?');
+  await page.getByRole('link', { name: 'All use cases' }).click();
   const guides = page.locator('main article a');
   assert.equal(await guides.count(), 4);
   assert.deepEqual(homeGuides, await guides.evaluateAll(nodes => nodes.map(a => a.href)));

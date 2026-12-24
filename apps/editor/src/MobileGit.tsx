@@ -1,13 +1,19 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { RefreshCw, X } from "lucide-react";
 import { Timeline, useGitOperation, VersionDetail } from "./GitDialog";
 import { GitHub } from "./GitHub";
-import { Comparison, type Commit } from "./Versions";
+import {
+  Comparison,
+  hasMultipleAuthors,
+  type Commit,
+  type Profiles,
+} from "./Versions";
 import { location, type MobileRoot } from "./mobile-library";
 
 export function MobileGit({
   root,
+  sharedAuthors,
   path,
   draft,
   saved,
@@ -15,6 +21,7 @@ export function MobileGit({
   close,
 }: {
   root: MobileRoot;
+  sharedAuthors: (id: string) => Promise<boolean>;
   path: string[];
   draft: string;
   saved: string;
@@ -24,12 +31,29 @@ export function MobileGit({
   const dialog = useRef<HTMLDialogElement>(null);
   const started = useRef(false);
   const [pulls, setPulls] = useState(false);
-  const [photos, setPhotos] = useState(false);
+  const [photos, setPhotos] = useState(true);
+  const [shared, setShared] = useState(false);
   const [history, setHistory] = useState<Commit[]>();
   const [version, setVersion] = useState<{ commit: Commit; after: string }>();
   const { busy, error, status, run, setStatus, setError } = useGitOperation();
   const { id, account, branch } = root;
   const file = path.join("/");
+  useEffect(() => {
+    let active = true;
+    void sharedAuthors(id).then((value) => {
+      if (active) setShared(value);
+    });
+    return () => {
+      active = false;
+    };
+  }, [id, sharedAuthors]);
+  const showAuthors =
+    shared ||
+    (!!history && hasMultipleAuthors({ activity: history, incoming: [] }));
+  const profiles: Profiles = {};
+  if (showAuthors && photos)
+    for (const entry of history ?? [])
+      if (entry.profile) profiles[entry.hash] = entry.profile;
   function load() {
     void run(async () => {
       const result = await location<{ history: Commit[] }>({
@@ -139,6 +163,8 @@ export function MobileGit({
               </p>
               <VersionDetail
                 version={{ ...version, path: file }}
+                showAvatar={showAuthors}
+                profile={profiles[version.commit.hash]}
                 draft={draft}
                 back={() => setVersion(undefined)}
                 restore={restore}
@@ -157,7 +183,7 @@ export function MobileGit({
                 <Timeline
                   commits={history}
                   path={file}
-                  profiles={{}}
+                  profiles={showAuthors ? profiles : undefined}
                   select={select}
                 />
               )}

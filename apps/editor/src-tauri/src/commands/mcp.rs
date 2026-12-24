@@ -21,6 +21,8 @@ struct Documents {
 
 #[tokio::main(flavor = "current_thread")]
 pub async fn serve(store: FolderStore, id: String) -> Result<(), Box<dyn std::error::Error>> {
+    // Pin the selected folder for this connection, even if it is later re-added.
+    let id = store.location_id(&id)?;
     store.root_path(&id)?;
     Documents { store, id }
         .serve(rmcp::transport::stdio())
@@ -36,7 +38,8 @@ pub fn mcp_config(
     store: tauri::State<'_, FolderStore>,
     id: String,
 ) -> Result<Value, String> {
-    store.root_path(&id).map_err(|e| e.to_string())?;
+    let token = store.location_id(&id).map_err(|e| e.to_string())?;
+    store.root_path(&token).map_err(|e| e.to_string())?;
     let command = std::env::current_exe().map_err(|e| e.to_string())?;
     let pi = app
         .path()
@@ -45,7 +48,7 @@ pub fn mcp_config(
         .ok()
         .map(|dir| dir.join("pi-editor.ts"))
         .filter(|file| cfg!(unix) && file.is_file());
-    Ok(json!({"command": command, "args": ["--mcp", id], "pi": pi}))
+    Ok(json!({"command": command, "args": ["--mcp", id], "pi": pi, "socket": token}))
 }
 
 #[tauri::command]

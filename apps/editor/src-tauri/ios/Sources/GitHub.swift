@@ -84,6 +84,10 @@ enum GitHub {
         let size: Int
     }
     private struct Commit: Decodable { let content: Item }
+    struct Profile: Codable {
+        let id: Int
+        let login: String
+    }
     private struct Change: Decodable {
         struct Details: Decodable {
             struct Author: Decodable { let name, date: String }
@@ -92,9 +96,11 @@ enum GitHub {
         }
         let sha: String
         let commit: Details
+        let author: Profile?
     }
     struct Version: Encodable {
         let hash, author, time, subject: String
+        let profile: Profile?
         let paths: [String]
         let total = 1
     }
@@ -194,12 +200,13 @@ enum GitHub {
         let endpoint = "repos/\(root.name)/contents"
         if request.action == .history {
             let file = path.joined(separator: "/")
+            var query = [
+                URLQueryItem(name: "sha", value: branch),
+                URLQueryItem(name: "per_page", value: request.latestOnly == true ? "1" : "80"),
+            ]
+            if !file.isEmpty { query.append(URLQueryItem(name: "path", value: file)) }
             let changes = try await api(
-                [Change].self, "repos/\(root.name)/commits", token: token,
-                query: [
-                    URLQueryItem(name: "sha", value: branch), URLQueryItem(name: "path", value: file),
-                    URLQueryItem(name: "per_page", value: "80"),
-                ])
+                [Change].self, "repos/\(root.name)/commits", token: token, query: query)
             let formatter = ISO8601DateFormatter()
             return Reply(
                 history: changes.map { change in
@@ -208,7 +215,7 @@ enum GitHub {
                     return Version(
                         hash: change.sha, author: author.name, time: String(time),
                         subject: String(change.commit.message.prefix(512).prefix(while: { !$0.isNewline })),
-                        paths: [file])
+                        profile: change.author, paths: file.isEmpty ? [] : [file])
                 })
         }
         if request.action == .title || request.action == .image {

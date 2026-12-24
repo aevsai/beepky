@@ -87,6 +87,7 @@ impl DraftBridge {
         key: String,
         channel: Channel<Value>,
     ) -> io::Result<()> {
+        let id = store.location_id(&id)?;
         store.root_path(&id)?;
         if let Some(path) = &document {
             if !beepky_folders::is_assistant_file(path) {

@@ -35,9 +35,35 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
   });
   await page.addInitScript(() => {
     localStorage.setItem("welcomed", "true");
-    localStorage.setItem("workspace", "{}");
+    const root = { id: "docs", path: "/docs" };
+    localStorage.setItem(
+      "workspace",
+      location.hostname === "darwin.test"
+        ? JSON.stringify({
+            locations: [root, { id: "other", path: "/other" }],
+            sidebar: false,
+          })
+        : "{}",
+    );
     window.__TAURI_INTERNALS__ = {
-      async invoke(cmd) {
+      transformCallback: () => 1,
+      async invoke(cmd, args) {
+        if (cmd === "open_file") return { root, path: "Intro.md" };
+        if (cmd === "share_draft" || cmd === "stop_sharing") return;
+        if (cmd === "incoming_files" || cmd === "git_repositories") return [];
+        if (cmd === "read_image")
+          return '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#458eaa"/></svg>';
+        if (cmd === "folder_files")
+          return args.read
+            ? { content: "# Intro\n\n![Shore](shore.svg)", version: "1" }
+            : {
+                entries: [
+                  "Intro.md",
+                  "Installation.md",
+                  "Examples.md",
+                  "Reference.md",
+                ].map((path) => ({ path, directory: false })),
+              };
         if (cmd === "mobile_location") return { entries: [] };
         if (cmd === "import_documents")
           return [
@@ -56,9 +82,83 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
     await build({ logLevel: "error", build: { outDir: join(dir, host) } });
     await page.setViewportSize({ width: 1110, height: 780 });
     await page.goto(`https://${host}/`);
-    if (mobile) {
-      await button("Open file").click();
-      await page.getByRole("heading", { name: "First" }).waitFor();
+    await button("Open file").click();
+    if (mobile) await page.getByRole("heading", { name: "First" }).waitFor();
+    else {
+      await page.getByRole("navigation", { name: "Documentation" }).waitFor();
+      // Leave space for the document navigation and locations at the same time.
+      await page.setViewportSize({ width: 1740, height: 380 });
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.evaluate(() => {
+        window.slides = [];
+        document.addEventListener("animationstart", (event) => {
+          if (event.animationName === "locations-slide")
+            window.slides.push(event.pseudoElement);
+        });
+      });
+      await button("Show locations").click();
+      const list = page.locator(".md-locations > .md-sidebar-scroll");
+      const others = list.getByText("Other locations");
+      await others.waitFor();
+      const width = await list.evaluate((el) => el.clientWidth);
+      await others.click();
+      const other = list
+        .locator(".md-other-locations")
+        .getByTitle("/other/Intro.md", { exact: true });
+      await other.waitFor();
+      assert.ok(
+        await list.evaluate((el, width) => {
+          el.scrollTop = el.scrollHeight;
+          return (
+            el.scrollTop > 0 &&
+            el.clientWidth === width &&
+            el.offsetWidth === width &&
+            getComputedStyle(el).scrollbarWidth === "none"
+          );
+        }, width),
+        "Scrolling doesn't narrow the location list",
+      );
+      await other.click();
+      await other.waitFor({ state: "detached" });
+      await button("Hide locations").click();
+      await list.waitFor({ state: "detached" });
+      await page.waitForFunction(() => window.slides.length === 2);
+      assert.deepEqual(await page.evaluate(() => window.slides), [
+        "::view-transition-new(locations)",
+        "::view-transition-old(locations)",
+      ]);
+      await page.setViewportSize({ width: 1110, height: 780 });
+      const image = page.getByAltText("Shore");
+      await image.hover();
+      await button("Polaroid frame for Shore").click();
+      for (const width of [1110, 420]) {
+        await page.setViewportSize({ width, height: 600 });
+        const photo = await image.evaluate(async (img) => {
+          await img.decode();
+          const style = getComputedStyle(img.parentElement);
+          const page = img.closest(".md-prose");
+          const frame = img.parentElement.getBoundingClientRect();
+          const column = img
+            .closest(".rich-editor-surface")
+            .getBoundingClientRect();
+          return {
+            offset: frame.x + frame.width / 2 - (column.x + column.width / 2),
+            lip: parseFloat(style.paddingBottom),
+            edge: parseFloat(style.paddingTop),
+            overflow: page.scrollWidth - page.clientWidth,
+            ratio: img.width / img.height,
+          };
+        });
+        assert.ok(
+          Math.abs(photo.offset) <= 1 &&
+            photo.lip > photo.edge &&
+            photo.edge > 0 &&
+            photo.overflow <= 1 &&
+            Math.abs(photo.ratio - 1.6) < 0.02,
+          JSON.stringify(photo),
+        );
+      }
+      await page.setViewportSize({ width: 1110, height: 780 });
     }
     await button("File actions").click();
     await button("Source").click();
@@ -166,6 +266,266 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         .fill("Second");
       await page.getByText("1/1", { exact: true }).waitFor();
       await button("Close find").click();
+    } else {
+      await page.setViewportSize({ width: 1110, height: 780 });
+      await field.fill(draft + "\nPage text\n".repeat(80));
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const reopen = async () => {
+        await button("File actions").click();
+        await button("Hide notes").click();
+        await button("File actions").click();
+        await button("Show stickies").click();
+      };
+      await field.evaluate((source) => {
+        source.scrollTop = 850;
+      });
+      await button("Add sticky").click();
+      const stickies = page.getByLabel("Sticky text");
+      const note = stickies.first();
+      assert.equal(await stickies.count(), 1);
+      assert.equal(await page.getByLabel("Note view").count(), 0);
+      assert.ok(await note.evaluate((el) => document.activeElement === el));
+      assert.equal(await button("Delete note").isVisible(), false);
+      await button("Note options").click();
+      await button("Delete note").waitFor();
+      assert.equal(
+        await field.evaluate((source) => source.parentElement.scrollTop),
+        850,
+      );
+      await page.getByLabel("Sticky paper").selectOption("Mint");
+      await page.keyboard.press("Escape");
+      assert.equal(await button("Delete note").isVisible(), false);
+      await button("Note options").click();
+      await button("Delete note").click();
+      assert.equal(await stickies.count(), 0);
+      await field.evaluate((source) => {
+        source.parentElement.scrollTop = 0;
+      });
+      await button("Add sticky").click();
+      const text = "Long thought with wrapping words and line breaks.\n".repeat(
+        30,
+      );
+      for (const mode of ["source", "rich"]) {
+        await page.setViewportSize({ width: 1110, height: 780 });
+        if (mode === "rich") await button("Editor").click();
+        await note.fill("Remember this");
+        const outline = page.getByRole("navigation", {
+          name: "Table of contents",
+        });
+        await outline.waitFor();
+        await button("Hide outline").click();
+        assert.equal(await outline.isVisible(), false);
+        await button("Show outline").click();
+        await outline.waitFor();
+        // Allow the outline's ResizeObserver to reposition the default sticky stack.
+        await page.evaluate(
+          () =>
+            new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            ),
+        );
+        const scroll = (y) =>
+          note.evaluate((field, top) => {
+            const sheet = field.closest(".md-prose, .md-body");
+            sheet.scrollTop = top;
+            return Math.round(field.getBoundingClientRect().top);
+          }, y);
+        const initial = await scroll(0);
+        const docs = page.getByRole("navigation", { name: "Documentation" });
+        const pagesTop = (await docs.boundingBox()).y;
+        const rail = await outline.boundingBox();
+        const card = await page.locator(".sticky-sheet").boundingBox();
+        assert.ok(
+          card.x + card.width < rail.x,
+          JSON.stringify({ mode, card, rail }),
+        );
+        assert.equal(
+          await scroll(850),
+          initial - 850,
+          `Moves with ${mode} text`,
+        );
+        assert.equal((await outline.boundingBox()).y, rail.y);
+        assert.equal((await docs.boundingBox()).y, pagesTop);
+        await outline.getByRole("button", { name: "Unpublished" }).click();
+        assert.ok(
+          await note.evaluate(
+            (el) => el.closest(".md-body, .md-prose").scrollTop < 120,
+          ),
+        );
+        const atPin = await scroll(30);
+        await button("Pin sticky").click();
+        assert.equal(
+          await scroll(30),
+          atPin,
+          `No jump when pinning in ${mode}`,
+        );
+        assert.equal(await scroll(850), atPin, `Pinned in ${mode}`);
+        assert.equal(
+          await scroll(100000),
+          atPin,
+          `Pinned at the end in ${mode}`,
+        );
+        await scroll(850);
+        await button("Unpin sticky").click();
+        assert.equal(
+          await scroll(850),
+          atPin,
+          `No jump when unpinning in ${mode}`,
+        );
+        assert.equal(
+          await scroll(900),
+          atPin - 50,
+          `Placed at the new paragraph in ${mode}`,
+        );
+        await scroll(850);
+        const grip = button("Move sticky");
+        const before = await grip.boundingBox();
+        const editor = mode === "rich" ? page.locator(".rich-editor") : field;
+        const column = await editor.boundingBox();
+        const dx = mode === "source" ? -355 : 120;
+        const dy = 86;
+        await page.mouse.move(before.x + 40, before.y + 12);
+        await page.mouse.down();
+        await page.mouse.move(before.x + 40 + dx, before.y + 12 + dy, {
+          steps: 6,
+        });
+        await page.mouse.up();
+        const moved = await grip.boundingBox();
+        const detail = JSON.stringify({ mode, before, moved, column });
+        assert.ok(
+          Math.abs(moved.x - before.x - dx) <= 1 &&
+            Math.abs(moved.y - before.y - dy) <= 1,
+          detail,
+        );
+        assert.ok(
+          moved.x < column.x + column.width && moved.x + moved.width > column.x,
+          detail,
+        );
+        assert.deepEqual(await editor.boundingBox(), column);
+        await reopen();
+        await scroll(850);
+        assert.deepEqual(await grip.boundingBox(), moved);
+        await button("Pin sticky").click();
+        await scroll(0);
+        await button("Unpin sticky").click();
+        await note.fill(text);
+        assert.ok(
+          (await stickies.count()) > 1,
+          "Text continues on another square",
+        );
+        for (const width of [1110, 420]) {
+          await page.setViewportSize({ width, height: 780 });
+          const layout = await note.evaluate(async (field) => {
+            await document.fonts.ready;
+            await new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            );
+            const page = field.closest(".md-prose, .md-body");
+            return {
+              overflow: field.scrollHeight - field.clientHeight,
+              shared:
+                !field.closest("aside") &&
+                page.scrollHeight > page.clientHeight,
+              width: page.scrollWidth - page.clientWidth,
+            };
+          });
+          const detail = `${mode} ${width}: ${JSON.stringify(layout)}`;
+          assert.ok(
+            layout.shared && layout.overflow <= 1 && layout.width <= 1,
+            detail,
+          );
+          const pages = await stickies.evaluateAll((fields) =>
+            fields.map((field) => ({
+              text: field.value,
+              width: field.parentElement.offsetWidth,
+              height: field.parentElement.offsetHeight,
+              overflow: field.scrollHeight - field.clientHeight,
+            })),
+          );
+          assert.equal(pages.map((p) => p.text).join(""), text);
+          assert.ok(
+            pages.every(
+              (p) => p.width === 240 && p.height === 240 && p.overflow <= 1,
+            ),
+            JSON.stringify(pages),
+          );
+        }
+        await page.setViewportSize({ width: 1110, height: 780 });
+        await button("Pin sticky").click();
+        assert.equal(await stickies.count(), 1);
+        await button("Unpin sticky").click();
+        assert.ok((await stickies.count()) > 1);
+        // Clear the chain from the end without disturbing the earlier pages.
+        for (let n = await stickies.count(); n > 1; n--) {
+          await stickies.last().fill("");
+          assert.equal(await stickies.count(), n - 1);
+        }
+        const lines = "1\n2\n3\n4\n5\n6\n7\n8";
+        await note.fill(lines);
+        await note.press("End");
+        await page.keyboard.press("Enter");
+        await page.keyboard.type("continued");
+        assert.equal(await stickies.count(), 2);
+        assert.equal(
+          (await note.inputValue()) + (await stickies.last().inputValue()),
+          lines + "\ncontinued",
+        );
+        await stickies.last().fill("");
+        await note.fill("First");
+        await button("Continue on new sticky").click();
+        await page.keyboard.type("Second");
+        await reopen();
+        assert.equal(await stickies.last().inputValue(), "Second");
+        assert.equal(await button("Next sticky").count(), 0);
+        assert.ok(
+          await page.locator(".sticky-sheet").evaluateAll(([first, second]) => {
+            const seam =
+              first.getBoundingClientRect().bottom -
+              second.getBoundingClientRect().top;
+            return (
+              seam > 0 &&
+              seam < 27 &&
+              parseFloat(getComputedStyle(first).rotate) *
+                parseFloat(getComputedStyle(second).rotate) <
+                0 &&
+              first.querySelector("textarea").getBoundingClientRect().bottom <
+                second.getBoundingClientRect().top
+            );
+          }),
+          "Tilted sheets overlap without covering the writing",
+        );
+        await button("Pin sticky").click();
+        assert.equal(await note.inputValue(), "First");
+        await button("Next sticky").click();
+        assert.equal(await note.inputValue(), "Second");
+        await button("Previous sticky").click();
+        assert.equal(await note.inputValue(), "First");
+        await button("Next sticky").click();
+        await page.keyboard.press("Backspace");
+        assert.equal(await note.inputValue(), "FirstSecond");
+        await button("Unpin sticky").click();
+        assert.equal(await stickies.count(), 1);
+      }
+      await page.setViewportSize({ width: 1110, height: 780 });
+      await note.fill("First passage");
+      const sheet = page.locator(".md-prose");
+      await sheet.evaluate((el) => {
+        el.scrollTop = 500;
+      });
+      await button("Add sticky").click();
+      const second = page.locator(".note-item:has(textarea:placeholder-shown)");
+      const first = page.locator(
+        ".note-item:has(textarea:not(:placeholder-shown))",
+      );
+      await second.getByRole("button", { name: "Pin sticky" }).click();
+      const top = async (card) => (await card.boundingBox()).y;
+      const moving = await top(first);
+      const fixed = await top(second);
+      await sheet.evaluate((el) => {
+        el.scrollTop += 150;
+      });
+      assert.equal(await top(first), moving - 150);
+      assert.equal(await top(second), fixed);
     }
     assert.deepEqual(errors, []);
   }

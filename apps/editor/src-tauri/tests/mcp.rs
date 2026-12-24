@@ -15,7 +15,7 @@ use tokio::{
 async fn stdio_only_serves_the_selected_location_until_disconnect() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().canonicalize().unwrap();
-    let root = home.join("docs");
+    let root = home.join("docs with spaces");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("note.md"), "# Arrival\n\nBlue ferry").unwrap();
     fs::write(root.join("Blue.MDX"), "<Blue />").unwrap();
@@ -37,10 +37,11 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
         .unwrap()
         .unwrap();
     let id = grant["id"].as_str().unwrap();
+    let path = grant["path"].as_str().unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_markdown-editor"))
         .env("HOME", &home)
         .env_remove("XDG_DATA_HOME")
-        .args(["--mcp", id])
+        .args(["--mcp", path])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .kill_on_drop(true)
@@ -147,7 +148,7 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
     bridge
         .start(
             store.clone(),
-            id.into(),
+            path.into(),
             Some("note.md".into()),
             "session".into(),
             channel,
@@ -192,7 +193,7 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
             .await
             .is_ok()
     );
-    store.disconnect_folder(id.to_string()).await.unwrap();
+    store.disconnect_folder(path.to_string()).await.unwrap();
     assert!(rpc!("tools/call", current)["error"].is_object());
     assert!(
         draft::request(id, json!({"name":"current_document"}))

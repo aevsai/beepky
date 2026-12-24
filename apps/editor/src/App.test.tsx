@@ -19,6 +19,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { DocumentEditor } from "./DocumentEditor";
 import { App } from "./App";
+import { FloatingNote } from "./Sticky";
 import { MobileEditor } from "./MobileEditor";
 import { mobileLibrary } from "./mobile-library";
 import { ConflictReview } from "./GitDialog";
@@ -26,6 +27,13 @@ import { selectedLines, teamTree } from "./Versions";
 import { patchLines } from "./GitHub";
 
 const noIncoming = { files: [], errors: [] };
+const trusted = new Set<string>();
+function gitTrust(cmd: string, args: unknown, ...ids: string[]) {
+  if (cmd === "git_repositories") return ids.map((id) => [id, trusted.has(id)]);
+  const { id, trusted: allow } = args as { id: string; trusted: boolean };
+  if (allow) trusted.add(id);
+  else trusted.delete(id);
+}
 let menu: (event: { payload: string }) => void;
 vi.mock("@tauri-apps/api/app", () => ({ getVersion: vi.fn() }));
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: vi.fn() }));
@@ -44,6 +52,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 beforeEach(() => {
+  trusted.clear();
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener() {},
@@ -378,6 +387,7 @@ test("mobile GitHub review publishes only on confirmation and keeps conflicting 
     .mockResolvedValueOnce({ entries: [root], added: root.id })
     .mockResolvedValueOnce({ entries: [{ name: "notes", directory: true }] })
     .mockResolvedValueOnce({ entries: [entry] })
+    .mockResolvedValueOnce({ history: [] })
     .mockResolvedValueOnce({ content: "Original", version: "one" });
   const view = render(<MobileEditor />);
   const library = within(
@@ -415,7 +425,7 @@ test("mobile GitHub review publishes only on confirmation and keeps conflicting 
   expect(invoke).toHaveBeenCalledTimes(calls);
   vi.mocked(invoke).mockResolvedValueOnce({ version: "two" });
   await act(async () => fireEvent.click(screen.getByText("Commit and push")));
-  expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
+  expect(invoke).toHaveBeenCalledWith("mobile_location", {
     request: {
       action: "save",
       id: root.id,
@@ -509,6 +519,7 @@ test("mobile history restores to a draft, keeps unsaved work and uses the origin
             hash,
             subject: "Initial guide",
             author: "Sam",
+            profile: { id: 123, login: "sam" },
             time: "1700000000",
             paths: path,
             total: 1,
@@ -532,8 +543,14 @@ test("mobile history restores to a draft, keeps unsaved work and uses the origin
   const dialog = within(
     screen.getByRole("dialog", { name: "Version history" }),
   );
-  fireEvent.click(await dialog.findByText("Initial guide"));
+  const initial = await dialog.findByText("Initial guide");
+  expect(document.querySelector(".md-author")).toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith("mobile_location", {
+    request: expect.objectContaining({ latestOnly: true }),
+  });
+  fireEvent.click(initial);
   await dialog.findByText("Restore as draft");
+  expect(document.querySelector(".md-author")).toBeNull();
   expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
     request: { action: "snapshot", id: root.id, path, version: hash },
   });
@@ -554,7 +571,7 @@ test("mobile history restores to a draft, keeps unsaved work and uses the origin
   fireEvent.click(screen.getByLabelText("Next page"));
   fireEvent.click(screen.getByText("Review and push…"));
   await act(async () => fireEvent.click(screen.getByText("Commit and push")));
-  expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
+  expect(invoke).toHaveBeenCalledWith("mobile_location", {
     request: expect.objectContaining({
       action: "save",
       path,
@@ -565,6 +582,80 @@ test("mobile history restores to a draft, keeps unsaved work and uses the origin
   expect(localStorage.workspace).not.toContain("Unsaved alternative");
   expect(localStorage.workspace).not.toContain("Yesterday");
 });
+
+test.each([390, 1024])(
+  "mobile shows shared branch authors in navigation and history at %i px",
+  async (width) => {
+    vi.stubGlobal("innerWidth", width);
+    const root = { id: "repo", name: "org/docs", branch: "topic" };
+    const entries = ["Article.md", "Other.md", "Third.md", "Fourth.md"].map(
+      (name) => ({ name, directory: false }),
+    );
+    const article = {
+      author: "Jo Park",
+      profile: { login: "jo", id: 123 },
+      hash: "a".repeat(40),
+      subject: "Write article",
+      time: "1700000000",
+      paths: ["Article.md"],
+      total: 1,
+    };
+    const other = {
+      ...article,
+      author: "Sam",
+      profile: null,
+      hash: "b".repeat(40),
+      paths: ["Other.md"],
+    };
+    let branches = 0;
+    const latest: string[] = [];
+    vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+      if (cmd === "incoming_documents") return noIncoming;
+      if (cmd !== "mobile_location") throw Error(cmd);
+      const { action, path, latestOnly } = (
+        args as {
+          request: { action: string; path: string[]; latestOnly?: boolean };
+        }
+      ).request;
+      if (action === "locations") return { entries: [root] };
+      if (action === "list") return { entries };
+      if (action === "title") return null;
+      if (action === "read" || action === "snapshot")
+        return { content: "# Today", version: "one" };
+      if (action === "history") {
+        if (!path.length) {
+          branches++;
+          return { history: [article, other] };
+        }
+        if (latestOnly) latest.push(path[0]);
+        return { history: path[0] === "Article.md" ? [article] : [other] };
+      }
+      throw Error(action);
+    });
+    render(<MobileEditor />);
+    if (width < 600) fireEvent.click(screen.getByLabelText("Show library"));
+    fireEvent.click(await screen.findByLabelText("Expand org/docs · topic"));
+    const tree = within(screen.getByLabelText("Locations"));
+    fireEvent.click((await tree.findByAltText("jo")).closest("button")!);
+    await screen.findByRole("heading", { name: "Today" });
+    if (width < 600) fireEvent.click(screen.getByLabelText("Show library"));
+    const nav = within(await screen.findByLabelText("Documentation"));
+    expect((await nav.findByAltText("jo")).getAttribute("src")).toBe(
+      "https://avatars.githubusercontent.com/u/123?s=48",
+    );
+    expect(nav.getAllByText("S").length).toBeGreaterThan(0);
+    expect(latest.filter((name) => name === "Article.md")).toHaveLength(1);
+    if (width < 600) fireEvent.click(screen.getByLabelText("Close library"));
+    fireEvent.click(screen.getByText("Version history…"));
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Version history" }),
+    );
+    fireEvent.click(await dialog.findByAltText("jo"));
+    await dialog.findByText("Restore as draft");
+    expect(dialog.getByAltText("jo")).toBeTruthy();
+    expect(branches).toBe(1);
+  },
+);
 
 test("mobile uses the shared pull request review with explicit confirmation and anonymous read-only access", async () => {
   const root = { id: "repo", name: "org/docs", branch: "topic" };
@@ -629,6 +720,7 @@ test("mobile uses the shared pull request review with explicit confirmation and 
   }
   const guest = await load();
   expect(guest.dialog.queryByText("New pull request")).toBeNull();
+  expect(guest.dialog.getByAltText("writer")).toBeTruthy();
   fireEvent.click(guest.dialog.getByText("#3 · New guide"));
   await guest.dialog.findByText("Ready to review");
   expect(guest.dialog.queryByText("Send to GitHub")).toBeNull();
@@ -1401,6 +1493,7 @@ test("bare wiki links resolve in the current location, not against the webview o
   );
   vi.mocked(invoke).mockImplementation(async (cmd, args) => {
     if (cmd === "incoming_files") return [{ root, path }];
+    if (cmd === "git_repositories") return [];
     const request = args as { path: string; query: string; read: boolean };
     if (cmd === "find_files")
       return {
@@ -1645,6 +1738,15 @@ test("images resolve only against an added location and release blob URLs on mod
     "blob:preview",
   );
   expect(screen.getByAltText("map.svg")).toBeTruthy();
+  const frame = () => screen.getByLabelText("Polaroid frame for Local");
+  fireEvent.click(frame());
+  expect(frame().getAttribute("aria-pressed")).toBe("true");
+  expect(
+    screen
+      .getByLabelText("Polaroid frame for map.svg")
+      .getAttribute("aria-pressed"),
+  ).toBe("false");
+  expect(screen.queryByText("Unsaved")).toBeNull();
   const reads = vi
     .mocked(invoke)
     .mock.calls.filter(([cmd]) => cmd === "read_image");
@@ -1662,6 +1764,11 @@ test("images resolve only against an added location and release blob URLs on mod
   expect(
     (screen.getByLabelText("Markdown source") as HTMLTextAreaElement).value,
   ).toBe(content);
+  fireEvent.click(screen.getByText("Editor"));
+  await screen.findByAltText("Local");
+  expect(frame().getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(frame());
+  expect(frame().getAttribute("aria-pressed")).toBe("false");
 });
 
 test("typing a colon after a footnote never replaces preceding prose", async () => {
@@ -2029,6 +2136,277 @@ test("rich editing keeps the raw header, line endings and nested tasks; switchin
   expect(screen.queryByText("One")).toBeNull();
 });
 
+test("writing styles and private stickies follow their own scopes, never the saved file body", async () => {
+  const root = { id: "notes", path: "/notes" };
+  localStorage.setItem("workspace", JSON.stringify({ locations: [root] }));
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files" || cmd === "git_repositories") return [];
+    if (cmd === "save_destination" || cmd === "open_file")
+      return { root, path: "First.md" };
+    if (cmd === "save_folder_file") return { version: "v" };
+    if (cmd === "folder_files")
+      return { entries: [], content: "Public", version: "v" };
+  });
+  render(<App />);
+  fireEvent.click(screen.getByLabelText("Settings"));
+  choose("Writing style", "Handwritten");
+  expect(screen.getByRole("main").dataset.typeface).toBe("Shantell Sans");
+  choose("Paper", "Grid");
+  expect(screen.getByRole("main").dataset.paper).toBe("Grid");
+  fireEvent.click(screen.getByLabelText("Close settings"));
+  fireEvent.click(screen.getByLabelText("Add sticky"));
+  expect(screen.queryByLabelText("Note view")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByLabelText("Sticky text"));
+  fireEvent.change(screen.getByLabelText("Sticky text"), {
+    target: { value: "Private" },
+  });
+  expect(screen.queryByText("Unsaved")).toBeNull();
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "Public" },
+  });
+  await act(async () => fireEvent.click(screen.getByText("Save")));
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: "notes",
+    path: "First.md",
+    content: "Public",
+    version: null,
+  });
+  expect(screen.getByDisplayValue("Private")).toBeTruthy();
+  fireEvent.click(screen.getByText("Notes…"));
+  fireEvent.change(screen.getByLabelText("Note view"), {
+    target: { value: "Workspace" },
+  });
+  fireEvent.click(screen.getByLabelText("Add sticky"));
+  fireEvent.change(screen.getByLabelText("Sticky text"), {
+    target: { value: "Project" },
+  });
+  await act(async () => fireEvent.click(screen.getByLabelText("New document")));
+  expect(screen.getByDisplayValue("Project")).toBeTruthy();
+  fireEvent.click(screen.getByText("Notes…"));
+  fireEvent.change(screen.getByLabelText("Note view"), {
+    target: { value: "Document" },
+  });
+  expect(screen.queryByDisplayValue("Private")).toBeNull();
+  await act(async () => fireEvent.click(screen.getByLabelText("Open file")));
+  expect(screen.getByDisplayValue("Private")).toBeTruthy();
+  expect(localStorage.getItem("workspace")).not.toContain("Private");
+});
+
+test("sticky grips move independently and remember positions without editing the draft", async () => {
+  render(<App />);
+  fireEvent.click(screen.getByLabelText("Add sticky"));
+  fireEvent.click(screen.getByLabelText("Add sticky"));
+  const [first, second] = screen.getAllByLabelText("Move sticky");
+  const card = first.closest<HTMLElement>(".note-item")!;
+  const sheet = card.closest(".md-prose")!;
+  Object.defineProperties(sheet, {
+    clientWidth: { value: 1000 },
+    clientHeight: { value: 750 },
+  });
+  const other = second.closest<HTMLElement>(".note-item")!.style.cssText;
+  first.setPointerCapture = vi.fn();
+  fireEvent.pointerDown(first, {
+    pointerId: 5,
+    button: 0,
+    clientX: 10,
+    clientY: 55,
+  });
+  fireEvent.pointerMove(first, { pointerId: 5, clientX: 310, clientY: 155 });
+  fireEvent.lostPointerCapture(first, { pointerId: 5 });
+  expect(card.style.marginLeft).toBe("300px");
+  expect(card.style.marginTop).toBe("148px");
+  expect(second.closest<HTMLElement>(".note-item")!.style.cssText).toBe(other);
+  fireEvent.click(screen.getByText("Hide notes"));
+  fireEvent.click(screen.getByText("Show stickies"));
+  const restored = screen.getAllByLabelText("Move sticky")[0];
+  const paper = restored.closest<HTMLElement>(".note-item")!;
+  expect(paper.style.marginLeft).toBe("300px");
+  fireEvent.keyDown(restored, { key: "ArrowRight" });
+  expect(paper.style.marginLeft).toBe("312px");
+  sheet.scrollTop = 100;
+  fireEvent.click(within(paper).getByLabelText("Pin sticky"));
+  expect(paper.style.top).toBe("48px");
+  expect(screen.getAllByLabelText("Pin sticky")).toHaveLength(1);
+  sheet.scrollTop = 1100;
+  fireEvent.click(within(paper).getByLabelText("Unpin sticky"));
+  expect(paper.style.marginTop).toBe("1148px");
+  expect(paper.style.top).toBe("auto");
+  expect(screen.queryByText("Unsaved")).toBeNull();
+});
+
+test("the desk opens an editable reference beside an unsaved draft and protects stale edits", async () => {
+  const root = { id: "desk", path: "/desk" };
+  localStorage.setItem("workspace", JSON.stringify({ locations: [root] }));
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files" || cmd === "git_repositories") return [];
+    if (cmd === "folder_files")
+      return (args as { read: boolean }).read
+        ? { content: "Before", version: "v1" }
+        : { entries: [{ path: "Reference.md", directory: false }] };
+    if (cmd === "save_folder_file") throw Error("Changed on disk");
+  });
+  render(<App />);
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "Main draft" },
+  });
+  fireEvent.click(screen.getByText("Note board…"));
+  fireEvent.click(screen.getByText("Desk"));
+  const openBeside = await screen.findByText("Open beside");
+  await act(async () => fireEvent.click(openBeside));
+  fireEvent.change(screen.getByLabelText("Reference source"), {
+    target: { value: "Revised" },
+  });
+  await act(async () => fireEvent.click(screen.getByText("Save reference")));
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: "desk",
+    path: "Reference.md",
+    content: "Revised",
+    version: "v1",
+  });
+  expect(screen.getByDisplayValue("Revised")).toBeTruthy();
+  expect(screen.getByDisplayValue("Main draft")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("Changed on disk");
+  vi.mocked(confirm).mockResolvedValue(false);
+  await act(async () => menu({ payload: "quit" }));
+  expect(invoke).not.toHaveBeenCalledWith("quit");
+});
+
+test("margin notes track text edits, and extraction replaces the selection only after a new file is saved", async () => {
+  const root = { id: "desk", path: "/desk" };
+  localStorage.setItem("workspace", JSON.stringify({ locations: [root] }));
+  let conflict = true;
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files" || cmd === "git_repositories") return [];
+    if (cmd === "open_file") return { root, path: "Draft.md" };
+    if (cmd === "folder_files")
+      return (args as { read: boolean }).read
+        ? { content: "One two", version: "v1" }
+        : { entries: [] };
+    if (cmd === "save_destination") return { root, path: "Other.md" };
+    if (cmd === "save_folder_file" && conflict)
+      throw Error("New file already exists");
+  });
+  render(<App />);
+  await act(async () => fireEvent.click(screen.getByLabelText("Open file")));
+  const surface = screen.getByLabelText("Document text") as HTMLElement & {
+    editor: import("@beepky/ui/rich-editor").RichEditorInstance;
+  };
+  const editor = surface.editor;
+  editor.view.setProps({ handleScrollToSelection: () => true });
+  act(() => {
+    editor.commands.setTextSelection({ from: 5, to: 8 });
+  });
+  const selection = () => {
+    fireEvent.click(screen.getByText("Notes…"));
+    fireEvent.change(screen.getByLabelText("Note view"), {
+      target: { value: "Selection" },
+    });
+  };
+  selection();
+  fireEvent.click(screen.getByText("Add margin note"));
+  fireEvent.change(screen.getByLabelText("Sticky text"), {
+    target: { value: "Check this" },
+  });
+  act(() => {
+    editor.commands.insertContentAt(1, "Zero ");
+  });
+  fireEvent.click(screen.getByText("“two”"));
+  expect(editor.state.selection.from).toBe(10);
+  selection();
+  await act(async () => fireEvent.click(screen.getByText("Extract and link…")));
+  expect(editor.state.doc.textContent).toBe("Zero One two");
+  conflict = false;
+  await act(async () => fireEvent.click(screen.getByText("Extract and link…")));
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: "desk",
+    path: "Other.md",
+    content: "two",
+    version: null,
+  });
+  fireEvent.click(screen.getByText("Source"));
+  expect(
+    (screen.getByLabelText("Markdown source") as HTMLTextAreaElement).value,
+  ).toBe("Zero One [[Other.md]]");
+});
+
+test("quick capture creates independent inbox items and floating edits stay private", async () => {
+  const capture = render(<FloatingNote label="capture" />);
+  for (const value of ["First idea", "Second idea"]) {
+    const field = screen.getByLabelText("Quick capture");
+    fireEvent.change(field, { target: { value } });
+    fireEvent.keyDown(field, { key: "Enter" });
+  }
+  capture.unmount();
+  render(<App />);
+  fireEvent.click(screen.getByText("Notes…"));
+  fireEvent.change(screen.getByLabelText("Note view"), {
+    target: { value: "Inbox" },
+  });
+  const card = screen.getByDisplayValue("First idea").closest("article")!;
+  fireEvent.click(within(card).getByLabelText("Note options"));
+  fireEvent.click(within(card).getByText("Float on desktop"));
+  const args = vi
+    .mocked(invoke)
+    .mock.calls.find(([cmd]) => cmd === "open_note")![1] as { id: string };
+  const sticky = render(<FloatingNote label={`sticky-${args.id}`} />);
+  fireEvent.change(within(sticky.container).getByLabelText("Sticky text"), {
+    target: { value: "New idea" },
+  });
+  const desktop = within(sticky.container);
+  fireEvent.click(desktop.getByLabelText("Continue on new sticky"));
+  fireEvent.change(desktop.getByLabelText("Sticky text"), {
+    target: { value: "Next thought" },
+  });
+  fireEvent.click(desktop.getByLabelText("Previous sticky"));
+  expect(desktop.getByDisplayValue("New idea")).toBeTruthy();
+  sticky.unmount();
+  expect(screen.getByDisplayValue("New idea")).toBeTruthy();
+  expect(screen.getByDisplayValue("Next thought")).toBeTruthy();
+  expect(screen.getByDisplayValue("Second idea")).toBeTruthy();
+  expect(invoke).not.toHaveBeenCalledWith(
+    "save_folder_file",
+    expect.anything(),
+  );
+});
+
+test("daily launch creates a new file without overwrite and appends entries only to the draft", async () => {
+  const root = { id: "journal", path: "/journal" };
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ locations: [root], dailyLocation: root.id }),
+  );
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files" || cmd === "git_repositories") return [];
+    if (cmd === "folder_files") return { entries: [] };
+    if (cmd === "save_folder_file") return { version: "new" };
+  });
+  render(<App />);
+  await screen.findByRole("heading", { name: /^\d{4}-\d\d-\d\d$/ });
+  expect(invoke).toHaveBeenCalledWith(
+    "save_folder_file",
+    expect.objectContaining({ id: root.id, version: null }),
+  );
+  const surface = screen.getByLabelText("Document text") as HTMLElement & {
+    editor: import("@beepky/ui/rich-editor").RichEditorInstance;
+  };
+  surface.editor.view.setProps({ handleScrollToSelection: () => true });
+  fireEvent.click(screen.getByText("Notes…"));
+  fireEvent.change(screen.getByLabelText("Note view"), {
+    target: { value: "Daily" },
+  });
+  fireEvent.change(screen.getByLabelText("Log entry"), {
+    target: { value: "Walked to the lake" },
+  });
+  fireEvent.click(screen.getByText("Append with timestamp"));
+  expect(surface.textContent).toContain(" · Walked to the lake");
+  expect(screen.getByText("Unsaved")).toBeTruthy();
+  expect(
+    vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "save_folder_file"),
+  ).toHaveLength(1);
+});
+
 test("small window keeps the live draft and restores the previous sidebar", async () => {
   let compact = false;
   vi.mocked(invoke).mockImplementation(async (command) => {
@@ -2069,7 +2447,9 @@ test("location icons persist independently, reject invalid uploads and reset wit
     JSON.stringify({ locations: roots, sidebar: true }),
   );
   vi.mocked(invoke).mockImplementation(async (cmd) =>
-    cmd === "incoming_files" ? [] : { entries: [] },
+    cmd === "incoming_files" || cmd === "git_repositories"
+      ? []
+      : { entries: [] },
   );
   const view = render(<App />);
   const icon = () => screen.getByLabelText("Change icon for first");
@@ -2120,7 +2500,9 @@ test.each(shells)(
       "Close page",
     ])
       expect(!!menu.queryByText(action), action).toBe(!desktop);
-    expect(screen.queryByText(/Review and push|Commit and push/)).toBeNull();
+    expect(
+      screen.queryByText(/Review and push|Commit and push|Version history/),
+    ).toBeNull();
     fireEvent.click(menu.getByLabelText("Settings"));
     expect(screen.getByRole("combobox", { name: "Page width" })).toBeTruthy();
     expect(!!screen.queryByText("Finder")).toBe(desktop);
@@ -2157,6 +2539,16 @@ test.each(shells)(
   },
 );
 
+async function openGitTools(name: string) {
+  await waitFor(() =>
+    expect(screen.queryByText("Trust repository")).toBeNull(),
+  );
+  fireEvent.click(screen.getByLabelText(`Location settings for ${name}`));
+  fireEvent.click(
+    await within(screen.getByRole("dialog", { name })).findByText("Git tools…"),
+  );
+}
+
 test("Git history is opt-in, compares versions, filters the tree and restores only a draft", async () => {
   const root = { id: "film", path: "/Film" },
     path = "Scene.md";
@@ -2185,7 +2577,16 @@ test("Git history is opt-in, compares versions, filters the tree and restores on
     incomingFiles: [],
     incoming: [],
     outgoing: [],
-    activity: [commit],
+    activity: [
+      commit,
+      {
+        ...commit,
+        author: "Sam",
+        hash: "2".repeat(40),
+        subject: "Add other page",
+        paths: ["Other.md"],
+      },
+    ],
     changes: [{ path, code: ".M", document: true, conflict: false }],
   };
   const tree = teamTree(
@@ -2218,6 +2619,9 @@ test("Git history is opt-in, compares versions, filters the tree and restores on
               { path: "Other.md", directory: false },
             ],
           };
+    if (cmd === "git_repositories" || cmd === "set_git_trust")
+      return gitTrust(cmd, args, root.id);
+    if (cmd === "share_draft") return;
     if (cmd === "file_git")
       return { canCommit: true, status: " M", previous: after };
     if (cmd === "save_folder_file") return { version: "v2" };
@@ -2246,17 +2650,25 @@ test("Git history is opt-in, compares versions, filters the tree and restores on
   });
   render(<App />);
   await screen.findByRole("heading", { name: "Today" });
-  fireEvent.click(screen.getByText("Version history…"));
+  await screen.findByText("Do you trust this repository?");
   expect(invoke).not.toHaveBeenCalledWith("project_git", expect.anything());
-  fireEvent.click(screen.getByText("View local history"));
-  const dialog = within(
-    screen.getByRole("dialog", { name: "Version history" }),
+  fireEvent.click(screen.getByText("Trust repository"));
+  await openGitTools("Film");
+  const panel = within(
+    await screen.findByRole("complementary", { name: "Changes" }),
   );
-  await dialog.findByText("Save version");
-  expect(dialog.getByLabelText("Version comparison").textContent).toContain(
+  await panel.findByText("Commit locally only");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(panel.getByText("Authors").closest("details")?.open).toBe(false);
+  expect(screen.getByLabelText("Version comparison").textContent).toContain(
     "Today",
   );
-  fireEvent.click(dialog.getByText("Revise the opening"));
+  fireEvent.click(panel.getByText("More tools"));
+  fireEvent.click(panel.getByText("Version history"));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Version history" }),
+  );
+  fireEvent.click(await dialog.findByText("Revise the opening"));
   await dialog.findByText("Restore as draft");
   const diff = dialog.getByLabelText("Version comparison");
   expect(diff.querySelector("del")?.textContent).toBe("Initial");
@@ -2274,7 +2686,7 @@ test("Git history is opt-in, compares versions, filters the tree and restores on
     expect.anything(),
   );
   const sidebar = within(screen.getByLabelText("Locations"));
-  expect(sidebar.getByText("JP")).toBeTruthy();
+  expect(await sidebar.findByAltText("octocat")).toBeTruthy();
   fireEvent.click(sidebar.getByLabelText("Changed files only"));
   expect(sidebar.queryByText("Other.md")).toBeNull();
   fireEvent.click(screen.getByText("Save"));
@@ -2285,13 +2697,16 @@ test("Git history is opt-in, compares versions, filters the tree and restores on
     content: after,
     version: "v1",
   });
-  fireEvent.click(sidebar.getByLabelText("Activity for Film"));
+  await openGitTools("Film");
+  fireEvent.click(await screen.findByText("More tools"));
+  fireEvent.click(screen.getByRole("button", { name: "Activity" }));
   await screen.findByText("Revise the opening");
-  fireEvent.click(screen.getByText("GitHub"));
+  fireEvent.click(screen.getByText("More tools"));
+  fireEvent.click(screen.getByRole("button", { name: "GitHub" }));
   expect(invoke).not.toHaveBeenCalledWith(
     "project_git",
     expect.objectContaining({
-      action: expect.objectContaining({ kind: "github" }),
+      action: { kind: "github", request: { kind: "list" } },
     }),
   );
   fireEvent.click(screen.getByText("Load pull requests"));
@@ -2310,12 +2725,944 @@ test("Git history is opt-in, compares versions, filters the tree and restores on
   });
   fireEvent.error(photo);
   expect(sidebar.getByText("JP")).toBeTruthy();
-  fireEvent.click(screen.getByText("Activity"));
+  fireEvent.click(screen.getByText("More tools"));
+  fireEvent.click(screen.getByRole("button", { name: "Activity" }));
   expect(screen.getByAltText("octocat")).toBeTruthy();
-  fireEvent.click(screen.getByLabelText("Hide GitHub photos"));
+  fireEvent.click(screen.getByText("More tools"));
+  fireEvent.click(screen.getByText("Hide GitHub photos"));
   expect(screen.queryByAltText("octocat")).toBeNull();
-  fireEvent.click(screen.getByLabelText("Show GitHub photos"));
+  fireEvent.click(screen.getByText("Show GitHub photos"));
   await sidebar.findByAltText("octocat");
+});
+
+test("page navigation skips photos for a solo author and automatically shows them when another author joins", async () => {
+  const root = { id: "/Blog", path: "/Blog" };
+  const pages = ["Article.md", "Other.md", "Third.md", "Fourth.md"];
+  const tip = "a".repeat(40);
+  let shared = false;
+  let lookups = 0;
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ locations: [root], sidebar: false, docs: true }),
+  );
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [{ root, path: pages[0] }];
+    if (cmd === "git_repositories" || cmd === "set_git_trust")
+      return gitTrust(cmd, args, root.id);
+    if (cmd === "share_draft") return;
+    if (cmd === "folder_files")
+      return (args as { read: boolean }).read
+        ? { content: "# Article", version: "v1" }
+        : { entries: pages.map((path) => ({ path, directory: false })) };
+    if (cmd === "project_git") {
+      const { action } = args as {
+        action: { kind: string; request?: { kind: string } };
+      };
+      if (action.kind === "overview")
+        return {
+          origin: true,
+          branch: "main",
+          tip,
+          head: tip,
+          supported: true,
+          changes: [{ path: pages[0], code: ".M", document: true }],
+          incoming: shared
+            ? [{ hash: "b".repeat(40), author: "Sam", paths: [pages[1]] }]
+            : [],
+          outgoing: [
+            { hash: "c".repeat(40), author: "jo park", paths: [pages[2]] },
+          ],
+          activity: [
+            { hash: tip, author: "Jo Park", paths: [pages[0]] },
+            { hash: "c".repeat(40), author: "jo park", paths: [pages[2]] },
+            { hash: "d".repeat(40), author: "updates[bot]", paths: [] },
+          ],
+        };
+      if (action.request?.kind === "profiles") {
+        lookups++;
+        return { [tip]: { login: "jo", id: 123 } };
+      }
+    }
+    throw Error(cmd);
+  });
+  render(<App />);
+  const label = "Show GitHub author photos";
+  const trust = await screen.findByText("Trust repository");
+  expect(screen.queryByLabelText(label)).toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith("project_git", expect.anything());
+  fireEvent.click(trust);
+  const pagesNav = within(await screen.findByLabelText("Documentation"));
+  await screen.findByTitle("See what will be shared before publishing");
+  expect(pagesNav.queryByText("JP")).toBeNull();
+  expect(pagesNav.getByTitle("Not yet published")).toBeTruthy();
+  expect(lookups).toBe(0);
+  shared = true;
+  fireEvent.focus(window);
+  expect((await pagesNav.findByAltText("jo")).closest("button")?.title).toBe(
+    "/Blog/Article.md",
+  );
+  expect(pagesNav.getByText("S")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Show locations"));
+  fireEvent.click(await screen.findByLabelText("Location settings for Blog"));
+  expect(screen.queryByLabelText(label)).toBeNull();
+  expect(lookups).toBe(1);
+});
+
+test("location Git trust survives reopening a document until explicitly revoked", async () => {
+  const root = { id: "film", path: "/Projects/Film" };
+  let reopen = false;
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({
+      locations: [root, { id: "plain", path: "/Other" }],
+      sidebar: true,
+    }),
+  );
+  const project = {
+    branch: "main",
+    head: "local",
+    origin: false,
+    changes: [],
+    incoming: [],
+    outgoing: [],
+    activity: [],
+    incomingFiles: [],
+  };
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files")
+      return reopen ? [{ root, path: "scene.md" }] : [];
+    if (cmd === "share_draft") return;
+    if (cmd === "folder_files")
+      return (args as { read: boolean }).read
+        ? { content: "# Scene", version: "1" }
+        : { entries: [] };
+    if (cmd === "git_repositories" || cmd === "set_git_trust")
+      return gitTrust(cmd, args, root.id);
+    if (cmd === "project_git") {
+      const { action } = args as { action: { kind: string } };
+      if (action.kind === "overview") return project;
+      if (action.kind === "status")
+        return {
+          ...project,
+          branch: "draft",
+          dirty: true,
+          changes: [{ path: "scene.md", code: "??" }],
+        };
+    }
+    throw Error(cmd);
+  });
+  const first = render(<App />);
+  const folder = await screen.findByTitle(root.path);
+  fireEvent.mouseOver(folder);
+  expect((await screen.findByRole("tooltip")).textContent).toContain(root.path);
+  expect(invoke).not.toHaveBeenCalledWith("project_git", expect.anything());
+  expect(screen.queryByLabelText(/Git for Other|Activity for Film/)).toBeNull();
+  fireEvent.click(screen.getByLabelText("Git for Film: Trust Git…"));
+  const prompt = within(
+    screen.getByRole("dialog", { name: "Do you trust this repository?" }),
+  );
+  expect(prompt.getByRole("paragraph").textContent).toContain(root.path);
+  expect(
+    prompt.getByRole("checkbox", { name: "Keep documents up to date" }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByText("Not now"));
+  expect(invoke).not.toHaveBeenCalledWith("project_git", expect.anything());
+  fireEvent.click(screen.getByLabelText("Git for Film: Trust Git…"));
+  fireEvent.click(screen.getByText("Trust repository"));
+  await screen.findByLabelText("Git for Film: Local only");
+  act(() => folder.focus());
+  await screen.findByText("1 changed file");
+  const preview = screen.getByRole("tooltip");
+  expect(preview.textContent).toContain("draft");
+  expect(preview.textContent).toContain("No origin remote");
+  expect(invoke).toHaveBeenLastCalledWith("project_git", {
+    id: root.id,
+    action: { kind: "status" },
+  });
+  fireEvent.keyDown(folder, { key: "Escape" });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(screen.getByText("Local only")).toBeTruthy();
+  first.unmount();
+  vi.mocked(invoke).mockClear();
+  reopen = true;
+  const restored = render(<App />);
+  await screen.findByRole("heading", { name: "Scene" });
+  await screen.findByLabelText("Git for Film: Local only");
+  expect(invoke).not.toHaveBeenCalledWith("project_git", {
+    id: root.id,
+    action: { kind: "fetch" },
+  });
+  expect(screen.queryByText("Trust repository")).toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith("set_git_trust", expect.anything());
+  vi.mocked(invoke).mockClear();
+  fireEvent.click(screen.getByLabelText("Location settings for Film"));
+  fireEvent.click(screen.getByText("Stop trusting this repository"));
+  await screen.findByLabelText("Git for Film: Trust Git…");
+  restored.unmount();
+  render(<App />);
+  await screen.findByText("Trust repository");
+  expect(invoke).not.toHaveBeenCalledWith("project_git", expect.anything());
+});
+
+test("Git guides a draft through save, file commit and confirmed branch push", async () => {
+  const root = { id: "/Notes", path: "/Notes" };
+  const path = "chapter.md";
+  const commit = {
+    hash: "new",
+    paths: [path],
+    subject: "Update chapter.md",
+    author: "Writer",
+    time: "1",
+    total: 1,
+  };
+  let saved = false,
+    rejected = false,
+    committed = false,
+    failedPush = false,
+    pushed = false;
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ locations: [root], sidebar: true }),
+  );
+  vi.mocked(confirm).mockResolvedValue(true);
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [{ root, path }];
+    if (cmd === "git_repositories" || cmd === "set_git_trust")
+      return gitTrust(cmd, args, root.id);
+    if (cmd === "share_draft") return;
+    if (cmd === "folder_files")
+      return (args as { read: boolean }).read
+        ? { content: "Before", version: "v1" }
+        : { entries: [] };
+    if (cmd === "save_folder_file") {
+      saved = true;
+      return { version: "v2" };
+    }
+    if (cmd === "file_git") {
+      return {
+        canCommit: saved && !committed,
+        status: saved && !committed ? " M" : "",
+        previous: "Before",
+      };
+    }
+    if (cmd === "project_git") {
+      const { kind } = (args as { action: { kind: string } }).action;
+      if (kind === "history") return [];
+      if (kind === "commit") {
+        if (!rejected) {
+          rejected = true;
+          throw Error("Hook rejected commit");
+        }
+        committed = true;
+        return "new";
+      }
+      if (kind === "shareFiles")
+        return committed ? [path, "release.yml", "Notes.md"] : ["release.yml"];
+      if (kind === "publish") {
+        if (!failedPush) {
+          failedPush = true;
+          throw Error("Offline");
+        }
+        pushed = true;
+        return "Pushed";
+      }
+      const dirty = saved && !committed;
+      const outgoing = pushed
+        ? []
+        : [
+            ...(committed ? [commit] : []),
+            {
+              ...commit,
+              hash: "old",
+              paths: ["release.yml"],
+              subject: "Earlier work",
+            },
+          ];
+      return {
+        branch: "main",
+        head: committed ? "new" : "old",
+        tip: pushed ? "new" : "remote",
+        supported: true,
+        origin: true,
+        dirty,
+        busy: false,
+        merge: "",
+        changes: dirty
+          ? [
+              { path, document: true, code: ".M" },
+              { path: "Notes.md", document: true, code: "??" },
+            ]
+          : [],
+        incoming: [],
+        incomingFiles: [],
+        activity: [],
+        outgoing,
+        ahead: outgoing.length,
+        behind: 0,
+      };
+    }
+    throw Error(cmd);
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByText("Not now"));
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(await screen.findByLabelText("Markdown source"), {
+    target: { value: "After" },
+  });
+  fireEvent.click(screen.getByLabelText(/Git for Notes/));
+  fireEvent.click(screen.getByText("Trust repository"));
+  await openGitTools("Notes");
+  fireEvent.click(await screen.findByText("Save file"));
+  await screen.findByText("Commit & push changes");
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: root.id,
+    path,
+    content: "After",
+    version: "v1",
+  });
+  expect(committed).toBe(false);
+  fireEvent.keyDown(window, { key: "Escape" });
+  await openGitTools("Notes");
+  await screen.findByText("1 earlier commit included");
+  await screen.findByText("release.yml");
+  expect(
+    (screen.getByLabelText("Include Notes.md") as HTMLInputElement).checked,
+  ).toBe(false);
+  fireEvent.click(screen.getByText("Commit & push changes"));
+  await screen.findByText(/Your files were saved.*Hook rejected commit/);
+  expect(
+    (screen.getByLabelText("Commit message") as HTMLInputElement).value,
+  ).toBe(commit.subject);
+  fireEvent.click(screen.getByLabelText("Include Notes.md"));
+  await screen.findByText("Saved files · 2 selected");
+  vi.mocked(confirm).mockResolvedValueOnce(false);
+  fireEvent.click(screen.getByText("Commit & push changes"));
+  await screen.findByText(/Committed locally/);
+  expect(invoke).toHaveBeenCalledWith("project_git", {
+    id: root.id,
+    action: expect.objectContaining({
+      kind: "commit",
+      files: [
+        { path, version: "v2" },
+        { path: "Notes.md", version: "v1" },
+      ],
+      message: "Update 2 documents",
+    }),
+  });
+  expect(confirm).toHaveBeenCalledWith(
+    expect.stringMatching(/2 commits.*origin\/main[\s\S]*release.yml/),
+    expect.objectContaining({ okLabel: "Push" }),
+  );
+  expect(failedPush).toBe(false);
+  await screen.findByText("release.yml");
+  fireEvent.click(screen.getByText("Push changes"));
+  await screen.findByText(/Push not confirmed.*Offline/);
+  expect(pushed).toBe(false);
+  fireEvent.click(screen.getByText("Push changes"));
+  await screen.findByText("All changes shared");
+  expect(screen.getByLabelText("Git for Notes: Checked just now")).toBeTruthy();
+  expect(screen.queryByLabelText("Git changes")).toBeNull();
+  expect(confirm).toHaveBeenCalledTimes(3);
+  expect(screen.queryByText("View outgoing commits")).toBeNull();
+});
+
+test("Publish summarizes an unsaved document, checks for updates and waits for one confirmation before saving and sharing", async () => {
+  const root = { id: "/Travel", path: "/Travel" };
+  const path = "Oslo.md";
+  const actions: string[] = [];
+  let saved = false,
+    committed = false,
+    published = false;
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ locations: [root], sidebar: true }),
+  );
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [{ root, path }];
+    if (cmd === "git_repositories" || cmd === "set_git_trust")
+      return gitTrust(cmd, args, root.id);
+    if (cmd === "share_draft") return;
+    if (cmd === "folder_files")
+      return (args as { read: boolean }).read
+        ? { content: "# Oslo\n\nMeet at **five**.", version: "v1" }
+        : { entries: [] };
+    if (cmd === "file_git")
+      return { status: "", previous: null, canCommit: false };
+    if (cmd === "save_folder_file") {
+      saved = true;
+      actions.push("save");
+      return { version: "v2" };
+    }
+    if (cmd === "project_git") {
+      const { kind } = (args as { action: { kind: string } }).action;
+      actions.push(kind);
+      if (kind === "fetch") return;
+      if (kind === "shareFiles")
+        return committed ? [path, "cover.png"] : ["cover.png"];
+      if (kind === "commit") {
+        committed = true;
+        return "new";
+      }
+      if (kind === "publish") {
+        published = true;
+        return;
+      }
+      if (kind === "overview")
+        return {
+          branch: "main",
+          supported: true,
+          origin: true,
+          head: committed ? "new" : "old",
+          tip: published ? "new" : "remote",
+          ahead: published ? 0 : committed ? 2 : 1,
+          behind: 0,
+          changes: [],
+          dirty: false,
+          activity: [],
+          incoming: [],
+          incomingFiles: [],
+          outgoing: [],
+        };
+    }
+    throw Error(cmd);
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByText("Trust repository"));
+  await screen.findByLabelText("Git for Travel: Saved locally");
+  expect(actions).toEqual(["overview"]);
+  fireEvent.click(screen.getByText("Source"));
+  const input = await screen.findByLabelText("Markdown source");
+  fireEvent.change(input, {
+    target: { value: "# Oslo\n\nMeet at **seven**." },
+  });
+  const show = async () => {
+    fireEvent.click(
+      within(
+        document.querySelector(".md-page header") as HTMLElement,
+      ).getByText("Publish"),
+    );
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Publish Oslo.md?" }),
+    );
+    expect(dialog.getByText("Changes “five” to “seven”")).toBeTruthy();
+    expect(dialog.getByText("cover.png")).toBeTruthy();
+    expect(dialog.queryByText(/Commit message|More tools|\*\*/)).toBeNull();
+    expect(actions).toContain("fetch");
+    expect(saved || committed || published).toBe(false);
+    return dialog;
+  };
+  fireEvent.click((await show()).getByText("Cancel"));
+  expect((input as HTMLTextAreaElement).value).toContain("seven");
+  fireEvent.click((await show()).getByText("Publish"));
+  await screen.findByText("Published to Travel · main");
+  expect(actions.slice(actions.indexOf("save"))).toEqual([
+    "save",
+    "commit",
+    "overview",
+    "shareFiles",
+    "publish",
+    "overview",
+  ]);
+  expect(invoke).toHaveBeenCalledWith("project_git", {
+    id: root.id,
+    action: expect.objectContaining({
+      kind: "commit",
+      files: [{ path, version: "v2" }],
+    }),
+  });
+  expect(confirm).not.toHaveBeenCalled();
+});
+
+test.each(["saved", "unsaved", "unchanged", "excluded", "all", "AM", "MM"])(
+  "Publish lists all changed documents with the %s document open and shares only the selection",
+  async (state) => {
+    const root = { id: "/Travel", path: "/Travel" };
+    const path = "cities/Oslo.md";
+    const readme = "README.md";
+    const other = "cities/Bergen.md";
+    const selected: string[] = [];
+    const staged = state === "AM" || state === "MM";
+    let saved = false,
+      published = false;
+    localStorage.setItem(
+      "workspace",
+      JSON.stringify({ locations: [root], sidebar: true }),
+    );
+    vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+      if (cmd === "incoming_files") return [{ root, path }];
+      if (cmd === "git_repositories" || cmd === "set_git_trust")
+        return gitTrust(cmd, args, root.id);
+      if (cmd === "share_draft") return;
+      if (cmd === "folder_files") {
+        const file = args as { read: boolean; path: string };
+        return file.read
+          ? {
+              content:
+                file.path === path
+                  ? "five"
+                  : file.path === readme
+                    ? "north"
+                    : "east",
+              version: file.path,
+            }
+          : { entries: [] };
+      }
+      if (cmd === "save_folder_file") {
+        saved = true;
+        return { version: "saved" };
+      }
+      if (cmd === "file_git") {
+        const name = (args as { path: string }).path;
+        if (name === path && !saved)
+          return { status: "", previous: null, canCommit: false };
+        if (staged && name === path)
+          return {
+            status: state,
+            previous: state === "AM" ? "" : "five",
+            stagedText: state === "AM" ? "five" : undefined,
+            indexVersion: "earlier",
+            canCommit: true,
+          };
+        return {
+          status: " M",
+          previous: name === path ? "five" : "south",
+          canCommit: true,
+        };
+      }
+      if (cmd === "project_git") {
+        const { kind, files } = (
+          args as { action: { kind: string; files: { path: string }[] } }
+        ).action;
+        if (kind === "fetch") return;
+        if (kind === "commit") {
+          selected.push(...files.map((file) => file.path));
+          return "new";
+        }
+        if (kind === "shareFiles") return selected;
+        if (kind === "publish") {
+          published = true;
+          return;
+        }
+        if (kind === "overview")
+          return {
+            branch: "main",
+            supported: true,
+            origin: true,
+            head: selected.length ? "new" : "old",
+            tip: published ? "new" : "old",
+            ahead: selected.length && !published ? 1 : 0,
+            behind: 0,
+            changes: (state === "excluded"
+              ? [readme]
+              : [readme, other, ...(saved ? [path] : [])]
+            )
+              .filter((name) => !selected.includes(name))
+              .map((name) => ({
+                path: name,
+                code:
+                  name === path && staged
+                    ? state
+                    : name === other
+                      ? "??"
+                      : ".M",
+                document: true,
+              })),
+            dirty: true,
+            activity: [],
+            incoming: [],
+            incomingFiles: [],
+            outgoing: [],
+          };
+      }
+      throw Error(cmd);
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByText("Trust repository"));
+    await screen.findByLabelText("Git for Travel: Saved locally");
+    fireEvent.click(screen.getByText("Source"));
+    const input = await screen.findByLabelText("Markdown source");
+    if (state !== "unchanged")
+      fireEvent.change(input, { target: { value: "seven" } });
+    if (staged || state === "saved" || state === "excluded") {
+      await act(async () => menu({ payload: "save" }));
+      expect(saved).toBe(true);
+    }
+    fireEvent.click(
+      within(
+        document.querySelector(".md-page header") as HTMLElement,
+      ).getByText("Publish"),
+    );
+    if (state === "excluded") {
+      const dialog = within(
+        await screen.findByRole("dialog", { name: "Publish saved changes?" }),
+      );
+      expect(dialog.getByText(/Oslo.md was saved/)).toBeTruthy();
+      expect(
+        (dialog.getByLabelText(`Include ${readme}`) as HTMLInputElement)
+          .checked,
+      ).toBe(false);
+      expect((dialog.getByText("Publish") as HTMLButtonElement).disabled).toBe(
+        true,
+      );
+      return;
+    }
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Publish documents?" }),
+    );
+    const publish = dialog.getByText("Publish") as HTMLButtonElement;
+    if (state !== "unchanged") {
+      await dialog.findByText("Changes “five” to “seven”");
+      expect(dialog.getAllByRole("checkbox")[0]).toBe(
+        dialog.getByLabelText(`Include ${path}`),
+      );
+      expect(dialog.getByText("1 of 3 selected")).toBeTruthy();
+      if (staged)
+        expect(
+          dialog.getByText(
+            /Publishes the (whole new document|entire latest version)/,
+          ),
+        ).toBeTruthy();
+    } else expect(publish.disabled).toBe(true);
+    fireEvent.click(dialog.getByText("Select all"));
+    await dialog.findByText("Changes “south” to “north”");
+    expect(dialog.getByText("Changes “south” to “east”")).toBeTruthy();
+    fireEvent.click(dialog.getByText("Clear selection"));
+    expect(publish.disabled).toBe(true);
+    fireEvent.click(dialog.getByText("Select all"));
+    await dialog.findByText("Clear selection");
+    if (state !== "all")
+      fireEvent.click(dialog.getByLabelText(`Include ${readme}`));
+    if (state === "unsaved")
+      fireEvent.click(dialog.getByLabelText(`Include ${path}`));
+    fireEvent.click(publish);
+    await screen.findByText("Published to Travel · main");
+    expect(invoke).toHaveBeenCalledWith("project_git", {
+      id: root.id,
+      action: expect.objectContaining({
+        kind: "commit",
+        files: [
+          ...(saved
+            ? [{ path, version: "saved", ...(staged && { staged: "earlier" }) }]
+            : []),
+          ...(state === "all" ? [{ path: readme, version: readme }] : []),
+          { path: other, version: other },
+        ],
+      }),
+    });
+    if (state === "all") expect(saved).toBe(true);
+    if (state === "unsaved") {
+      expect(invoke).not.toHaveBeenCalledWith(
+        "save_folder_file",
+        expect.anything(),
+      );
+      expect((input as HTMLTextAreaElement).value).toBe("seven");
+    }
+  },
+);
+
+test("opted-in updates refresh the open document but leave new drafts alone", async () => {
+  const root = { id: "/Travel", path: "/Travel" };
+  const path = "Oslo.md";
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ locations: [root], sidebar: true }),
+  );
+  let updates = 0,
+    checks = 0;
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [{ root, path }];
+    if (cmd === "git_repositories" || cmd === "set_git_trust")
+      return gitTrust(cmd, args, root.id);
+    if (cmd === "share_draft") return;
+    if (cmd === "folder_files")
+      return (args as { read: boolean }).read
+        ? { content: `# Version ${updates}`, version: `${updates}` }
+        : { entries: [] };
+    if (cmd === "project_git") {
+      const { kind } = (args as { action: { kind: string } }).action;
+      if (kind === "fetch") {
+        checks++;
+        return;
+      }
+      if (kind === "fastForward") {
+        updates++;
+        return;
+      }
+      if (kind === "overview")
+        return {
+          branch: "main",
+          supported: true,
+          origin: true,
+          head: `${updates}`,
+          tip: `${checks}`,
+          ahead: 0,
+          behind: checks - updates,
+          changes: [
+            { path: ".lutin-trash/file.md", code: "??", document: false },
+          ],
+          dirty: true,
+          activity: [],
+          incoming: [],
+          incomingFiles: [],
+          outgoing: [],
+        };
+    }
+    throw Error(cmd);
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByLabelText("Keep documents up to date"));
+  expect(checks).toBe(0);
+  fireEvent.click(screen.getByText("Trust repository"));
+  await screen.findByRole("heading", { name: "Version 1" });
+  fireEvent.click(screen.getByText("Source"));
+  const input = await screen.findByLabelText("Markdown source");
+  fireEvent.change(input, { target: { value: "My draft" } });
+  fireEvent.focus(window);
+  await screen.findByText("Updates available");
+  expect(checks).toBe(2);
+  expect(updates).toBe(1);
+  expect((input as HTMLTextAreaElement).value).toBe("My draft");
+});
+
+test("a corrected resolution must be reviewed and staged again before finishing", async () => {
+  const root = { id: "/Stories", path: "/Stories" };
+  const path = "draft.md";
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ locations: [root], sidebar: true }),
+  );
+  let unstaged = true;
+  vi.mocked(confirm).mockResolvedValue(true);
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [{ root, path }];
+    if (cmd === "folder_files")
+      return (args as { read: boolean }).read
+        ? { content: "Correction", version: "v2" }
+        : { entries: [] };
+    if (cmd === "git_repositories" || cmd === "set_git_trust")
+      return gitTrust(cmd, args, root.id);
+    if (cmd === "share_draft") return;
+    if (cmd === "file_git")
+      return {
+        canCommit: false,
+        status: unstaged ? "MM" : "M ",
+        previous: "Old resolution",
+        staged: unstaged ? "stage1" : undefined,
+      };
+    if (cmd === "project_git") {
+      const { kind } = (args as { action: { kind: string } }).action;
+      if (kind === "history") return [];
+      if (kind === "resolve") {
+        unstaged = false;
+        return "Updated resolution";
+      }
+      if (kind === "overview")
+        return {
+          branch: "main",
+          head: "mine",
+          tip: "theirs",
+          origin: true,
+          supported: true,
+          dirty: true,
+          busy: true,
+          tree: unstaged ? "first" : "updated",
+          merge: "theirs",
+          changes: [
+            { path, document: true, code: unstaged ? "MM" : "M.", unstaged },
+          ],
+          incoming: [],
+          outgoing: [],
+          activity: [],
+          incomingFiles: [],
+          ahead: 1,
+          behind: 1,
+        };
+    }
+    throw Error(cmd);
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByText("Trust repository"));
+  await screen.findByText("Saved changes since staging");
+  fireEvent.click(screen.getByText("Sync"));
+  fireEvent.change(screen.getByLabelText("Merge note"), {
+    target: { value: "Combined" },
+  });
+  expect((screen.getByText("Finish merge") as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+  fireEvent.click(screen.getByText(/Saved after staging · draft.md/));
+  fireEvent.click(screen.getByText("Use latest save in merge"));
+  await screen.findByText("Updated resolution");
+  expect(invoke).toHaveBeenCalledWith("project_git", {
+    id: root.id,
+    action: expect.objectContaining({
+      kind: "resolve",
+      path,
+      version: "v2",
+      staged: "stage1",
+    }),
+  });
+  expect(
+    ((await screen.findByLabelText("Merge note")) as HTMLInputElement).value,
+  ).toBe("Combined");
+  expect((screen.getByText("Finish merge") as HTMLButtonElement).disabled).toBe(
+    false,
+  );
+});
+
+test("opening Git from a folder selects the sole editable document, not hidden trash", async () => {
+  const root = { id: "/readme", path: "/readme" };
+  const path = "README.md";
+  const trash = Array.from({ length: 59 }, (_, i) => ({
+    path: `src/content/drafts/.lutin-trash/${i}-draft.md`,
+    code: "??",
+    document: false,
+  }));
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ locations: [root], sidebar: true }),
+  );
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [];
+    if (cmd === "git_repositories" || cmd === "set_git_trust")
+      return gitTrust(cmd, args, root.id);
+    if (cmd === "folder_files")
+      return (args as { read?: boolean }).read
+        ? { version: "v2", content: "New" }
+        : { entries: [] };
+    if (cmd === "file_git")
+      return { status: " M", previous: "Old", canCommit: true };
+    if (
+      cmd === "project_git" &&
+      (args as { action: { kind: string } }).action.kind === "fetch"
+    )
+      return;
+    if (
+      cmd === "project_git" &&
+      (args as { action: { kind: string } }).action.kind === "overview"
+    )
+      return {
+        branch: "main",
+        head: "old",
+        tip: "old",
+        origin: true,
+        supported: true,
+        dirty: true,
+        changes: [...trash, { path, document: true, code: ".M" }],
+        incoming: [],
+        outgoing: [],
+        activity: [],
+        incomingFiles: [],
+        ahead: 0,
+        behind: 0,
+      };
+    throw Error(cmd);
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByLabelText("Git for readme: Trust Git…"));
+  fireEvent.click(screen.getByText("Trust repository"));
+  fireEvent.click(await screen.findByLabelText("Git for readme: Publish"));
+  const summary = within(
+    await screen.findByRole("dialog", { name: "Publish README.md?" }),
+  );
+  expect(summary.getByText("Changes “Old” to “New”")).toBeTruthy();
+  expect(summary.queryByText(/trash/)).toBeNull();
+  expect(screen.queryByLabelText("Version comparison")).toBeNull();
+  fireEvent.click(summary.getByText("Cancel"));
+  await openGitTools("readme");
+  await screen.findByText("Commit & push changes");
+  const panel = within(screen.getByLabelText("Changes"));
+  expect(panel.getAllByRole("checkbox")).toHaveLength(1);
+  expect(
+    (panel.getByLabelText("Include README.md") as HTMLInputElement).checked,
+  ).toBe(true);
+  expect(screen.getByLabelText("Git for readme: Publish")).toBeTruthy();
+  const other = panel.getByText("59 other changes stay local");
+  expect(other.closest("details")?.open).toBe(false);
+  fireEvent.click(other);
+  expect(panel.getByText(trash[0].path)).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith(
+    "file_git",
+    expect.objectContaining({ path }),
+  );
+  expect(
+    vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "file_git"),
+  ).toHaveLength(2);
+});
+
+test("first publication requires a remote check and a complete inventory, and flags local assets", async () => {
+  const root = { id: "/Book", path: "/Book" };
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ locations: [root], sidebar: true }),
+  );
+  let published = false;
+  let tooLarge = true;
+  vi.mocked(confirm).mockResolvedValue(true);
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [];
+    if (cmd === "folder_files") return { entries: [] };
+    if (cmd === "git_repositories" || cmd === "set_git_trust")
+      return gitTrust(cmd, args, root.id);
+    if (cmd === "project_git") {
+      const { kind } = (args as { action: { kind: string } }).action;
+      if (kind === "fetch") return "Checked origin";
+      if (kind === "shareFiles") {
+        if (tooLarge) throw Error("Output too large");
+        return ["old-notes.txt", "chapter.md"];
+      }
+      if (kind === "publish") {
+        published = true;
+        return "Published";
+      }
+      if (kind === "overview")
+        return {
+          branch: "draft",
+          head: "new",
+          tip: published ? "new" : "",
+          origin: true,
+          supported: true,
+          dirty: true,
+          busy: false,
+          merge: "",
+          changes: [{ path: "map.png", code: "??", document: false }],
+          incoming: [],
+          outgoing: [],
+          activity: [],
+          incomingFiles: [],
+          ahead: 0,
+          behind: 0,
+        };
+    }
+    throw Error(cmd);
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByLabelText("Git for Book: Trust Git…"));
+  fireEvent.click(screen.getByText("Trust repository"));
+  await openGitTools("Book");
+  const check = await screen.findByRole("button", {
+    name: "Check for updates",
+  });
+  expect(screen.queryByText("Publish branch")).toBeNull();
+  fireEvent.click(check);
+  await screen.findByText(/Can’t verify the files/);
+  expect(
+    (screen.getByText("Publish branch") as HTMLButtonElement).disabled,
+  ).toBe(true);
+  tooLarge = false;
+  fireEvent.click(screen.getByLabelText("Refresh local changes"));
+  await screen.findByText("old-notes.txt");
+  expect(screen.getByText(/Files in the entire branch history/)).toBeTruthy();
+  expect(screen.getByText("1 other change stays local")).toBeTruthy();
+  expect(screen.getByText("map.png").closest("details")?.open).toBe(true);
+  expect(screen.queryByLabelText("Include map.png")).toBeNull();
+  fireEvent.click(screen.getByText("Publish branch"));
+  await screen.findByText("Commits shared · Local edits remain");
+  expect(screen.queryByText("All changes shared")).toBeNull();
+  expect(confirm).toHaveBeenCalledWith(
+    expect.stringContaining("1 uncommitted change stays"),
+    expect.objectContaining({ okLabel: "Publish branch" }),
+  );
 });
 
 test("location sync is opt-in, scoped to the repository and refreshes the open file after pulling", async () => {
@@ -2344,16 +3691,23 @@ test("location sync is opt-in, scoped to the repository and refreshes the open f
             version: pulled ? "2" : "1",
           }
         : { entries: [{ path, directory: false }] };
+    if (cmd === "git_repositories" || cmd === "set_git_trust")
+      return gitTrust(cmd, args, root.id, other.id);
+    if (cmd === "share_draft") return;
+    if (cmd === "file_git")
+      return { canCommit: false, status: "", previous: null };
     if (cmd === "project_git") {
+      if (action.kind === "history") return [];
+      if (action.kind === "shareFiles") return ["Other.md"];
       if (action.kind === "fetch") fetched = true;
-      if (action.kind === "update") pulled = true;
+      if (action.kind === "fastForward") pulled = true;
       if (action.kind === "publish") pushed = true;
       if (action.kind !== "overview") return "Done";
       const behind = id === root.id && fetched && !pulled;
       return {
         branch: "main",
         head: "local",
-        tip: "remote",
+        tip: id === other.id && pushed ? "local" : "remote",
         origin: true,
         supported: true,
         merge: "",
@@ -2373,47 +3727,43 @@ test("location sync is opt-in, scoped to the repository and refreshes the open f
   render(<App />);
   await screen.findByRole("heading", { name: "Draft" });
   const sidebar = within(screen.getByLabelText("Locations"));
-  const close = () =>
-    fireEvent.click(screen.getByLabelText("Close version history"));
-  async function enable(name: string) {
-    fireEvent.click(sidebar.getByLabelText(`Location settings for ${name}`));
-    fireEvent.click(screen.getByText("Set up Git sync…"));
-    fireEvent.click(screen.getByText("View local history"));
-    await screen.findByText("Hide Git activity");
-    close();
-  }
-  await enable("Film");
+  fireEvent.click(await screen.findByText("Trust repository"));
+  const check = await sidebar.findByLabelText(
+    "Git for Film: Check for updates",
+  );
   expect(fetched).toBe(false);
-  fireEvent.click(sidebar.getByLabelText("Check for updates"));
-  await sidebar.findByLabelText("Pull · 2 incoming");
-  close();
-  await enable("Other");
-  fireEvent.click(sidebar.getByLabelText("Location settings for Other"));
-  fireEvent.click(screen.getByText("Push"));
-  await sidebar.findByLabelText("Git sync for Other: Up to date");
+  fireEvent.click(check);
+  await screen.findByText("A newer version is available");
+  expect(pulled).toBe(false);
+  fireEvent.click(screen.getByText("Cancel"));
+  fireEvent.click(sidebar.getByText("Other locations"));
+  fireEvent.click(await sidebar.findByLabelText("Git for Other: Trust Git…"));
+  fireEvent.click(await screen.findByText("Trust repository"));
+  fireEvent.click(await sidebar.findByLabelText("Git for Other: Publish"));
+  await screen.findByText("Other.md");
+  fireEvent.click(within(screen.getByRole("dialog")).getByText("Publish"));
+  await sidebar.findByLabelText("Git for Other: Checked just now");
   expect(invoke).toHaveBeenCalledWith("project_git", {
     id: other.id,
     action: expect.objectContaining({ kind: "publish" }),
   });
-  close();
-  const newer = screen.getByLabelText("Newer version available");
-  expect(newer.closest("header")).toBeTruthy();
+  const newer = within(
+    document.querySelector(".md-page header") as HTMLElement,
+  ).getByText("Get latest");
   fireEvent.click(newer);
-  await screen.findByText("2 incoming commits");
-  close();
-  fireEvent.click(sidebar.getByLabelText("Pull · 2 incoming"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "A newer version is available",
+  });
+  fireEvent.click(within(dialog).getByText("Get latest"));
   await screen.findByRole("heading", { name: "Latest" });
-  await waitFor(() =>
-    expect(screen.queryByLabelText("Newer version available")).toBeNull(),
-  );
   expect(invoke).toHaveBeenCalledWith("project_git", {
     id: root.id,
     action: {
-      kind: "update",
+      kind: "fastForward",
       expected: { branch: "main", head: "local", tip: "remote", merge: "" },
     },
   });
-  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(confirm).not.toHaveBeenCalled();
 });
 
 test("authorship never guesses repeated lines, review suggestions follow right-side line numbers, and conflict choices preserve surrounding bytes", () => {
@@ -2541,8 +3891,8 @@ test("Ask agent uses the remembered app, falls back to the picker and can forget
 
 test("MCP setup installs only the selected location and client, keeping Untitled private", async () => {
   const roots = [
-    { id: "first", path: "/one/Notes" },
-    { id: "second", path: "/two/Notes" },
+    { id: "/one/Notes", path: "/one/Notes" },
+    { id: "/two/Notes", path: "/two/Notes" },
   ];
   localStorage.setItem(
     "workspace",
@@ -2554,6 +3904,7 @@ test("MCP setup installs only the selected location and client, keeping Untitled
     if (cmd === "mcp_config")
       return {
         command: "/My Editor",
+        socket: "second",
         args: ["--mcp", (args as { id: string }).id],
         pi: "/ignored",
       };
@@ -2585,7 +3936,7 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   await setup.findByRole("status");
   expect(invoke).toHaveBeenCalledWith("install_mcp", {
     client: "Claude Code",
-    id: "second",
+    id: "/two/Notes",
     skill: false,
   });
   fireEvent.click(setup.getByText("Pi"));
@@ -2596,7 +3947,7 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   );
   expect(invoke).toHaveBeenCalledWith("install_mcp", {
     client: "Pi",
-    id: "second",
+    id: "/two/Notes",
     skill: true,
   });
   fireEvent.click(setup.getByText("Custom"));
@@ -2605,7 +3956,10 @@ test("MCP setup installs only the selected location and client, keeping Untitled
     await setup.findByLabelText<HTMLTextAreaElement>("MCP configuration");
   expect(JSON.parse(configuration.value)).toEqual({
     mcpServers: {
-      "documents-second": { command: "/My Editor", args: ["--mcp", "second"] },
+      "documents-second": {
+        command: "/My Editor",
+        args: ["--mcp", "/two/Notes"],
+      },
     },
   });
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -2615,7 +3969,7 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   await setup.findByText("Copied");
   expect(writeText).toHaveBeenCalledWith("/My Editor");
   choose("Configuration format", "Arguments");
-  expect(JSON.parse(configuration.value)).toEqual(["--mcp", "second"]);
+  expect(JSON.parse(configuration.value)).toEqual(["--mcp", "/two/Notes"]);
   choose("Configuration format", "TOML");
   expect(configuration.value).toContain("[mcp_servers.documents-second]");
   fireEvent.click(setup.getByText("Install in config file…"));
@@ -2623,7 +3977,7 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   expect(setup.queryByRole("status")).toBeNull();
   expect(invoke).toHaveBeenCalledWith("install_mcp", {
     client: "Custom",
-    id: "second",
+    id: "/two/Notes",
     skill: false,
   });
   fireEvent.click(setup.getByLabelText("Close MCP setup"));
@@ -2633,7 +3987,7 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   await screen.findByText("Already installed. Quit and reopen Claude Desktop.");
   expect(invoke).toHaveBeenCalledWith("install_mcp", {
     client: "Claude Desktop",
-    id: "first",
+    id: "/one/Notes",
     skill: false,
   });
   expect(invoke).not.toHaveBeenCalledWith("share_draft", expect.anything());
@@ -2816,6 +4170,7 @@ test("MCP proposes a sibling in the open file’s subfolder without replacing it
   let reply!: { revision: string; error?: string };
   vi.mocked(invoke).mockImplementation(async (cmd, args) => {
     if (cmd === "incoming_files") return [{ root, path }];
+    if (cmd === "git_repositories") return [];
     if (cmd === "folder_files")
       return (args as { read: boolean }).read
         ? { content: "# Guide", version: "1" }
@@ -2884,6 +4239,7 @@ test("MCP follows open files without overlapping sockets or exposing unrelated d
   let reply!: { revision: string; path: string; error?: string };
   vi.mocked(invoke).mockImplementation(async (cmd, args) => {
     if (cmd === "incoming_files") return [next];
+    if (cmd === "git_repositories") return [];
     if (cmd === "folder_files")
       return (args as { read: boolean }).read
         ? { content: "Item,Count\nTea,2", version: "1" }
@@ -3495,7 +4851,7 @@ test("Documentation view shows titles alongside matching paths in both popup sea
     JSON.stringify({ locations: [root], sidebar: true, docs: true }),
   );
   vi.mocked(invoke).mockImplementation(async (cmd, args) => {
-    if (cmd === "incoming_files") return [];
+    if (cmd === "incoming_files" || cmd === "git_repositories") return [];
     const { query, titles } = args as { query: string; titles: boolean };
     return {
       entries: query
@@ -3529,6 +4885,55 @@ test("Documentation view shows titles alongside matching paths in both popup sea
   fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText("Installation guide")).toBeNull();
+});
+
+test("desktop locations migrate to paths without widening loose file access", async () => {
+  const old = { id: "eb5f4eaa-6e63-4899-a747-4e8c29b79fbb", path: "/Notes" };
+  const root = { ...old, id: old.path };
+  const pinned = { root: old, path: "Intro.md" };
+  const loose = { root: { ...old, id: "loose" }, path: "Other.md" };
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({
+      sidebar: true,
+      locations: [{ ...old, icon: "📓" }],
+      pins: [pinned],
+      recent: [{ ...pinned, scrollTop: 10 }, loose],
+      books: [{ id: old.id, path: "book", page: "intro.md" }],
+      expanded: { [`${old.id}/folder/book`]: false, Recent: true },
+    }),
+  );
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [];
+    if (cmd === "restore_locations") return;
+    if (cmd === "folder_files" && (args as { id: string }).id === root.path)
+      return { entries: [{ path: "Restored.md", directory: false }] };
+    throw Error(cmd);
+  });
+  const view = render(<App />);
+  await screen.findByTitle("/Notes/Restored.md");
+  expect(invoke).toHaveBeenCalledWith("restore_locations", {
+    paths: [old.path],
+  });
+  expect(screen.queryByLabelText("Reconnect Notes")).toBeNull();
+  expect(JSON.parse(localStorage.workspace)).toMatchObject({
+    locations: [{ ...root, icon: "📓" }],
+    pins: [{ ...pinned, root }],
+    recent: [{ ...pinned, root, scrollTop: 10 }, loose],
+    books: [{ id: root.id, path: "book", page: "intro.md" }],
+  });
+  expect(JSON.parse(localStorage.workspace).expanded).toEqual({
+    "%2FNotes/folder/book": false,
+    Recent: true,
+  });
+  view.unmount();
+  vi.mocked(invoke).mockClear();
+  render(<App />);
+  await screen.findByTitle("/Notes/Restored.md");
+  expect(invoke).not.toHaveBeenCalledWith(
+    "restore_locations",
+    expect.anything(),
+  );
 });
 
 test("locations coexist, search independently and survive restart without replacing the draft", async () => {
@@ -3579,13 +4984,18 @@ test("locations coexist, search independently and survive restart without replac
   render(<App />);
   fireEvent.click(await screen.findByTitle("/project1"));
   await screen.findByText("File 1");
-  fireEvent.click(screen.getByTitle("/project2"));
+  fireEvent.click(screen.getByText("Other locations"));
+  fireEvent.click(await screen.findByTitle("/project2"));
   await screen.findByText("File 2");
   vi.mocked(confirm).mockResolvedValueOnce(true);
   expect(screen.queryByLabelText("Disconnect project1")).toBeNull();
-  fireEvent.click(screen.getByLabelText("Location settings for project1"));
+  fireEvent.click(screen.getByText("Other locations"));
+  fireEvent.click(
+    await screen.findByLabelText("Location settings for project1"),
+  );
   fireEvent.click(screen.getByLabelText("Disconnect project1"));
   await waitFor(() => expect(screen.queryByText("project1")).toBeNull());
+  expect(screen.queryByText("Other locations")).toBeNull();
   expect(screen.getByText("File 2")).toBeTruthy();
 });
 
@@ -3734,6 +5144,56 @@ test("Command hints match visible rows, skip collapsed children and respect dirt
   expect(screen.queryByText("⌘1")).toBeNull();
   key("e");
   expect(screen.queryByLabelText("Locations")).toBeNull();
+});
+
+test("desktop drops open files, add locations and temporarily fold the other roots", async () => {
+  const one = { id: "one", path: "/one" };
+  const two = { id: "two", path: "/two" };
+  const loose = { root: { id: "loose", path: "/one" }, path: "a.md" };
+  let batch: unknown[] = [];
+  localStorage.setItem("workspace", JSON.stringify({ sidebar: true }));
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return batch.splice(0);
+    if (cmd === "git_repositories") return [];
+    if (cmd === "folder_files") {
+      const { id, read, path } = args as {
+        id: string;
+        read: boolean;
+        path: string;
+      };
+      return read
+        ? { content: `# Reading ${path}`, version: "1" }
+        : { entries: [{ path: id === one.id ? "a.md" : "b.md" }] };
+    }
+  });
+  await act(async () => {
+    render(<App />);
+  });
+  const tree = within(screen.getByLabelText("Locations"));
+  expect(tree.getByText("Open file…")).toBeTruthy();
+  batch = [{ location: one }, { location: two }, loose];
+  await act(async () => menu({ payload: "incoming" }));
+  await screen.findByText("Reading a.md");
+  expect(tree.queryByText("Open file…")).toBeNull();
+  expect(tree.getByLabelText("Collapse one")).toBeTruthy();
+  expect(tree.queryByTitle("/two")).toBeNull();
+  fireEvent.click(tree.getByText("Other locations"));
+  fireEvent.click(await tree.findByTitle("/two/b.md"));
+  await screen.findByText("Reading b.md");
+  expect(tree.getByText("Other locations").closest("details")!.open).toBe(
+    false,
+  );
+  expect(tree.queryByTitle("/one")).toBeNull();
+  expect(tree.getByLabelText("Collapse two")).toBeTruthy();
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "Keep my edits" },
+  });
+  vi.mocked(confirm).mockResolvedValueOnce(false);
+  batch = [loose];
+  await act(async () => menu({ payload: "incoming" }));
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(screen.getByDisplayValue("Keep my edits")).toBeTruthy();
 });
 
 test("sidebar disclosures survive navigation, hiding, parent collapse and restart", async () => {
@@ -4345,6 +5805,7 @@ test("typing during save stays dirty and the next save uses the new version", as
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce({ id: "local", path: "/docs" })
     .mockResolvedValueOnce({ entries: [{ path, directory: false }] })
+    .mockResolvedValueOnce([]) // git_repositories
     .mockResolvedValueOnce({
       path,
       content: "<!-- notes -->\r\nA",

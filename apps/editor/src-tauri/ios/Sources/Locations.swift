@@ -39,8 +39,10 @@ struct Request: Decodable {
     let version: String?
     let content: String?
     let message: String?
+    let latestOnly: Bool?
 
     func validatedPath() throws -> [String] {
+        if action == .history, path == [] { return [] }
         guard let path, path.count <= 100,
             path.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") && !$0.contains("/") && !$0.contains("\0") }),
             action == .list || !path.isEmpty
@@ -271,7 +273,7 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
                         .appending(component: "Inbox").resolvingSymlinksInPath().path
                     guard scoped || inbox else { throw LocationError("Use Open files… to import this document.") }
                     let request = Request(
-                        action: .read, id: nil, path: [name], version: nil, content: nil, message: nil)
+                        action: .read, id: nil, path: [name], version: nil, content: nil, message: nil, latestOnly: nil)
                     let result = try accessFolder(folder, path: request.validatedPath(), request: request)
                     if let text = result.content { copies.files.append([name, text]) }
                     if inbox { try? FileManager.default.removeItem(at: url) }

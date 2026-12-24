@@ -91,7 +91,6 @@ export function GitHub({
       : git<T>(id, { kind: "github", request: { kind, ...fields } });
   async function load() {
     const items = await api<List>("list");
-    if (!remote && photos === undefined) togglePhotos();
     setList(items);
     setBase((current) => current || items.base);
     setDetail(undefined);
@@ -151,9 +150,7 @@ export function GitHub({
         ) : (
           <p>
             Connect to the GitHub.com repository configured as origin using your
-            signed-in GitHub CLI (gh). This loads pull requests and author
-            photos unless you’ve hidden them. No access token is stored by the
-            editor.
+            signed-in GitHub CLI (gh). No access token is stored by the editor.
           </p>
         )}
         <button

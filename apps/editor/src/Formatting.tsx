@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { UserRoundSearch } from "lucide-react";
+import { NotebookPen, UserRoundSearch } from "lucide-react";
 import { DocumentOutline } from "@beepky/ui/document-outline";
 import { TableMenu } from "@beepky/ui/table-menu";
 import {
@@ -12,7 +12,9 @@ export function Formatting({
   editor,
   register,
   authors,
+  notes,
 }: {
+  notes?: () => void;
   authors?: (selection: string) => void;
   editor: RichEditorInstance;
   register: (editor: RichEditorInstance | null) => void;
@@ -45,6 +47,15 @@ export function Formatting({
   return (
     <>
       <SelectionMenu editor={editor}>
+        {notes && (
+          <button
+            aria-label="Selection to notes"
+            title="Selection to notes"
+            onClick={notes}
+          >
+            <NotebookPen />
+          </button>
+        )}
         {authors && (
           <button
             title="Who wrote this?"

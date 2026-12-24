@@ -49,14 +49,8 @@ pub fn install(
     selected: Option<&Path>,
     skill: bool,
 ) -> io::Result<bool> {
-    store.root_path(id)?;
-    if uuid::Uuid::parse_str(id)
-        .map_err(io::Error::other)?
-        .to_string()
-        != id
-    {
-        return Err(io::Error::other("Invalid location ID"));
-    }
+    let token = store.location_id(id)?;
+    store.root_path(&token)?;
     let relative = match client {
         #[cfg(target_os = "macos")]
         "Claude Desktop" => Some("Library/Application Support/Claude/claude_desktop_config.json"),
@@ -84,7 +78,7 @@ pub fn install(
     let command = command
         .to_str()
         .ok_or_else(|| io::Error::other("Expected a UTF-8 application path"))?;
-    let key = format!("documents-{}", &id[..8]);
+    let key = format!("documents-{}", &token[..8]);
     let path = if let Some(relative) = relative {
         install_path(home, relative)?
     } else {
@@ -100,8 +94,15 @@ pub fn install(
             ));
         }
         match path.extension().and_then(|ext| ext.to_str()) {
-            Some("toml") => add_toml(source.unwrap_or_default(), &key, command, id, custom),
-            Some("json") => add_json(source.unwrap_or("{}"), &key, command, id, custom),
+            Some("toml") => add_toml(
+                source.unwrap_or_default(),
+                &key,
+                command,
+                id,
+                &token,
+                custom,
+            ),
+            Some("json") => add_json(source.unwrap_or("{}"), &key, command, id, &token, custom),
             _ => Err(io::Error::other(
                 "Choose a .json or .toml MCP configuration.",
             )),
@@ -130,6 +131,7 @@ fn add_json(
     key: &str,
     command: &str,
     id: &str,
+    token: &str,
     custom: bool,
 ) -> io::Result<Option<String>> {
     // Borrow the exact object so adding one entry doesn't rewrite other settings,
@@ -152,7 +154,7 @@ fn add_json(
         if let Some(existing) = servers.get(key) {
             let current: Value = serde_json::from_str(existing.get()).map_err(|_| invalid())?;
             if current["command"] != command
-                || current["args"] != entry["args"]
+                || (current["args"] != entry["args"] && current["args"] != json!(["--mcp", token]))
                 || current["enabled"] == false
                 || current["disabled"] == true
                 || !current["url"].is_null()
@@ -181,6 +183,7 @@ fn add_toml(
     key: &str,
     command: &str,
     id: &str,
+    token: &str,
     custom: bool,
 ) -> io::Result<Option<String>> {
     let invalid = || {
@@ -200,7 +203,9 @@ fn add_toml(
             let args = server.get("args").and_then(toml::Value::as_array);
             if server.get("command").and_then(toml::Value::as_str) != Some(command)
                 || !args.is_some_and(|a| {
-                    a.len() == 2 && a[0].as_str() == Some("--mcp") && a[1].as_str() == Some(id)
+                    a.len() == 2
+                        && a[0].as_str() == Some("--mcp")
+                        && a[1].as_str().is_some_and(|arg| arg == id || arg == token)
                 })
                 || server.get("enabled").and_then(toml::Value::as_bool) == Some(false)
                 || server.get("url").is_some()
@@ -233,8 +238,8 @@ async fn install_is_scoped_additive_and_idempotent() -> io::Result<()> {
         .remember_folder(root.to_str().unwrap().into())
         .await?
         .unwrap();
-    let id = grant["id"].as_str().unwrap();
-    let key = format!("documents-{}", &id[..8]);
+    let id = grant["path"].as_str().unwrap();
+    let key = format!("documents-{}", &grant["id"].as_str().unwrap()[..8]);
     let custom = |path: &Path| install(&store, &home, id, "Custom", Some(path), false);
     for (name, original, incompatible) in [
         (
@@ -338,6 +343,10 @@ async fn install_is_scoped_additive_and_idempotent() -> io::Result<()> {
                 assert_eq!(config["mcpServers"]["existing"]["command"], "example");
             }
         }
+        let legacy = installed.replace(id, grant["id"].as_str().unwrap());
+        fs::write(&path, &legacy)?;
+        assert!(!setup(id, client, false)?);
+        assert_eq!(fs::read_to_string(&path)?, legacy);
         let conflict = installed.replace(id, "another-grant");
         for invalid in [conflict.as_str(), "{ invalid config"] {
             fs::write(&path, invalid)?;

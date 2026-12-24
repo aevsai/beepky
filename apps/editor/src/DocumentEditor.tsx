@@ -16,16 +16,22 @@ import { CsvEditor } from "@beepky/ui/csv-editor";
 import {
   CodeXml,
   Ellipsis,
+  Eye,
+  EyeOff,
   FileSliders,
   ListTree,
+  NotebookPen,
   Pin,
   PinOff,
   RotateCw,
   Save,
   Search,
   Settings2,
+  StickyNote,
   Table2,
 } from "lucide-react";
+import { inPage, Notes, stickyView, type NoteTools } from "./Notes";
+import { usePhotoFrames, useWritingFocus } from "./Writing";
 import { FindBar } from "./FindBar";
 import { Metadata } from "./Metadata";
 import { Formatting } from "./Formatting";
@@ -33,7 +39,11 @@ import {
   markdownHeadings,
   splitMarkdownFrontmatter,
 } from "@beepky/ui/editor-markdown";
-import { RichEditor, type RichEditorInstance } from "@beepky/ui/rich-editor";
+import {
+  FileImageTools,
+  RichEditor,
+  type RichEditorInstance,
+} from "@beepky/ui/rich-editor";
 import "./editor.css";
 
 // Use common grammars without guessing the language on every edit.
@@ -68,7 +78,7 @@ export const scripts = CodeBlockLowlight.extend({
 
 // A textarea exposes LF regardless of the file's line endings. Replace only the
 // edited span, retaining even mixed endings on either side of a source edit.
-function sourceEdit(original: string, next: string) {
+export function sourceEdit(original: string, next: string) {
   const lf = original.replace(/\r\n?/g, "\n");
   if (lf === original) return next;
   let start = 0;
@@ -288,6 +298,7 @@ type DocumentActions = {
 /** Key by opened document, not by save version, to isolate selection and undo. */
 export function DocumentEditor({
   name,
+  notes,
   newCsv,
   value,
   onChange,
@@ -309,6 +320,7 @@ export function DocumentEditor({
   jump,
 }: {
   name: string;
+  notes?: NoteTools;
   newCsv?: boolean;
   value: string;
   onChange: (value: string) => void;
@@ -342,31 +354,46 @@ export function DocumentEditor({
   const [visible, setVisible] = useState(!compact);
   const page = useRef<HTMLElement>(null);
   const [area, setArea] = useState<HTMLTextAreaElement | null>(null);
+  const [prose, setProse] = useState<HTMLDivElement | null>(null);
+  const sourceMargin = source && inPage(notes?.tab);
+  const outlineAvailable = !notes?.tab || stickyView(notes.tab);
+  const addSticky = useRef<() => void>(null);
   const [editor, setEditor] = useState<RichEditorInstance | null>(null);
+  const [focus, setFocus] = useState("");
+  const writing = !csv && !source && !review ? editor : null;
+  useWritingFocus(writing, focus);
+  const photoTools = usePhotoFrames(notes?.document);
   const [find, setFind] = useState(findRequest);
   const [metadata, setMetadata] = useState(false);
   const [inTable, setInTable] = useState(false);
   const menuId = useId();
+  const sourceTop = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
-    if (!position || csv || (source && !mdx)) return;
-    const panel = mdx
-      ? area
+    if (!source) sourceTop.current = undefined;
+    if (!source && (!position || csv)) return;
+    const panel = source
+      ? sourceMargin
+        ? area?.parentElement
+        : area
       : editor?.view.dom.closest<HTMLElement>(".md-prose");
     if (!panel) return;
-    // Restore once when the page mounts. Explicit heading and search jumps take precedence.
-    if (!jump && !findRequest && position.top > 0)
-      panel.scrollTop = position.top;
+    // Source hands scrolling to the page while margin notes are visible.
+    const bookmark = source && !mdx ? undefined : position;
+    let top =
+      sourceTop.current ?? (!jump && !findRequest ? bookmark?.top : 0) ?? 0;
+    if (top > 0) panel.scrollTop = top;
     let timer: number | undefined;
-    let top = position.top;
     const flush = () => {
       if (timer === undefined) return;
       window.clearTimeout(timer);
       timer = undefined;
-      position.save(top);
+      bookmark?.save(top);
     };
     const moved = () => {
       if (panel.closest("[hidden]")) return;
       top = Math.max(0, Math.round(panel.scrollTop));
+      if (source) sourceTop.current = top;
+      if (!bookmark) return;
       window.clearTimeout(timer);
       timer = window.setTimeout(flush, 300);
     };
@@ -378,7 +405,7 @@ export function DocumentEditor({
       flush();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- never reapply the position while reading.
-  }, [position?.key, editor, area, csv, mdx, source]);
+  }, [position?.key, editor, area, csv, mdx, source, sourceMargin]);
   useEffect(() => {
     if (findRequest) setFind(findRequest);
   }, [findRequest]);
@@ -419,7 +446,7 @@ export function DocumentEditor({
     </button>
   );
   return (
-    <>
+    <FileImageTools.Provider value={review ? undefined : photoTools}>
       <section className="md-page" ref={page} aria-label={name}>
         <header data-tauri-drag-region>
           {breadcrumbs ?? (
@@ -439,7 +466,23 @@ export function DocumentEditor({
           <div className="md-actions" hidden={!!find || !!review}>
             {!compact && findButton}
             {searchAction}
-            {contents && (
+            {notes && (
+              <button
+                aria-label="Add sticky"
+                title={
+                  notes.tab === "Workspace" && notes.workspace
+                    ? "Add workspace sticky"
+                    : "Add sticky"
+                }
+                onClick={() => addSticky.current?.()}
+              >
+                <StickyNote />
+              </button>
+            )}
+            {writing && focus && (
+              <button onClick={() => setFocus("")}>Exit focus</button>
+            )}
+            {contents && outlineAvailable && !(writing && focus) && (
               <button
                 ref={outlineButton}
                 aria-label={visible ? "Hide outline" : "Show outline"}
@@ -483,6 +526,21 @@ export function DocumentEditor({
               onClick={(event) => event.currentTarget.hidePopover?.()}
             >
               {compact && findButton}
+              {notes && (
+                <>
+                  <button
+                    onClick={() =>
+                      notes.show(notes.tab ? undefined : "Document")
+                    }
+                  >
+                    {notes.tab ? <EyeOff /> : <Eye />}
+                    {notes.tab ? "Hide notes" : "Show stickies"}
+                  </button>
+                  <button onClick={() => notes.show("All notes")}>
+                    <NotebookPen /> Notes…
+                  </button>
+                </>
+              )}
               {!source && (
                 <button onClick={() => setSource(true)}>
                   <CodeXml />
@@ -567,7 +625,15 @@ export function DocumentEditor({
             {grid.error}. Editing the complete file in Source.
           </div>
         )}
-        <div className="md-body" hidden={!!review} inert={!!review}>
+        <div
+          className="md-body"
+          data-writing-focus={(writing && focus) || undefined}
+          data-margin-source={
+            sourceMargin ? value.replace(/\r\n?/g, "\n") : undefined
+          }
+          hidden={!!review}
+          inert={!!review}
+        >
           {source ? (
             <textarea
               ref={setArea}
@@ -584,7 +650,10 @@ export function DocumentEditor({
               }
             />
           ) : grid ? (
-            <div className="md-prose editor-document-scroll md-csv">
+            <div
+              ref={setProse}
+              className="md-prose editor-document-scroll md-csv"
+            >
               <CsvEditor
                 table={grid}
                 autoFocus={newCsv}
@@ -594,6 +663,7 @@ export function DocumentEditor({
             </div>
           ) : (
             <div
+              ref={setProse}
               className="md-prose editor-document-scroll"
               onKeyDownCapture={(event) => {
                 if (
@@ -650,6 +720,7 @@ export function DocumentEditor({
                       editor={instance}
                       register={setEditor}
                       authors={authors}
+                      notes={notes && (() => notes.show("Selection"))}
                     />
                   )}
                   onChange={(text) => onChange(rich.encode(text))}
@@ -661,7 +732,7 @@ export function DocumentEditor({
           <div
             id={outlineId}
             ref={setOutline}
-            hidden={!visible}
+            hidden={!visible || !outlineAvailable}
             className="md-outline"
           >
             {source && !csv && (
@@ -674,12 +745,27 @@ export function DocumentEditor({
                   field.setSelectionRange(offset, offset);
                   const line =
                     field.value.slice(0, offset).split("\n").length - 1;
-                  field.scrollTop =
+                  const scroller = sourceMargin ? field.parentElement! : field;
+                  scroller.scrollTop =
                     line * parseFloat(getComputedStyle(field).lineHeight);
                 }}
               />
             )}
           </div>
+          {notes && (
+            <Notes
+              ref={addSticky}
+              tools={notes}
+              page={
+                source
+                  ? ((sourceMargin ? area?.parentElement : area) ?? null)
+                  : prose
+              }
+              editor={writing}
+              focus={focus}
+              setFocus={setFocus}
+            />
+          )}
         </div>
       </section>
       {metadata && (
@@ -693,6 +779,6 @@ export function DocumentEditor({
           }}
         />
       )}
-    </>
+    </FileImageTools.Provider>
   );
 }

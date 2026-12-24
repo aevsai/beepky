@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { LibrarySource, Listing, Target } from "./Workspace";
+import { hasMultipleAuthors, type Commit } from "./Versions";
 
 export type MobileRoot = {
   id: string;
@@ -16,8 +17,29 @@ export const location = async <T>(request: object) =>
 
 type Entry = { name: string; directory: boolean };
 
-// One cache per Library refresh. Only directory metadata and page labels, never drafts.
-export function mobileLibrary(roots: MobileRoot[]): LibrarySource {
+// One cache per Library refresh. Only metadata and page labels, never drafts.
+export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
+  sharedAuthors: (id: string) => Promise<boolean>;
+} {
+  const shared = new Map<string, Promise<boolean>>();
+  const authors = new Map<string, Promise<Commit | undefined>>();
+  function sharedAuthors(id: string) {
+    const cached = shared.get(id);
+    if (cached) return cached;
+    if (!roots.some((root) => root.id === id && root.branch))
+      return Promise.resolve(false);
+    const result = location<{ history: Commit[] }>({
+      action: "history",
+      id,
+      path: [],
+    })
+      .then(({ history }) =>
+        hasMultipleAuthors({ activity: history, incoming: [] }),
+      )
+      .catch(() => false);
+    shared.set(id, result);
+    return result;
+  }
   const folders = new Map<string, Promise<Entry[]>>();
   const titles = new Map<string, Promise<string | null>>();
   function directory(id: string, path: string) {
@@ -39,6 +61,23 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource {
     return result;
   }
   return {
+    sharedAuthors,
+    async author(id, path) {
+      if (!(await sharedAuthors(id))) return;
+      const key = `${id}/${path}`;
+      const cached = authors.get(key);
+      if (cached) return cached;
+      const result = location<{ history: Commit[] }>({
+        action: "history",
+        id,
+        path: path.split("/"),
+        latestOnly: true,
+      })
+        .then(({ history }) => history[0])
+        .catch(() => undefined);
+      authors.set(key, result);
+      return result;
+    },
     async image(id, path) {
       const { content } = await location<{ content: string }>({
         action: "image",

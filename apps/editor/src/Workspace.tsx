@@ -2,11 +2,13 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
+import { createPortal, flushSync } from "react-dom";
 import {
   LocationIcon,
   locationEmoji,
@@ -16,12 +18,18 @@ import { invoke } from "@tauri-apps/api/core";
 import type { useUpdater } from "./useUpdater";
 import { isCsv } from "@beepky/ui/csv";
 import { SelectField } from "@beepky/ui/select";
+import { defaultWriting, WritingOptions, type Writing } from "./Writing";
 import {
+  Avatar,
   FileBadge,
-  SyncControls,
+  git,
+  GitIcon,
+  gitNextStep,
   syncStatus,
+  useLastCheck,
+  type Commit,
+  type GitStatus,
   type Project,
-  type SyncAction,
   type Team,
   type TeamTree,
 } from "./Versions";
@@ -33,11 +41,13 @@ import {
   Ellipsis,
   FileText,
   FileSpreadsheet,
+  Files,
   Folder,
   FolderOpen,
   FolderPlus,
   GitBranch,
   ImagePlus,
+  Laptop,
   ListFilter,
   History,
   ListTree,
@@ -77,6 +87,10 @@ export const defaultWorkspace = {
   scheme: "Auto",
   light: "light",
   dark: "dark",
+  ...defaultWriting,
+  pageStyles: {} as Record<string, Writing>,
+  captureShortcut: false,
+  dailyLocation: "",
   size: "Standard",
   width: "Standard",
   updates: "Check automatically",
@@ -85,12 +99,48 @@ export const defaultWorkspace = {
 type Workspace = typeof defaultWorkspace;
 type Update = (values: Partial<Workspace>) => void;
 
+// Only rebind references to this exact folder, never loose-file grants beneath it.
+function reconnectLocation(workspace: Workspace, root: Location) {
+  const stale = new Set(
+    workspace.locations
+      .filter((item) => item.path === root.path && item.id !== root.id)
+      .map((item) => item.id),
+  );
+  if (!stale.size) return;
+  const rebind = <T extends Target>(item: T) =>
+    stale.has(item.root.id) ? { ...item, root } : item;
+  const first = workspace.locations.find((item) => item.path === root.path)!;
+  return {
+    locations: workspace.locations
+      .filter((item) => item.path !== root.path || item === first)
+      .map((item) => (item === first ? { ...item, ...root } : item)),
+    expanded: Object.fromEntries(
+      Object.entries(workspace.expanded).map(([key, open]) => {
+        const id = key.split("/", 1)[0];
+        return [
+          stale.has(id)
+            ? encodeURIComponent(root.id) + key.slice(id.length)
+            : key,
+          open,
+        ];
+      }),
+    ),
+    books: workspace.books.map((item) =>
+      stale.has(item.id) ? { ...item, id: root.id } : item,
+    ),
+    pins: workspace.pins.map(rebind),
+    recent: workspace.recent.map(rebind),
+  };
+}
+
 export function withoutLocation(workspace: Workspace, id: string) {
   return {
     locations: workspace.locations.filter((item) => item.id !== id),
+    dailyLocation:
+      workspace.dailyLocation === id ? "" : workspace.dailyLocation,
     expanded: Object.fromEntries(
       Object.entries(workspace.expanded).filter(
-        ([key]) => !key.startsWith(`${id}/`),
+        ([key]) => !key.startsWith(`${encodeURIComponent(id)}/`),
       ),
     ),
     books: workspace.books.filter((item) => item.id !== id),
@@ -116,7 +166,30 @@ export function useWorkspace(
       return defaultWorkspace;
     }
   });
-  const { scheme, light, dark } = workspace;
+  // Only legacy desktop folder entries used UUIDs. Loose files and mobile
+  // providers retain their own handles even when the displayed paths overlap.
+  const { locations, scheme, light, dark } = workspace;
+  useEffect(() => {
+    if (pageKey !== fullPath) return;
+    const paths = [
+      ...new Set(
+        locations
+          .filter(({ id }) =>
+            /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id),
+          )
+          .map(({ path }) => path),
+      ),
+    ];
+    if (!paths.length) return;
+    void invoke("restore_locations", { paths }).then(() => {
+      set((current) => {
+        const next = { ...current };
+        for (const path of paths)
+          Object.assign(next, reconnectLocation(next, { id: path, path }));
+        return next;
+      });
+    }, console.error);
+  }, [locations, pageKey]);
   useEffect(() => {
     const system = window.matchMedia("(prefers-color-scheme: dark)");
     const root = document.documentElement;
@@ -222,6 +295,7 @@ export function useWorkspace(
 }
 
 export function Settings({
+  documentPath,
   icon,
   version,
   updater,
@@ -231,6 +305,7 @@ export function Settings({
   update,
   close,
 }: {
+  documentPath?: string;
   icon: string;
   version?: string;
   updater?: ReturnType<typeof useUpdater>;
@@ -241,6 +316,7 @@ export function Settings({
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const pageStyle = documentPath && workspace.pageStyles[documentPath];
   const finder = mac && !!updater;
   const [isDefault, setIsDefault] = useState<boolean>();
   const [defaultError, setDefaultError] = useState("");
@@ -401,8 +477,52 @@ export function Settings({
       </div>
       <h3>Writing</h3>
       <div className="md-options">
+        {updater && documentPath && (
+          <label>
+            Use a separate style for this file
+            <input
+              type="checkbox"
+              checked={!!pageStyle}
+              onChange={(event) => {
+                const pageStyles = { ...workspace.pageStyles };
+                const { typeface, paper, spacing } = workspace;
+                if (event.target.checked)
+                  pageStyles[documentPath] = { typeface, paper, spacing };
+                else delete pageStyles[documentPath];
+                update({ pageStyles });
+              }}
+            />
+          </label>
+        )}
+        {updater && (
+          <WritingOptions
+            value={pageStyle || workspace}
+            change={(style) => {
+              if (documentPath && pageStyle)
+                update({
+                  pageStyles: {
+                    ...workspace.pageStyles,
+                    [documentPath]: style,
+                  },
+                });
+              else update(style);
+            }}
+          />
+        )}
         {select("size", "Text size", ["Small", "Standard", "Large"])}
         {select("width", "Page width", ["Narrow", "Standard", "Wide"])}
+        {updater && (
+          <label>
+            Quick capture ({mac ? "⌘⌥⇧N" : "Ctrl+Alt+Shift+N"})
+            <input
+              type="checkbox"
+              checked={workspace.captureShortcut}
+              onChange={(event) =>
+                update({ captureShortcut: event.target.checked })
+              }
+            />
+          </label>
+        )}
       </div>
       {finder && (
         <>
@@ -625,6 +745,7 @@ export type LibrarySource = {
     hideEmpty: boolean,
   ) => Promise<Listing>;
   title: (id: string, path: string) => Promise<string | null>;
+  author?: (id: string, path: string) => Promise<Commit | undefined>;
   key: (target: Target) => string;
   expandRoots: boolean;
   lazyTitles?: boolean;
@@ -949,6 +1070,7 @@ type Navigation = {
   readOnly?: (root: Location) => boolean;
   disclosure: ReturnType<typeof useWorkspace>["disclosure"];
   clearReveal?: () => void;
+  reconnect?: (root: Location) => void;
   team?: TeamTree;
   history?: (target: Target) => void;
   toggleChanges?: () => void;
@@ -1035,11 +1157,200 @@ function Directory({
               )}
             </span>
             {tree && <FileBadge tree={tree} path={entry.path} />}
+            {root.branch && nav.source?.author && (
+              <PageAuthor
+                id={root.id}
+                path={entry.path}
+                load={nav.source.author}
+              />
+            )}
           </button>
         );
       })}
       {!listing.entries.length && <p>No Markdown, MDX or CSV files</p>}
       {listing.truncated && <p>Partial results</p>}
+    </div>
+  );
+}
+
+type LocationControls = {
+  trusted?: boolean;
+  team?: Team;
+  unsaved: boolean;
+  publishInToolbar: boolean;
+  sync?: (root: Location) => void;
+};
+
+function LocationCard({
+  root,
+  trusted,
+  team,
+  unsaved,
+  publishInToolbar,
+  sync,
+  children,
+}: LocationControls & { root: Location; children: ReactNode }) {
+  const id = useId();
+  const card = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState(false);
+  const [anchor, setAnchor] = useState<DOMRect>();
+  const [snapshot, setSnapshot] = useState<{
+    project: Project;
+    status: GitStatus | null;
+  }>();
+  const project = team?.project;
+  const status = snapshot?.project === project ? snapshot?.status : undefined;
+  const current = status ?? project;
+  const checked = useLastCheck(team?.checked, current);
+  const dismiss = useCallback(() => {
+    setActive(false);
+    setAnchor(undefined);
+  }, []);
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setAnchor(card.current?.getBoundingClientRect());
+      if (!project) return;
+      void git<GitStatus>(root.id, { kind: "status" })
+        .catch(() => null)
+        .then((status) => {
+          if (!cancelled) setSnapshot({ project, status });
+        });
+    }, 350);
+    function escape(event: KeyboardEvent) {
+      if (event.key === "Escape") dismiss();
+    }
+    const panel = card.current?.closest(".md-sidebar-scroll");
+    window.addEventListener("keydown", escape);
+    panel?.addEventListener("scroll", dismiss);
+    window.addEventListener("resize", dismiss);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", escape);
+      panel?.removeEventListener("scroll", dismiss);
+      window.removeEventListener("resize", dismiss);
+    };
+  }, [active, project, root.id, dismiss]);
+
+  const step = !current
+    ? trusted
+      ? "Open Git"
+      : "Trust Git…"
+    : status === null
+      ? "Retry"
+      : publishInToolbar && !current.behind && !current.busy
+        ? unsaved
+          ? "Editing"
+          : "Saved locally"
+        : unsaved && current.supported && !current.busy && !current.behind
+          ? "Publish"
+          : team?.checkFailed
+            ? "Retry update"
+            : gitNextStep(current, checked);
+  const parentPath = parent(root.path);
+  const beside = window.innerWidth >= 760;
+  const conflicts = status?.changes.filter((change) => change.conflict).length;
+  return (
+    <div
+      className="md-location-card"
+      ref={card}
+      role="group"
+      aria-label={rootName(root)}
+      aria-describedby={anchor ? id : undefined}
+      onMouseOver={(event) =>
+        setActive(!(event.target as Element).closest(".md-secondary"))
+      }
+      onMouseLeave={dismiss}
+      onFocus={(event) => setActive(!event.target.closest(".md-secondary"))}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) dismiss();
+      }}
+      onClickCapture={dismiss}
+    >
+      {children}
+      <div className="md-sync-row">
+        {!current && (
+          <span className="md-location-parent">
+            {inCloudStorage(root.path) ? <Cloud /> : <Laptop />}
+            <span>{basename(parentPath) || "Local folder"}</span>
+          </span>
+        )}
+        {sync && (
+          <button
+            aria-label={`Git for ${rootName(root)}: ${step}`}
+            aria-haspopup="dialog"
+            data-pending={!!current?.merge}
+            onClick={() => sync(root)}
+          >
+            <GitIcon />
+            {current && <span>{current.branch}</span>}
+            <b>{step}</b>
+          </button>
+        )}
+      </div>
+      {anchor &&
+        createPortal(
+          <div
+            id={id}
+            role="tooltip"
+            className="md-location-tooltip"
+            style={{
+              ...(beside ? { left: anchor.right } : { right: 8 }),
+              ...(anchor.top < window.innerHeight / 2
+                ? { top: beside ? anchor.top : anchor.bottom }
+                : {
+                    bottom:
+                      window.innerHeight -
+                      (beside ? anchor.bottom : anchor.top),
+                  }),
+            }}
+          >
+            <div className="md-location-preview">
+              <strong>{rootName(root)}</strong>
+              <div>
+                <Folder />
+                {root.path}
+              </div>
+              {!sync ? null : !trusted ? (
+                <div>
+                  <GitIcon />
+                  Git repository. Trust it to review and sync changes.
+                </div>
+              ) : !project ? (
+                <div>Open Git to review and sync changes.</div>
+              ) : status === null ? (
+                <div>Git status unavailable. Open Git to retry.</div>
+              ) : !status ? (
+                <div>Checking Git status…</div>
+              ) : (
+                <>
+                  <div>
+                    <GitBranch />
+                    {status.branch}
+                  </div>
+                  <div>
+                    <Files />
+                    {status.changes.length
+                      ? `${status.changes.length} changed ${status.changes.length === 1 ? "file" : "files"}`
+                      : "Working tree clean"}
+                    {!!conflicts &&
+                      ` · ${conflicts} ${conflicts === 1 ? "conflict" : "conflicts"}`}
+                  </div>
+                  <div>
+                    <Cloud />
+                    {syncStatus(status, false)}
+                    {status.origin &&
+                      !status.busy &&
+                      ` · ${checked ?? "Remote not checked this session"}`}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
@@ -1050,10 +1361,10 @@ function Branch({
   compactPath,
   nav,
   settings,
-  syncRow,
+  card,
   icon,
 }: Target & {
-  syncRow?: ReactNode;
+  card?: LocationControls;
   compactPath?: string;
   icon?: ReactNode;
   nav: Navigation;
@@ -1077,7 +1388,7 @@ function Branch({
   const nameToggles = listing && !resume && !readme;
   // A newly discovered book starts collapsed in Locations, independently of its pages.
   const scope = !nav.books ? "pages" : book || saved ? "book" : "folder";
-  const key = `${root.id}/${scope}/${path}`;
+  const key = `${encodeURIComponent(root.id)}/${scope}/${path}`;
   const { expanded: choices, setExpanded } = nav.disclosure;
   const expanded =
     choices[key] ??
@@ -1156,67 +1467,82 @@ function Branch({
       row.current?.scrollIntoView?.({ block: "nearest" });
     }
   }, [reveal, root.id, start, path, key, setExpanded]);
+  const header = (
+    <div className="md-row md-folder">
+      {icon}
+      <button
+        ref={row}
+        data-nav-item=""
+        aria-current={book ? "location" : selected ? "page" : undefined}
+        title={folder}
+        aria-expanded={nameToggles ? expanded : undefined}
+        onClick={activate}
+      >
+        {!icon &&
+          (book || saved ? (
+            <BookOpen />
+          ) : (
+            !nav.docs && (expanded ? <FolderOpen /> : <Folder />)
+          ))}
+        <span>
+          {path && nav.docs ? pageLabel(label) : label}
+          {!path && nav.readOnly?.(root) && <small> · Read only</small>}
+        </span>
+      </button>
+      {nav.history && tree && path && (
+        <button
+          className="md-history-button"
+          aria-label={`Activity for ${label}`}
+          title={`${changes ? `${changes} changed documents · ` : ""}View activity for ${label}`}
+          onClick={() => nav.history?.({ root, path })}
+        >
+          {changes || <History />}
+        </button>
+      )}
+      {!leaf && (
+        <button
+          aria-label={`${expanded ? "Collapse" : "Expand"} ${label}`}
+          aria-expanded={expanded}
+          onClick={toggle}
+        >
+          <ChevronRight />
+        </button>
+      )}
+      {settings && (
+        <button
+          className="md-secondary"
+          aria-label={`Location settings for ${label}`}
+          title="Location settings"
+          aria-haspopup="dialog"
+          onClick={settings}
+        >
+          <Ellipsis />
+        </button>
+      )}
+    </div>
+  );
   return (
     <>
-      <div className="md-row md-folder">
-        {icon}
-        <button
-          ref={row}
-          data-nav-item=""
-          aria-current={book ? "location" : selected ? "page" : undefined}
-          title={folder}
-          aria-expanded={nameToggles ? expanded : undefined}
-          onClick={activate}
-        >
-          {!icon &&
-            (book || saved ? (
-              <BookOpen />
-            ) : (
-              !nav.docs && (expanded ? <FolderOpen /> : <Folder />)
-            ))}
-          <span>
-            {path && nav.docs ? pageLabel(label) : label}
-            {!path && nav.readOnly?.(root) && <small> · Read only</small>}
-          </span>
-        </button>
-        {nav.history && (tree || !path) && (
-          <button
-            className="md-history-button"
-            aria-label={`Activity for ${label}`}
-            title={`${changes ? `${changes} changed documents · ` : ""}View activity for ${label}`}
-            onClick={() => nav.history?.({ root, path })}
-          >
-            {changes || <History />}
-          </button>
-        )}
-        {!leaf && (
-          <button
-            aria-label={`${expanded ? "Collapse" : "Expand"} ${label}`}
-            aria-expanded={expanded}
-            onClick={toggle}
-          >
-            <ChevronRight />
-          </button>
-        )}
-        {settings && (
-          <button
-            className="md-secondary"
-            aria-label={`Location settings for ${label}`}
-            title="Location settings"
-            aria-haspopup="dialog"
-            onClick={settings}
-          >
-            <Ellipsis />
-          </button>
-        )}
-      </div>
-      {syncRow}
+      {card ? (
+        <LocationCard root={root} {...card}>
+          {header}
+        </LocationCard>
+      ) : (
+        header
+      )}
       <div hidden={!expanded}>
         {visible &&
           (error ? (
             <>
-              {" "}
               <p className="md-folder-error">{error}</p>
+              {!path && nav.reconnect && (
+                <button
+                  aria-label={`Reconnect ${label}`}
+                  onClick={() => nav.reconnect?.(root)}
+                >
+                  <FolderOpen /> Reconnect…
+                </button>
+              )}
               <button title={error} onClick={() => setRetry(retry + 1)}>
                 Retry
               </button>
@@ -1412,10 +1738,15 @@ export function McpDialog({
 }
 
 function ManualMcp({ id, client }: { id: string; client: string }) {
-  type Config = { command: string; args: string[]; pi: string | null };
+  type Config = {
+    command: string;
+    args: string[];
+    pi: string | null;
+    socket: string;
+  };
   const [config, setConfig] = useState<Config>();
   const [error, setError] = useState("");
-  const key = `documents-${id.slice(0, 8)}`;
+  const key = `documents-${config?.socket.slice(0, 8)}`;
   const [format, setFormat] = useState("JSON");
   const [copied, setCopied] = useState("");
   const custom = client === "Custom";
@@ -1519,7 +1850,7 @@ function ManualMcp({ id, client }: { id: string; client: string }) {
                 readOnly
                 rows={3}
                 onFocus={(e) => e.target.select()}
-                value={`pi -e '${config.pi.replaceAll("'", "'\\''")}' --editor-location '${id.replaceAll("'", "'\\''")}'`}
+                value={`pi -e '${config.pi.replaceAll("'", "'\\''")}' --editor-location '${config.socket}'`}
               />
             </>
           )}
@@ -1554,18 +1885,22 @@ export function LocationIconButton({
 export function LocationSettings({
   location,
   name = basename(location.path),
-  project,
-  sync,
-  locked = false,
+  mcpEnabled,
+  stopTrust,
+  gitTools,
+  keepUpdated,
+  toggleUpdates,
   save,
   remove,
   close,
 }: {
   location: Workspace["locations"][number];
   name?: string;
-  project?: Project;
-  sync?: (action?: SyncAction) => void;
-  locked?: boolean;
+  mcpEnabled: boolean;
+  stopTrust?: () => void;
+  gitTools?: () => void;
+  keepUpdated?: boolean;
+  toggleUpdates?: () => void;
   save: (icon?: string) => void;
   remove: () => void;
   close: () => void;
@@ -1599,7 +1934,7 @@ export function LocationSettings({
         }}
       >
         <input
-          autoFocus={!!sync}
+          autoFocus={mcpEnabled}
           aria-label="Emoji"
           placeholder="Paste an emoji"
           maxLength={100}
@@ -1631,34 +1966,30 @@ export function LocationSettings({
       </button>
       {location.icon && <button onClick={() => save()}>Reset icon</button>}
       {error && <p role="alert">{error}</p>}
-      {sync && (
+      {stopTrust && (
+        <div className="md-assistant">
+          {toggleUpdates && (
+            <label>
+              <input
+                type="checkbox"
+                checked={!!keepUpdated}
+                onChange={toggleUpdates}
+              />{" "}
+              Keep documents up to date
+            </label>
+          )}
+          {gitTools && (
+            <button onClick={gitTools}>
+              <GitIcon /> Git tools…
+            </button>
+          )}
+          <button onClick={stopTrust}>
+            <GitIcon /> Stop trusting this repository
+          </button>
+        </div>
+      )}
+      {mcpEnabled && (
         <>
-          <section className="md-location-sync">
-            <h3>Git sync</h3>
-            {project ? (
-              <>
-                <button
-                  onClick={() => sync()}
-                  title="Review branch and working changes"
-                >
-                  <GitBranch /> {project.branch} · {syncStatus(project)}{" "}
-                  <ChevronRight />
-                </button>
-                <p>Based on the last fetch. Push sends all committed files.</p>
-                <SyncControls project={project} locked={locked} act={sync} />
-                {(locked || project.dirty) && (
-                  <p>
-                    Finish reviewing proposals, save drafts and commit or move
-                    local changes before pulling.
-                  </p>
-                )}
-              </>
-            ) : (
-              <button onClick={() => sync()} aria-haspopup="dialog">
-                <GitBranch /> Set up Git sync…
-              </button>
-            )}
-          </section>
           <div className="md-assistant">
             <button onClick={() => setMcp(true)}>
               <Plug />
@@ -1748,6 +2079,58 @@ export function SidebarDivider({
   );
 }
 
+// A remote folder can have hundreds of pages. Only fetch visible row metadata.
+function whenVisible(row: Element | null, load: () => void) {
+  if (!row || typeof IntersectionObserver === "undefined") {
+    load();
+    return;
+  }
+  const observer = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) return;
+    observer.disconnect();
+    load();
+  });
+  observer.observe(row);
+  return observer;
+}
+
+function PageAuthor({
+  id,
+  path,
+  load,
+}: {
+  id: string;
+  path: string;
+  load: NonNullable<LibrarySource["author"]>;
+}) {
+  const row = useRef<HTMLElement>(null);
+  const [last, setLast] = useState<Commit>();
+  useEffect(() => {
+    let active = true;
+    setLast(undefined);
+    const observer = whenVisible(row.current?.parentElement ?? null, () => {
+      void load(id, path).then((result) => {
+        if (active) setLast(result);
+      });
+    });
+    return () => {
+      active = false;
+      observer?.disconnect();
+    };
+  }, [id, path, load]);
+  return (
+    <small
+      ref={row}
+      hidden={!last}
+      className={last ? "md-version-mark" : undefined}
+      title={last?.author}
+      aria-label={last?.author}
+    >
+      {last && <Avatar author={last.author} profile={last.profile} />}
+    </small>
+  );
+}
+
 // Recent and pinned files can sit outside any listed directory. Fetch only
 // their title, never their siblings or a full document just to label a row.
 export function SavedPageTitle({
@@ -1774,20 +2157,7 @@ export function SavedPageTitle({
         .then((result) => {
           if (active) setTitle(result);
         });
-    // Expanding a remote folder must not fetch every document in it.
-    let observer: IntersectionObserver | undefined;
-    if (
-      source.lazyTitles &&
-      row.current &&
-      typeof IntersectionObserver !== "undefined"
-    ) {
-      observer = new IntersectionObserver(([entry]) => {
-        if (!entry.isIntersecting || !active) return;
-        observer?.disconnect();
-        void load();
-      });
-      observer.observe(row.current);
-    } else void load();
+    const observer = whenVisible(source.lazyTitles ? row.current : null, load);
     return () => {
       active = false;
       observer?.disconnect();
@@ -1797,12 +2167,49 @@ export function SavedPageTitle({
   return source.lazyTitles ? <span ref={row}>{text}</span> : text;
 }
 
+// Capture the outgoing rows before React unmounts them. Never delay keyboard navigation.
+export function transitionLocations(change: () => void) {
+  if (
+    !document.startViewTransition ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+    document.querySelector(".md-workspace :is(button, summary):focus-visible")
+  ) {
+    change();
+    return;
+  }
+  return document.startViewTransition(() => flushSync(change))
+    .updateCallbackDone;
+}
+
+function OtherLocations({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="md-other-locations" open={open}>
+      <summary
+        onClick={(event) => {
+          event.preventDefault();
+          void transitionLocations(() => setOpen(!open));
+        }}
+      >
+        Other locations <ChevronRight />
+      </summary>
+      {open && children}
+    </details>
+  );
+}
+
 export function Sidebar({
+  activeLocation,
   appUpdate,
   cloudRevision = 0,
   teams = [],
   sync,
-  locked = false,
+  gitTools,
+  toggleUpdates,
+  stopTrust,
+  repositories,
+  unsaved,
+  publishInToolbar,
   workspace,
   update,
   nav,
@@ -1811,11 +2218,17 @@ export function Sidebar({
   pick,
   actions,
 }: {
+  activeLocation?: string;
   appUpdate?: ReactNode;
   cloudRevision?: number;
   teams?: Team[];
-  sync?: (root: Location, action?: SyncAction) => void;
-  locked?: boolean;
+  sync?: (root: Location) => void;
+  gitTools?: (root: Location) => void;
+  toggleUpdates?: (id: string) => void;
+  stopTrust?: (id: string) => void;
+  repositories?: Map<string, boolean>;
+  unsaved?: string;
+  publishInToolbar?: string;
   workspace: Workspace;
   update: Update;
   nav: Navigation;
@@ -1826,7 +2239,40 @@ export function Sidebar({
 }) {
   const [editing, setEditing] = useState<Workspace["locations"][number]>();
   const cloudNav = { ...nav, revision: nav.revision + cloudRevision };
+  const empty =
+    !workspace.locations.length &&
+    !workspace.pins.length &&
+    !workspace.recent.length;
   const source = nav.source ?? desktopLibrary;
+  const active = workspace.locations.find((root) => root.id === activeLocation);
+  function location(root: Workspace["locations"][number]) {
+    const team = teams.find((item) => item.id === root.id);
+    return (
+      <Branch
+        key={root.id}
+        root={{ id: root.id, path: root.path, branch: root.branch }}
+        path=""
+        icon={
+          <LocationIconButton
+            name={rootName(root)}
+            icon={locationIcon(root, workspace.books, nav.book)}
+            edit={() => setEditing(root)}
+          />
+        }
+        nav={inCloudStorage(root.path) ? cloudNav : nav}
+        settings={() => setEditing(root)}
+        card={
+          sync && {
+            team,
+            unsaved: unsaved === root.id,
+            publishInToolbar: publishInToolbar === root.id,
+            trusted: repositories?.get(root.id),
+            sync: repositories?.has(root.id) ? sync : undefined,
+          }
+        }
+      />
+    );
+  }
   function group(label: "Pinned" | "Recent", files: Target[]) {
     if (!files.length) return null;
     const recent = label === "Recent";
@@ -1886,14 +2332,27 @@ export function Sidebar({
         <LocationSettings
           location={editing}
           name={rootName(editing)}
-          project={teams.find((team) => team.id === editing.id)?.project}
-          locked={locked}
-          sync={
-            sync &&
-            ((action) => {
+          mcpEnabled={!!sync}
+          gitTools={
+            gitTools &&
+            (() => {
               setEditing(undefined);
-              sync(editing, action);
+              gitTools(editing);
             })
+          }
+          keepUpdated={teams.find((t) => t.id === editing.id)?.keepUpdated}
+          toggleUpdates={
+            toggleUpdates && teams.some((team) => team.id === editing.id)
+              ? () => toggleUpdates(editing.id)
+              : undefined
+          }
+          stopTrust={
+            stopTrust && repositories?.get(editing.id)
+              ? () => {
+                  stopTrust(editing.id);
+                  setEditing(undefined);
+                }
+              : undefined
           }
           remove={() => {
             setEditing(undefined);
@@ -1917,7 +2376,7 @@ export function Sidebar({
       >
         <div className="md-sidebar-scroll">
           {actions}
-          {pick && (
+          {pick && empty && (
             <button onClick={pick} aria-keyshortcuts="Meta+O">
               <FolderOpen />
               Open file…
@@ -1950,9 +2409,7 @@ export function Sidebar({
                 <ListFilter />
               </button>
             )}
-            {(workspace.locations.length > 0 ||
-              workspace.pins.length > 0 ||
-              workspace.recent.length > 0) && (
+            {!empty && (
               <button
                 aria-label="Documentation view"
                 aria-pressed={workspace.docs}
@@ -1983,46 +2440,14 @@ export function Sidebar({
               Add location…
             </button>
           )}
-          {workspace.locations.map((root) => {
-            const project = teams.find((team) => team.id === root.id)?.project;
-            return (
-              <Branch
-                key={root.id}
-                root={{ id: root.id, path: root.path, branch: root.branch }}
-                path=""
-                icon={
-                  <LocationIconButton
-                    name={rootName(root)}
-                    icon={locationIcon(root, workspace.books, nav.book)}
-                    edit={() => setEditing(root)}
-                  />
-                }
-                nav={inCloudStorage(root.path) ? cloudNav : nav}
-                settings={() => setEditing(root)}
-                syncRow={
-                  sync &&
-                  project?.origin && (
-                    <div className="md-sync-row">
-                      <button
-                        aria-label={`Git sync for ${basename(root.path)}: ${syncStatus(project)}`}
-                        title={`${project.branch} · ${syncStatus(project)} since last fetch · Review changes`}
-                        aria-haspopup="dialog"
-                        onClick={() => sync(root)}
-                      >
-                        <GitBranch /> <span>{project.branch}</span>
-                      </button>
-                      <SyncControls
-                        compact
-                        project={project}
-                        locked={locked}
-                        act={(action) => sync(root, action)}
-                      />
-                    </div>
-                  )
-                }
-              />
-            );
-          })}
+          {(active ? [active] : workspace.locations).map(location)}
+          {active && workspace.locations.length > 1 && (
+            <OtherLocations key={nav.current}>
+              {workspace.locations
+                .filter((root) => root !== active)
+                .map(location)}
+            </OtherLocations>
+          )}
         </div>
         {group(
           "Recent",

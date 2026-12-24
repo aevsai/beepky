@@ -58,7 +58,9 @@ export function FindBar({
     if (!field || !layer || !active || !mark) return;
     if (document.activeElement !== field) {
       field.setSelectionRange(active.from, active.to);
-      field.scrollTop = mark.offsetTop - field.clientHeight / 2;
+      if (field.parentElement?.hasAttribute("data-margin-source"))
+        mark.scrollIntoView({ block: "center" });
+      else field.scrollTop = mark.offsetTop - field.clientHeight / 2;
     }
     const sync = () => {
       layer.scrollTop = field.scrollTop;

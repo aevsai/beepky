@@ -17,11 +17,13 @@ import {
 import { cn } from "./cn";
 import { editorHtmlToMarkdown } from "./lib/editor-markdown";
 
-export async function copySelectionMarkdown(view: Editor["view"]) {
+export function selectionMarkdown(view: Editor["view"]) {
   const { dom } = view.serializeForClipboard(view.state.selection.content());
-  await navigator.clipboard.writeText(
-    editorHtmlToMarkdown(dom.innerHTML).trim(),
-  );
+  return editorHtmlToMarkdown(dom.innerHTML).trim();
+}
+
+export async function copySelectionMarkdown(view: Editor["view"]) {
+  await navigator.clipboard.writeText(selectionMarkdown(view));
 }
 
 type Position = { top: number; left: number };

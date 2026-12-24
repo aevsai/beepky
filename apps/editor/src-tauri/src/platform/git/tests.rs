@@ -46,6 +46,16 @@ async fn team_history_sync_and_reviewed_merge() {
         .unwrap()
         .unwrap();
     let id = grant["id"].as_str().unwrap();
+    assert!(super::is_repository(&store, repo.to_str().unwrap()));
+    let nested = store
+        .remember_folder(repo.join("notes").to_str().unwrap().into())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!super::is_repository(
+        &store,
+        nested["id"].as_str().unwrap()
+    ));
     let act = |action| project(&store, id, action);
     let path = "notes/page [1].md";
     assert_eq!(act(Action::Overview).await.unwrap()["head"], "");
@@ -78,6 +88,10 @@ async fn team_history_sync_and_reviewed_merge() {
         .is_err()
     );
     fs::write(repo.join("work.md"), "untracked").unwrap();
+    let status = act(Action::Status).await.unwrap();
+    assert_eq!(status["behind"], 1);
+    assert_eq!(status["changes"][0]["path"], "work.md");
+    assert!(status.get("activity").is_none());
     assert!(
         act(Action::Update {
             expected: expected(&incoming)
@@ -85,12 +99,21 @@ async fn team_history_sync_and_reviewed_merge() {
         .await
         .is_err()
     );
+    let update = || {
+        act(Action::FastForward {
+            expected: expected(&incoming),
+        })
+    };
+    fs::write(repo.join(path), "my edits").unwrap();
+    assert!(update().await.is_err());
+    assert_eq!(fs::read_to_string(repo.join(path)).unwrap(), "my edits");
+    git(&repo, &["restore", "--", path]).await.unwrap();
+    update().await.unwrap();
+    assert_eq!(
+        fs::read_to_string(repo.join("work.md")).unwrap(),
+        "untracked"
+    );
     fs::remove_file(repo.join("work.md")).unwrap();
-    act(Action::Update {
-        expected: expected(&incoming),
-    })
-    .await
-    .unwrap();
     let entries = act(Action::History {
         path: "notes".into(),
     })
@@ -138,11 +161,30 @@ async fn team_history_sync_and_reviewed_merge() {
     assert_eq!(rows[1]["subject"], "First");
     commit(&remote, "Theirs\n").await;
     fs::write(repo.join("other.md"), "only here").unwrap();
-    git(&repo, &["add", "--", "other.md"]).await.unwrap();
+    fs::write(repo.join("map.png"), "image").unwrap();
+    git(&repo, &["add", "--", "other.md", "map.png"])
+        .await
+        .unwrap();
     commit(&repo, "Mine\n").await;
     act(Action::Fetch).await.unwrap();
     let divergent = act(Action::Overview).await.unwrap();
+    assert!(
+        act(Action::FastForward {
+            expected: expected(&divergent)
+        })
+        .await
+        .is_err()
+    );
+    assert!(!repo.join(".git/MERGE_HEAD").exists());
     assert_eq!(divergent["ahead"], 1);
+    assert_eq!(
+        act(Action::ShareFiles {
+            expected: expected(&divergent)
+        })
+        .await
+        .unwrap(),
+        serde_json::json!(["map.png", path, "other.md"])
+    );
     assert_eq!(divergent["behind"], 1);
     assert_eq!(divergent["incomingFiles"], serde_json::json!([path]));
     act(Action::Update {
@@ -158,6 +200,7 @@ async fn team_history_sync_and_reviewed_merge() {
             expected: expected(&conflict),
             path: path.into(),
             version,
+            staged: None,
         })
     };
     let marker = read().await.unwrap()["version"]
@@ -189,7 +232,42 @@ async fn team_history_sync_and_reviewed_merge() {
     git(&repo, &["restore", "--staged", "--", "unrelated.txt"])
         .await
         .unwrap();
-    finish().await.unwrap();
+    fs::write(repo.join(path), "Corrected\n").unwrap();
+    assert!(finish().await.unwrap_err().contains(path));
+    let changed = act(Action::Overview).await.unwrap();
+    assert_eq!(changed["changes"][0]["unstaged"], true);
+    let version = read().await.unwrap()["version"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(resolve(version.clone()).await.is_err());
+    let review = super::review(
+        &store,
+        id.into(),
+        path.into(),
+        version.clone(),
+        expected(&changed),
+    )
+    .await
+    .unwrap();
+    assert_eq!(review["previous"], "Both\n");
+    act(Action::Resolve {
+        expected: expected(&changed),
+        path: path.into(),
+        version,
+        staged: Some(review["staged"].as_str().unwrap().to_string()),
+    })
+    .await
+    .unwrap();
+    assert!(finish().await.is_err());
+    let revised = act(Action::Overview).await.unwrap();
+    act(Action::Finish {
+        expected: expected(&revised),
+        tree: revised["tree"].as_str().unwrap().into(),
+        message: "Updated resolution".into(),
+    })
+    .await
+    .unwrap();
     let done = act(Action::Overview).await.unwrap();
     assert_eq!(done["merge"], "");
     assert_eq!(done["incomingFiles"], serde_json::json!([]));
@@ -200,6 +278,13 @@ async fn team_history_sync_and_reviewed_merge() {
     .await
     .unwrap();
     let branch = act(Action::Overview).await.unwrap();
+    assert_eq!(branch["tip"], "");
+    let files = act(Action::ShareFiles {
+        expected: expected(&branch),
+    })
+    .await
+    .unwrap();
+    assert_eq!(files, serde_json::json!(["map.png", path, "other.md"]));
     act(Action::Publish {
         expected: expected(&branch),
     })
@@ -209,7 +294,7 @@ async fn team_history_sync_and_reviewed_merge() {
         git(&remote, &["show", "docs/new:notes/page [1].md"])
             .await
             .unwrap(),
-        "Both\n"
+        "Corrected\n"
     );
     assert_eq!(fs::read_to_string(remote.join(path)).unwrap(), "Theirs\n");
     fs::rename(&repo, base.join("moved")).unwrap();

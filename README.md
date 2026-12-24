@@ -50,7 +50,7 @@ pnpm dev              # desktop app
 pnpm dev:beepky       # Astro website at http://localhost:4322
 ```
 
-Run `pnpm dev:editor:preview` instead of `pnpm dev` for a separate app with its own preferences and folder grants. Both desktop commands use port 1438, so run one at a time.
+Run `pnpm dev:editor:preview` instead of `pnpm dev` for a separate app with its own preferences and folder grants. Dev uses port 1438 and Preview uses 1439 so their WebViews keep separate workspaces. Desktop locations use absolute folder paths. When upgrading a prototype workspace, confirm any folders Beepky hasn’t previously been allowed to open.
 
 ### Build
 
@@ -100,7 +100,7 @@ Use the chevron to expand a folder without leaving the draft. Tap its name to op
 
 For a GitHub file, **⋯ → Version history…** lists up to 80 commits at that path on the connected branch. Choose a version to compare, preview or view its source. **Restore as draft** keeps a differing unsaved draft open as a separate copy. It doesn’t write to GitHub or change the original version used to detect conflicts.
 
-**Version history → Pull requests → Load pull requests** shows open PRs, changed files, patches, reviews and comments. For private repositories, grant Pull requests read access. With Pull requests write access you can create a PR from the connected branch, comment, suggest a line replacement, review, approve or request changes. Each post needs confirmation. Reviews and suggestions recheck the PR revisions before posting. Missing patches disable approval. Mobile author photos are opt-in.
+**Version history → Pull requests → Load pull requests** shows open PRs, changed files, patches, reviews and comments. For private repositories, grant Pull requests read access. With Pull requests write access you can create a PR from the connected branch, comment, suggest a line replacement, review, approve or request changes. Each post needs confirmation. Reviews and suggestions recheck the PR revisions before posting. Missing patches disable approval. For connected GitHub branches with multiple recent authors, the Library and version history show author photos automatically, falling back to initials. Solo branches skip author badges.
 
 **Pull latest file…** compares the current draft with one remote file. **Review and push… → Commit and push** publishes that file directly to the selected branch with your message. GitHub checks the original file version; permissions, protected branches and conflicts can block the commit. **Save copy** never publishes. This is not a local clone, a merge or a repository-wide push. Mobile doesn’t run desktop Git, stdio MCP or updater services.
 

@@ -2,6 +2,10 @@
   "productName": "Beepky Preview",
   "version": "0.1.0-preview",
   "identifier": "app.beepky.editor.preview",
+  "build": {
+    "beforeDevCommand": "pnpm vite --port 1439 --strictPort",
+    "devUrl": "http://localhost:1439"
+  },
   "bundle": {
     "icon": ["icons/preview/icon.icns", "icons/preview/icon.png", "icons/preview/icon.ico"]
   }

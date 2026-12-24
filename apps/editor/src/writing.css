@@ -1,0 +1,170 @@
+@font-face {
+  font-family: "Shantell Sans";
+  src: url(./fonts/shantell-sans-latin-wght-normal.woff2);
+  font-weight: 300 800;
+}
+@font-face {
+  font-family: "Patrick Hand";
+  src: url(./fonts/patrick-hand-latin-400-normal.woff2);
+}
+@font-face {
+  font-family: "Courier Prime";
+  src: url(./fonts/courier-prime-latin-400-normal.woff2);
+}
+@font-face {
+  font-family: "Newsreader";
+  src: url(./fonts/newsreader-latin-wght-normal.woff2);
+  font-weight: 200 800;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url(./fonts/ibm-plex-mono-latin-400-normal.woff2);
+}
+@font-face {
+  font-family: Lora;
+  src: url(./fonts/lora-latin-wght-normal.woff2);
+  font-weight: 400 700;
+}
+@font-face {
+  font-family: Kalam;
+  src: url(./fonts/kalam-latin-400-normal.woff2);
+}
+[data-typeface="Times New Roman"] {
+  --writing-font: "Times New Roman", Times, serif;
+}
+[data-typeface="Shantell Sans"] {
+  --writing-font: "Shantell Sans", cursive;
+}
+[data-typeface="Patrick Hand"] {
+  --writing-font: "Patrick Hand", cursive;
+}
+[data-typeface="Courier Prime"] {
+  --writing-font: "Courier Prime", monospace;
+}
+[data-typeface="Newsreader"] {
+  --writing-font: Newsreader, serif;
+}
+[data-typeface="IBM Plex Mono"] {
+  --writing-font: "IBM Plex Mono", monospace;
+}
+[data-typeface="Lora"] {
+  --writing-font: Lora, serif;
+}
+[data-typeface="Kalam"] {
+  --writing-font: Kalam, cursive;
+}
+[data-typeface="Inter"] {
+  --writing-font: var(--font-body);
+}
+[data-paper] {
+  --wash: transparent;
+  --pattern: none;
+  --rule: color-mix(in srgb, var(--foreground) 9%, transparent);
+}
+[data-paper="Warm"] {
+  --wash: #d6993c16;
+}
+[data-paper="Yellow"] {
+  --wash: #f7cf4045;
+}
+[data-paper="Mint"] {
+  --wash: #4bc89735;
+}
+[data-paper="Rose"] {
+  --wash: #ff829336;
+}
+[data-paper="Blue"] {
+  --wash: #77b5ff40;
+}
+[data-paper="Ruled"] {
+  --pattern: linear-gradient(transparent calc(100% - 1px), var(--rule) 0);
+}
+[data-paper="Grid"] {
+  --pattern:
+    linear-gradient(transparent calc(100% - 1px), var(--rule) 0),
+    linear-gradient(90deg, transparent calc(100% - 1px), var(--rule) 0);
+}
+[data-paper="Dotted"] {
+  --pattern: radial-gradient(circle, var(--rule) 1px, transparent 1.3px);
+}
+.md-app .md-body > .md-prose:has([aria-label="Document text"]):not(.md-csv),
+.md-note-paper {
+  background-color: var(--wash);
+  background-image: var(--pattern);
+  background-size: var(--leading, var(--type-body-line))
+    var(--leading, var(--type-body-line));
+  background-position: 0 48px;
+  background-attachment: local;
+}
+[data-spacing="Compact"] .md-prose {
+  --leading: calc(var(--type-body-line) - 3px);
+}
+[data-spacing="Spacious"] .md-prose {
+  --leading: calc(var(--type-body-line) + 6px);
+}
+.md-app .md-prose:not(.md-csv) .rich-editor-surface {
+  font-family: var(--writing-font, var(--font-body));
+  line-height: var(--leading, var(--type-body-line));
+}
+.md-app[data-spacing="Compact"] .rich-editor-surface > p + p,
+.md-app[data-paper="Ruled"] .rich-editor-surface > p + p {
+  margin-top: 0;
+}
+.md-app[data-spacing="Spacious"]:not([data-paper="Ruled"])
+  .rich-editor-surface
+  > p
+  + p {
+  margin-top: 1em;
+}
+.file-image:has(> .photo-frame) {
+  display: inline-block;
+  position: relative;
+  vertical-align: middle;
+  max-width: 100%;
+}
+.file-image:has(> .photo-frame[aria-pressed="true"]) {
+  display: block;
+  width: fit-content;
+  margin: 16px auto 24px;
+  max-width: min(420px, 100% - 24px);
+  padding: 14px 14px 38px;
+  background: #fffdf6;
+  rotate: -2deg;
+  box-shadow:
+    0 2px 4px #0002,
+    0 10px 20px -4px #0003,
+    0 24px 36px -12px #0003;
+}
+.md-page .file-image button.photo-frame {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  height: 24px;
+  padding: 0;
+  color: var(--foreground);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-md);
+}
+@media (hover: hover) {
+  .file-image:not(:hover, :focus-within) > .photo-frame {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.md-body[data-writing-focus] :is(.md-outline, .md-docs) {
+  display: none;
+}
+.md-body[data-writing-focus] > .md-prose {
+  padding-block: 48vh;
+}
+.md-note-paper.writing-sample {
+  margin-block: 10px;
+  font: 17px/var(--type-body-line) var(--writing-font);
+  background-position: 0 12px;
+}
+.writing-sample[data-spacing="Compact"] {
+  line-height: 1.3;
+}
+.writing-sample[data-spacing="Spacious"] {
+  line-height: 1.95;
+}

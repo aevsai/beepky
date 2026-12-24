@@ -61,6 +61,8 @@ Tap the **icon next to a location** to set an emoji or choose a logo. Choose **�
 
 For GitHub, choose **Library → Add GitHub repository…** and select a branch. Public repositories can be read without signing in. The signed-in branch picker can also create a new branch. To publish an edit, connect with a fine-grained token that allows Contents read and write, then choose **⋯ → Review and push…**. Check the branch, diff and message before tapping **Commit and push**. **Save copy** never publishes.
 
+When several people have worked on a GitHub branch recently, the Library shows who last edited each page. Photos appear automatically, with initials when a photo is unavailable. If you’re the only author, the badges stay hidden.
+
 From a GitHub file, open **⋯ → Version history…** to compare earlier versions and restore one as a draft. Your unsaved edits stay open separately. Choose **Pull requests** to read discussions and patches. Posting a review or creating a PR requires Pull requests write access and your confirmation.
 
 For Git history on desktop, add a trusted repository’s top-level folder as a location. Open a file and choose **⋯ → Version history… → View local history** to compare versions or restore an earlier draft.

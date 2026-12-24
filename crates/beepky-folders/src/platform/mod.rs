@@ -16,14 +16,19 @@ use sha2::{Digest, Sha256};
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::{
+    collections::HashMap,
     fs::File,
     io::{self, Read},
-    path::PathBuf,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
 };
 use uuid::Uuid;
 
 #[derive(Clone)]
-pub struct FolderStore(PathBuf);
+pub struct FolderStore {
+    grants: PathBuf,
+    locations: Arc<Mutex<HashMap<String, String>>>,
+}
 const MAX: usize = 512 * 1024;
 #[cfg(unix)]
 const READ: OFlags = OFlags::RDONLY
@@ -39,13 +44,29 @@ struct Grant {
     volume: Option<String>,
     device: u64,
     inode: u64,
+    // The grant pins the working directory. Also pin .git, which can be replaced independently.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    git: Option<GitDirectory>,
     // Single-file grants pin the parent directory across atomic file replacements,
     // but never authorize listing it or accessing another name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     only: Option<String>,
 }
 
+#[derive(Serialize, Deserialize, PartialEq)]
+struct GitDirectory {
+    inode: u64,
+    created: Option<std::time::SystemTime>,
+}
+
 impl Grant {
+    fn matches(&self, other: &Self) -> bool {
+        self.path == other.path
+            && self.same_volume(other)
+            && self.inode == other.inode
+            && self.only == other.only
+    }
+
     fn same_volume(&self, other: &Self) -> bool {
         #[cfg(target_os = "macos")]
         if let (Some(a), Some(b)) = (&self.volume, &other.volume) {
@@ -57,7 +78,39 @@ impl Grant {
 
 impl FolderStore {
     pub fn new(grants: PathBuf) -> Self {
-        Self(grants)
+        Self {
+            grants,
+            locations: Default::default(),
+        }
+    }
+
+    // Paths identify desktop locations. Keep the private grant token for revocation,
+    // existing MCP clients and short draft socket names. Never promote a loose file.
+    pub fn location_id(&self, location: &str) -> io::Result<String> {
+        if !Path::new(location).is_absolute() {
+            return Uuid::parse_str(location)
+                .map(|id| id.to_string())
+                .map_err(io::Error::other);
+        }
+        let cached = self.locations.lock().unwrap().get(location).cloned();
+        if let Some(id) = cached
+            && self.grants.join(&id).is_file()
+        {
+            return Ok(id);
+        }
+        for id in self.folder_grants(location)? {
+            if self.authorized_grant(&id, None).is_ok() {
+                self.locations
+                    .lock()
+                    .unwrap()
+                    .insert(location.to_owned(), id.clone());
+                return Ok(id);
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "Choose this folder to allow access.",
+        ))
     }
 
     fn register(&self, path: &str) -> io::Result<Option<Value>> {
@@ -70,7 +123,7 @@ impl FolderStore {
         }
         let root = open_dir(&path)?;
         let (device, inode) = identity(&root)?;
-        if path.parent().is_none() || path.starts_with(&self.0) {
+        if path.parent().is_none() || path.starts_with(&self.grants) {
             return Err(io::Error::other("Choose a document folder"));
         }
         let grant = Grant {
@@ -79,28 +132,40 @@ impl FolderStore {
             volume: path::volume_uuid(&root),
             device,
             inode,
+            git: None,
             only,
         };
-        std::fs::create_dir_all(&self.0)?;
-        if let Some(id) = self.matching_grants(&grant)?.first() {
+        std::fs::create_dir_all(&self.grants)?;
+        if grant.only.is_none() {
+            self.locations
+                .lock()
+                .unwrap()
+                .remove(&display_path(&grant.path));
+        }
+        if let Some(id) = self.matching_grants(|g| g.matches(&grant))?.first() {
             return Ok(Some(json!({"id":id,"path":display_path(&grant.path)})));
         }
         let id = Uuid::new_v4().to_string();
-        let file = File::create_new(self.0.join(&id))?;
+        let file = File::create_new(self.grants.join(&id))?;
         serde_json::to_writer(file, &grant)?;
         Ok(Some(json!({"id":id,"path":display_path(&grant.path)})))
     }
 
-    fn matching_grants(&self, target: &Grant) -> io::Result<Vec<String>> {
+    fn folder_grants(&self, location: &str) -> io::Result<Vec<String>> {
+        absolute_path(location)?;
+        self.matching_grants(|g| g.only.is_none() && display_path(&g.path) == location)
+    }
+
+    fn matching_grants(&self, matches: impl Fn(&Grant) -> bool) -> io::Result<Vec<String>> {
         let mut ids = Vec::new();
-        for entry in std::fs::read_dir(&self.0)? {
+        let entries = match std::fs::read_dir(&self.grants) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(ids),
+            Err(e) => return Err(e),
+        };
+        for entry in entries {
             let id = entry?.file_name().to_string_lossy().into_owned();
-            if self.grant(&id).is_ok_and(|g| {
-                g.path == target.path
-                    && g.same_volume(target)
-                    && g.inode == target.inode
-                    && g.only == target.only
-            }) {
+            if self.grant(&id).is_ok_and(|g| matches(&g)) {
                 ids.push(id);
             }
         }
@@ -112,6 +177,38 @@ impl FolderStore {
         Ok(path)
     }
 
+    fn git_directory(&self, id: &str) -> io::Result<GitDirectory> {
+        let (root, dir) = self.authorized(id, None)?;
+        let git = descend(&dir, ".git")?;
+        let (_, inode) = identity(&git)?;
+        Ok(GitDirectory {
+            inode,
+            created: root.join(".git").symlink_metadata()?.created().ok(),
+        })
+    }
+
+    pub fn git_trusted(&self, location: &str) -> io::Result<bool> {
+        let id = self.location_id(location)?;
+        let Some(saved) = self.grant(&id)?.git else {
+            return Ok(false);
+        };
+        Ok(self.git_directory(&id)? == saved)
+    }
+
+    pub fn set_git_trust(&self, location: &str, trusted: bool) -> io::Result<()> {
+        let id = self.location_id(location)?;
+        let git = trusted.then(|| self.git_directory(&id)).transpose()?;
+        let (name, original) = self.grant_text(&id)?;
+        let mut grant: Grant = serde_json::from_str(&original)?;
+        grant.git = git;
+        write_at(
+            &open_dir(&self.grants)?,
+            &name,
+            &serde_json::to_string(&grant)?,
+            Some(&version(&original)),
+        )
+    }
+
     /// Starting point for a native picker only. A loose file grants no sibling access.
     pub fn document_directory(&self, id: &str, path: &str) -> io::Result<PathBuf> {
         let (root, dir) = self.authorized(id, Some(path))?;
@@ -120,6 +217,17 @@ impl FolderStore {
     }
 
     fn authorized(&self, id: &str, file: Option<&str>) -> io::Result<(PathBuf, Directory)> {
+        if !Path::new(id).is_absolute() {
+            return self.authorized_grant(id, file);
+        }
+        let folder = self.authorized_grant(&self.location_id(id)?, None)?;
+        if display_path(&folder.0) != id {
+            return Err(io::Error::other("Location changed. Open the folder again."));
+        }
+        Ok(folder)
+    }
+
+    fn authorized_grant(&self, id: &str, file: Option<&str>) -> io::Result<(PathBuf, Directory)> {
         #[cfg(target_os = "macos")]
         let (name, original) = self.grant_text(id)?;
         #[cfg(target_os = "macos")]
@@ -152,7 +260,7 @@ impl FolderStore {
             let upgraded = Grant { volume, ..grant };
             // Never recreate a revoked grant; another reader may have upgraded it first.
             if let Err(error) = write_at(
-                &open_dir(&self.0)?,
+                &open_dir(&self.grants)?,
                 &name,
                 &serde_json::to_string(&upgraded)?,
                 Some(&version(&original)),
@@ -170,7 +278,16 @@ impl FolderStore {
     }
     fn grant_text(&self, id: &str) -> io::Result<(String, String)> {
         let name = Uuid::parse_str(id).map_err(io::Error::other)?.to_string();
-        let file = open_absolute(&self.0.join(&name), false)?;
+        let file = open_absolute(&self.grants.join(&name), false).map_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                io::Error::new(
+                    error.kind(),
+                    "Beepky has no saved permission for this file or folder.",
+                )
+            } else {
+                error
+            }
+        })?;
         Ok((name, text(file, 16384)?))
     }
     fn grant(&self, id: &str) -> io::Result<Grant> {
@@ -720,9 +837,20 @@ impl FolderStore {
     pub async fn disconnect_folder(&self, id: String) -> io::Result<()> {
         let store = self.clone();
         run(move || {
-            let target = store.grant(&id)?;
-            for matching in store.matching_grants(&target)? {
-                std::fs::remove_file(store.0.join(matching))?;
+            // Revocation must also work when the folder is offline or was replaced.
+            let matches = if Path::new(&id).is_absolute() {
+                store.locations.lock().unwrap().remove(&id);
+                store.folder_grants(&id)?
+            } else {
+                let target = match store.grant(&id) {
+                    Ok(grant) => grant,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+                    Err(error) => return Err(error),
+                };
+                store.matching_grants(|g| g.matches(&target))?
+            };
+            for matching in matches {
+                std::fs::remove_file(store.grants.join(matching))?;
             }
             Ok(())
         })

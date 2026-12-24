@@ -1,6 +1,6 @@
 # Beepky desktop releases
 
-Run these commands at the repository root. Beepky (yellow keycap) uses `app.beepky.editor`. Beepky Preview (lavender keycap) uses `app.beepky.editor.preview`. Each has its own settings and folder grants. After switching from a prototype, add your locations again and reconnect any MCP clients with the new location IDs. Your original files and prototype data stay in place. The installed main executable is `/Applications/Beepky.app/Contents/MacOS/markdown-editor`.
+Run these commands at the repository root. Beepky (yellow keycap) uses `app.beepky.editor`. Beepky Preview (lavender keycap) uses `app.beepky.editor.preview`. Each has its own settings and folder grants. Existing desktop workspaces migrate to absolute folder paths. Confirm missing folder permissions when prompted. New MCP configurations use paths; old location IDs still work with the app that issued them. Your original files and prototype data stay in place. The installed main executable is `/Applications/Beepky.app/Contents/MacOS/markdown-editor`.
 
 Complete the [editor parity checklist](../../docs/editor-parity.md#release-parity-checklist) for shared changes. Install Playwright Chromium once before the layout check.
 

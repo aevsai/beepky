@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { diffLines, diffWordsWithSpace } from "diff";
-import { ArrowDown, ArrowUp, RefreshCw } from "lucide-react";
+import { ArrowDown, ArrowUp, TriangleAlert } from "lucide-react";
 import { RichEditor } from "@beepky/ui/rich-editor";
 import { isCsv } from "@beepky/ui/csv";
 import { CsvPreview, isMdx, richSource, scripts } from "./DocumentEditor";
@@ -10,6 +10,7 @@ import "./versions.css";
 export type Commit = {
   hash: string;
   author: string;
+  profile?: Profile;
   time: string;
   subject: string;
   paths: string[];
@@ -17,7 +18,7 @@ export type Commit = {
 };
 export type Profile = { id: number; login: string };
 export type Profiles = Record<string, Profile>;
-export type Project = {
+export type GitStatus = {
   branch: string;
   head: string;
   origin: boolean;
@@ -33,28 +34,128 @@ export type Project = {
     code: string;
     document: boolean;
     conflict: boolean;
+    unstaged?: boolean;
   }[];
+  ahead: number;
+  behind: number;
+};
+export type Project = GitStatus & {
   activity: Commit[];
   incomingFiles: string[];
   incoming: Commit[];
   outgoing: Commit[];
-  ahead: number;
-  behind: number;
 };
 export type Team = {
   id: string;
   project: Project;
+  checked?: { branch: string; tip: string; at: number };
+  keepUpdated?: boolean;
+  checkFailed?: boolean;
   profiles: Profiles;
   photos?: boolean;
+  photoTip?: string;
   photoError?: string;
   only: boolean;
 };
+// Use the history already loaded for this branch, including incoming changes.
+export function hasMultipleAuthors(
+  project: Pick<Project, "activity" | "incoming">,
+) {
+  const names = new Set<string>();
+  for (const { author } of [...project.activity, ...project.incoming]) {
+    const name = author.trim().toLowerCase();
+    if (name && !name.endsWith("[bot]")) names.add(name);
+    if (names.size > 1) return true;
+  }
+  return false;
+}
+
+export function toggleTeamPhotos(team?: Team) {
+  return (
+    team && {
+      ...team,
+      photos: !team.photos,
+      profiles: {},
+      photoTip: undefined,
+      photoError: undefined,
+    }
+  );
+}
+
 export function git<T>(id: string, action: Record<string, unknown>) {
   return invoke<T>("project_git", { id, action });
 }
-export type SyncAction = "fetch" | "update" | "publish";
 
-export function syncStatus(project: Project) {
+export function GitIcon() {
+  return (
+    <svg viewBox="0 0 78 78" className="md-git-icon" aria-hidden="true">
+      <path
+        fill="#f03c2e"
+        transform="translate(10 10) rotate(-45 29 29)"
+        d="M5,58c-2.76142,0 -5,-2.23858 -5,-5v-48c0,-2.76142 2.23858,-5 5,-5h33v12.54404c-2.06553,0.94801 -3.5,3.03446 -3.5,5.45596c0,0.73514 0.13221,1.43941 0.37415,2.09031l-15.28384,15.28384c-0.6509,-0.24194 -1.35517,-0.37415 -2.09031,-0.37415c-3.31371,0 -6,2.68629 -6,6c0,3.31371 2.68629,6 6,6c3.31371,0 6,-2.68629 6,-6c0,-0.73514 -0.13221,-1.43941 -0.37415,-2.09031l14.87415,-14.87415l0,11.50851c-2.06553,0.94801 -3.5,3.03446 -3.5,5.45596c0,3.31371 2.68629,6 6,6c3.31371,0 6,-2.68629 6,-6c0,-2.42149 -1.43447,-4.50795 -3.5,-5.45596l0,-12.08808c2.06553,-0.94801 3.5,-3.03446 3.5,-5.45596c0,-2.42149 -1.43447,-4.50795 -3.5,-5.45596l0,-12.54404h10c2.76142,0 5,2.23858 5,5v48c0,2.76142 -2.23858,5 -5,5z"
+      />
+    </svg>
+  );
+}
+
+export function revision({ branch, head, tip, merge }: GitStatus) {
+  return { branch, head, tip, merge };
+}
+
+// A local refresh or hover must never make the remote look freshly checked.
+export function useLastCheck(
+  checked?: Team["checked"],
+  data?: GitStatus,
+  label = "Checked",
+) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!checked) return;
+    const timer = window.setInterval(() => tick((n) => n + 1), 60_000);
+    return () => window.clearInterval(timer);
+  }, [checked]);
+  if (!checked || checked.branch !== data?.branch || checked.tip !== data.tip)
+    return;
+  const minutes = Math.floor((Date.now() - checked.at) / 60_000);
+  if (minutes < 1) return `${label} just now`;
+  if (minutes < 60) return `${label} ${minutes}m ago`;
+  if (minutes < 1440) return `${label} ${Math.floor(minutes / 60)}h ago`;
+  return `${label} ${Math.floor(minutes / 1440)}d ago`;
+}
+
+export function canCommitDocument(change: GitStatus["changes"][number]) {
+  return (
+    change.document &&
+    !change.conflict &&
+    ["??", ".A", "A.", ".M", "M.", "AM", "MM"].includes(change.code)
+  );
+}
+
+export function canGetLatest(data: GitStatus) {
+  return (
+    data.supported &&
+    !data.busy &&
+    !data.ahead &&
+    data.behind > 0 &&
+    data.changes.every((c) => c.code === "??")
+  );
+}
+
+export function gitNextStep(data: GitStatus, checked?: string) {
+  if (data.busy) return data.merge ? "Resolve changes" : "Git busy";
+  if (!data.origin || !data.supported) return "Local only";
+  if (data.behind)
+    return canGetLatest(data) ? "Get latest" : "Updates available";
+  if (
+    data.changes.some(canCommitDocument) ||
+    data.ahead ||
+    (data.head && !data.tip)
+  )
+    return "Publish";
+  return checked ?? "Check for updates";
+}
+
+export function syncStatus(project: GitStatus, includeLocal = true) {
   const { ahead, behind, branch, tip, head, busy, supported, origin } = project;
   if (busy)
     return project.merge ? "Merge in progress" : "Git operation in progress";
@@ -66,72 +167,10 @@ export function syncStatus(project: Project) {
     [
       behind && `↓ ${behind} incoming`,
       ahead && `↑ ${ahead} outgoing`,
-      project.dirty && "Uncommitted changes",
+      includeLocal && project.dirty && "Uncommitted changes",
     ]
       .filter(Boolean)
-      .join(" · ") || "Up to date"
-  );
-}
-
-export function SyncControls({
-  project: data,
-  compact,
-  locked,
-  act,
-}: {
-  project: Project;
-  compact?: boolean;
-  locked: boolean;
-  act: (action: SyncAction) => void;
-}) {
-  const unavailable = !data.supported || !data.head || data.busy;
-  return (
-    <div
-      className="md-version-actions"
-      role="group"
-      aria-label={`Sync ${data.branch}`}
-    >
-      <button
-        title="Check for updates"
-        aria-label={compact ? "Check for updates" : undefined}
-        disabled={!data.origin}
-        onClick={() => act("fetch")}
-      >
-        <RefreshCw /> {!compact && "Check for updates"}
-      </button>
-      <button
-        title={
-          locked || data.dirty
-            ? "Finish reviewing proposals, save drafts and commit or move local changes before pulling"
-            : `Pull from origin/${data.branch}`
-        }
-        aria-label={compact ? `Pull · ${data.behind} incoming` : undefined}
-        data-pending={data.behind > 0}
-        disabled={unavailable || !data.behind || locked || data.dirty}
-        onClick={() => act("update")}
-      >
-        <ArrowDown /> {compact ? data.behind : "Pull"}
-      </button>
-      <button
-        title={
-          data.behind
-            ? "Pull incoming changes before pushing"
-            : `Push committed changes to origin/${data.branch}`
-        }
-        aria-label={
-          compact
-            ? `Push · ${data.tip ? `${data.ahead} outgoing` : "no matching branch fetched"}`
-            : undefined
-        }
-        data-pending={
-          data.ahead > 0 || (!data.tip && !!data.head && data.supported)
-        }
-        disabled={unavailable || !!data.behind || (!!data.tip && !data.ahead)}
-        onClick={() => act("publish")}
-      >
-        <ArrowUp /> {compact ? (data.tip ? data.ahead : "–") : "Push"}
-      </button>
-    </div>
+      .join(" · ") || "No pending commits locally"
   );
 }
 
@@ -182,9 +221,10 @@ export function teamTree(team: Team, draft?: string) {
   const authors = new Map<string, Commit>();
   const changed = new Map<string, string>();
   const counts = new Map<string, number>();
-  for (const entry of [...project.incoming, ...project.activity])
-    for (const path of entry.paths)
-      if (!authors.has(path)) authors.set(path, entry);
+  if (hasMultipleAuthors(project))
+    for (const entry of [...project.incoming, ...project.activity])
+      for (const path of entry.paths)
+        if (!authors.has(path)) authors.set(path, entry);
   for (const entry of project.incoming)
     for (const path of entry.paths) changed.set(path, "Incoming version");
   for (const entry of project.outgoing)
@@ -215,10 +255,18 @@ export function FileBadge({ tree, path }: { tree: TeamTree; path: string }) {
   ]
     .filter(Boolean)
     .join("\n");
-  if (!title) return null;
+  const Indicator =
+    status === "Conflicting changes"
+      ? TriangleAlert
+      : status === "Incoming version"
+        ? ArrowDown
+        : status === "Not yet published"
+          ? ArrowUp
+          : undefined;
+  if (!last && !Indicator) return null;
   return (
     <small className="md-version-mark" title={title} aria-label={title}>
-      {status && <i aria-hidden="true" />}
+      {Indicator && <Indicator />}
       {last && (
         <Avatar author={last.author} profile={tree.profiles[last.hash]} />
       )}
