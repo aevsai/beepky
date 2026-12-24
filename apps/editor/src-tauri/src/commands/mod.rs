@@ -280,6 +280,19 @@ pub async fn save_destination(
 }
 
 #[tauri::command]
+pub async fn file_icon_header(
+    store: State<'_, FolderStore>,
+    id: String,
+    path: String,
+) -> Result<Option<String>, String> {
+    document(&path)?;
+    store
+        .file_icon_header(id, path)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn file_title(
     store: State<'_, FolderStore>,
     id: String,

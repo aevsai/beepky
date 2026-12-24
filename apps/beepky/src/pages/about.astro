@@ -1,0 +1,56 @@
+---
+import Site from '../Marketing.astro';
+import { Download } from 'lucide-react';
+import { features } from '../features';
+import { glyph } from '../../../editor/src/page-icons';
+const questions = [
+  ['Where are my notes stored?', 'In the files you open on your device. Beepky works with .md, .markdown, .mdx and .csv files. MDX opens in Source mode. You can keep using your file manager and other editors.'],
+  ['Do I need an account?', 'No. Opening, editing, and saving files work offline. Connecting to GitHub or an assistant is optional.'],
+  ['Can I use Beepky with my team?', 'Yes, if your team shares a Git repository. Save a version locally, review incoming changes, and choose when to publish. It’s version history, not live co-editing.'],
+  ['Can my AI assistant read my drafts?', 'An MCP client can read saved files in the folder you connect. On macOS and Linux, it can also read the open file’s unsaved edits by default. You can pause live access from File actions. Only you can accept and save proposed changes.'],
+  ['Which platforms does Beepky support?', 'Beepky runs on Apple silicon Macs. Experimental builds are available for Windows x64 and Debian-based Linux on amd64. iOS and Android are planned.'],
+];
+---
+<Site title="Desktop editor">
+  <section class="intro" aria-labelledby="title">
+    <h1 id="title">Markdown, <mark>anywhere.</mark></h1>
+    <p>A source-available editor for the files you already have.</p>
+    <button class="key sunny" aria-haspopup="dialog" aria-controls="downloads">Download Beepky <Download size={20} aria-hidden="true"/></button>
+    <small>For macOS, Windows and Linux.</small>
+    <noscript><a href="https://github.com/aevsai/beepky/releases">Download installers from GitHub</a></noscript>
+  </section>
+  <ul id="features" aria-label="Feature screenshots">
+    {features.map(({ icon, title, src, alt }, index) => {
+      const { Icon, color } = glyph(icon)!;
+      return <li>
+      <button aria-pressed={index === 0} aria-controls="screenshot" data-src={src} data-alt={alt}>
+        <span class="feature-icon" style={{ '--accent': color }}><Icon size={26} aria-hidden="true"/></span>{title}
+      </button>
+    </li>})}
+  </ul>
+  <a id="screenshot" class="screenshot" href={features[0].src} title="Open full-size screenshot">
+    <img src={features[0].src} fetchpriority="high" alt={features[0].alt} />
+  </a>
+  <section id="use-cases" class="links" aria-label="Use cases">
+    <a href="/use-cases/documentation-as-code/">Documentation as code</a>
+    <a href="/use-cases/blogs-as-code/">Blogs as code</a>
+    <a href="/use-cases/claude/">Plan a post with Claude</a>
+    <a href="/use-cases/codex/">Update docs with Codex</a>
+  </section>
+  <section id="faq">
+    <h2>Good to know<span>.</span></h2>
+    {questions.map(([question, answer])=> <details><summary>{question}</summary><p>{answer}</p></details>)}
+  </section>
+</Site>
+<script>
+  const link = document.querySelector<HTMLAnchorElement>('#screenshot')!;
+  const image = link.querySelector('img')!;
+  const buttons = document.querySelectorAll<HTMLButtonElement>('#features button');
+  for (const button of buttons) {
+    button.onclick = () => {
+      buttons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+      image.alt = button.dataset.alt!;
+      link.href = image.src = button.dataset.src!;
+    };
+  }
+</script>

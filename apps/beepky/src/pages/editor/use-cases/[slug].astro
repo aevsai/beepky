@@ -1,0 +1,10 @@
+---
+import Editor from '../../index.astro';
+
+export function getStaticPaths() {
+  return Object.keys(import.meta.glob('../../use-cases/*.md')).map(path => ({
+    params: { slug: path.split('/').pop()!.slice(0, -3) },
+  }));
+}
+---
+<Editor />

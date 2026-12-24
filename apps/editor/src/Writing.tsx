@@ -1,15 +1,41 @@
 import { SelectField } from "@beepky/ui/select";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { Image as Photo } from "lucide-react";
 import type { RichEditorInstance } from "@beepky/ui/rich-editor";
+import { glyph, pageColors } from "./page-icons";
 import "./writing.css";
 
 export const defaultWriting = {
   typeface: "Inter",
   paper: "Plain",
   spacing: "Comfortable",
+  accent: "Auto",
 };
 export type Writing = typeof defaultWriting;
+
+const accents = new Map(
+  Object.entries(pageColors).map(([name, color]) => [
+    name[0].toUpperCase() + name.slice(1),
+    color,
+  ]),
+);
+
+export function writingAttributes(style: Writing, pageIcon?: string) {
+  const { typeface, paper, spacing, accent } = style;
+  const color =
+    accent === "Auto" ? "var(--icon-accent, #efa51a)" : accents.get(accent);
+  return {
+    "data-typeface": typeface,
+    "data-paper": paper,
+    "data-spacing": spacing,
+    "data-accent": color ? accent : undefined,
+    style: {
+      "--icon-accent": pageIcon ? glyph(pageIcon)?.color : undefined,
+      "--link-accent": color,
+    } as CSSProperties,
+  };
+}
+
 const presets: Record<string, string[]> = {
   Default: ["Inter", "Plain", "Comfortable"],
   Manuscript: ["Times New Roman", "Warm", "Spacious"],
@@ -66,11 +92,9 @@ export function WritingOptions({
     <>
       <div
         className="md-note-paper writing-sample"
-        data-typeface={typeface}
-        data-paper={paper}
-        data-spacing={spacing}
+        {...writingAttributes(value)}
       >
-        A quiet morning at the station.
+        A quiet morning at <u>the station</u>.
         <br />
         The first train arrives at seven.
       </div>
@@ -81,21 +105,25 @@ export function WritingOptions({
         (key) => {
           if (presets[key]) {
             const [typeface, paper, spacing] = presets[key];
-            change({ typeface, paper, spacing });
+            change({ ...value, typeface, paper, spacing });
           }
         },
       )}
       {field("Typeface", typeface, typefaces, (typeface) =>
-        change({ typeface, paper, spacing }),
+        change({ ...value, typeface }),
       )}
-      {field("Paper", paper, papers, (paper) =>
-        change({ typeface, paper, spacing }),
-      )}
+      {field("Paper", paper, papers, (paper) => change({ ...value, paper }))}
       {field(
         "Spacing",
         spacing,
         ["Compact", "Comfortable", "Spacious"],
-        (spacing) => change({ typeface, paper, spacing }),
+        (spacing) => change({ ...value, spacing }),
+      )}
+      {field(
+        "Accent color",
+        value.accent,
+        ["Auto", "None", ...accents.keys()],
+        (accent) => change({ ...value, accent }),
       )}
     </>
   );

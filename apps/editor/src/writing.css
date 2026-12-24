@@ -102,6 +102,17 @@
 [data-spacing="Spacious"] .md-prose {
   --leading: calc(var(--type-body-line) + 6px);
 }
+.md-app[data-accent] .md-prose :is(.rich-editor-surface, .sticky-sheet) a,
+.writing-sample[data-accent] u {
+  font-weight: 600;
+  text-decoration-color: var(--link-accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.md-app[data-accent] .md-prose :is(.rich-editor-surface, .sticky-sheet)
+  a:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--link-accent) 24%, transparent);
+}
 .md-app .md-prose:not(.md-csv) .rich-editor-surface {
   font-family: var(--writing-font, var(--font-body));
   line-height: var(--leading, var(--type-body-line));

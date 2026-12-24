@@ -19,6 +19,7 @@ export type Note = {
   created: number;
   position?: { x?: number; y: number };
   pinned?: boolean;
+  pinnedLocation?: string;
 };
 export function newNote(
   scope: Note["scope"],
@@ -130,7 +131,7 @@ export function Paper({
           if (event.newState !== "open") return;
           const menu = event.currentTarget;
           const rect = menu.previousElementSibling!.getBoundingClientRect();
-          menu.style.top = `${Math.max(6, Math.min(rect.bottom, window.innerHeight - 242))}px`;
+          menu.style.top = `${Math.max(6, Math.min(rect.bottom, window.innerHeight - 272))}px`;
           menu.style.right = `${Math.max(6, Math.min(window.innerWidth - rect.right, window.innerWidth - 230))}px`;
         }}
         onClick={(event) => {

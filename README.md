@@ -14,7 +14,8 @@
 
 
 <p align="center">
-  <a href="https://beepky.app/#features"><strong>Features</strong></a> ·
+  <a href="https://beepky.app/"><strong>Open web editor</strong></a> ·
+  <a href="https://beepky.app/about/#features">Features</a> ·
   <a href="docs/editor.md">Editor guide</a> ·
   <a href="https://github.com/aevsai/beepky/issues">Issues</a> ·
   <a href="LICENSE">License</a>
@@ -24,6 +25,18 @@
   <source media="(prefers-color-scheme: dark)" srcset="apps/beepky/public/screens/book.webp">
   <img src="apps/beepky/public/screens/folders.webp" width="100%" alt="Beepky editing Sunset walk, a Markdown travel journal with a checklist, navigation on the left, and a heading outline on the right">
 </picture>
+
+## Edit in your browser
+
+Open [beepky.app](https://beepky.app/) in the built-in **Beepky** location with `README.md` and the **Features** and **Use cases** folders. Click the location name to reopen its README. Choose **File actions (⋯) → Open file** for a single document or **+** beside **Locations** to add a folder. Desktop Chrome and Edge can save directly to disk. Other browsers can open copies and download edits. Locations stay connected for this tab only; reconnect after refreshing. Save before closing. Beepky does not upload the folder or store a backup.
+
+**Page icons:** In the browser or desktop editor, choose **File actions (⋯) → Page icon** or click an existing icon beside the heading. Pick an emoji, a color and symbol, or a PNG, JPEG or WebP. Save the Markdown file to keep the icon with it. Beepky uses a YAML field such as `beepky-icon: "book:purple"`; uploaded images become small embedded PNGs. The icon is part of the file, including shared copies.
+
+**Link accents:** Choose **Settings → Writing → Accent color** in the browser or desktop editor. **Auto** matches the page icon’s background, or uses gold for pages without a colored icon. Pick a fixed color or **None** for standard links. Like paper and typeface, this preference can be overridden for a location or file and doesn’t change the Markdown.
+
+Built-in guides have permanent [editor URLs](https://beepky.app/editor/use-cases/what-is-git/). Click an outline heading to link to that section. Back and Forward also work for local files, but their addresses use random IDs that only work in the current tab until reload or disconnection. Copying an editor URL never includes unsaved edits.
+
+**Share** sends a copy of the current draft, including unsaved edits and metadata, not the folder or linked images. Small files can also become snapshot links. The filename and text are encoded in the URL fragment, not encrypted. Anyone with the link can read it, and it may appear in browser history. Links cannot be revoked and do not sync later edits. For sensitive documents, use a trusted file transfer instead.
 
 ## Download Beepky
 
@@ -117,7 +130,7 @@ The Library opens as a drawer on narrow screens. At 600 points and wider it sits
 
 The [Mac](https://beepky.app/download/mac), [Windows](https://beepky.app/download/windows), and [Linux](https://beepky.app/download/linux) links redirect to the newest stable release with an installer for that platform on GitHub. Cloudflare caches release metadata for five minutes. No build variable or site rebuild is needed when publishing a release.
 
-Production builds use [PostHog US project 836942](https://us.posthog.com/project/836942). Only after opt-in does the site send page views and download clicks, never editor content or session replay. Cookie settings lets visitors withdraw consent and clears the visitor and session IDs. Analytics is off by default in development. To disable it in a build, set `PUBLIC_POSTHOG_PROJECT_TOKEN` to an empty string. To use a different project, set its public `phc_…` token and `PUBLIC_POSTHOG_REGION` (`us` or `eu`) at build time.
+The web editor has no analytics. The About and guide pages in production use [PostHog US project 836942](https://us.posthog.com/project/836942). Only after opt-in does the site send page views and download clicks, never editor content or session replay. Cookie settings lets visitors withdraw consent and clears the visitor and session IDs. Analytics is off by default in development. To disable it in a build, set `PUBLIC_POSTHOG_PROJECT_TOKEN` to an empty string. To use a different project, set its public `phc_…` token and `PUBLIC_POSTHOG_REGION` (`us` or `eu`) at build time.
 
 Cloudflare Workers Static Assets serves `apps/beepky/dist` at `beepky.app`. For Workers Builds, connect `aevsai/beepky`, select `main`, and keep the repository root as the working directory. Use `pnpm build:beepky` for the build command (the default `pnpm build` builds the desktop app) and `npx wrangler@4.99.0 deploy` for the deploy command. No signing credentials or app secrets are needed. Keep production deployments restricted to `main`.
 

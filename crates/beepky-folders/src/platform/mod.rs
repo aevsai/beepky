@@ -720,10 +720,28 @@ fn write_at(dir: &File, name: &str, body: &str, expected: Option<&str>) -> io::R
 fn version(body: &str) -> String {
     format!("{:x}", Sha256::digest(body))
 }
-pub fn page_title(file: impl Read) -> Option<String> {
+// A 64px PNG icon can push the title beyond the usual 4 KiB preview.
+fn page_prefix(mut file: impl Read) -> io::Result<String> {
     let mut prefix = Vec::new();
-    file.take(4096).read_to_end(&mut prefix).ok()?;
+    file.by_ref().take(4096).read_to_end(&mut prefix)?;
     let text = String::from_utf8_lossy(&prefix);
+    if prefix.len() == 4096
+        && text
+            .trim_start_matches('\u{feff}')
+            .trim_start()
+            .starts_with("---")
+        && !text
+            .lines()
+            .skip(1)
+            .any(|line| matches!(line.trim_end(), "---" | "..."))
+    {
+        file.take(32 * 1024 - 4096).read_to_end(&mut prefix)?;
+    }
+    Ok(String::from_utf8_lossy(&prefix).into_owned())
+}
+
+pub fn page_title(file: impl Read) -> Option<String> {
+    let text = page_prefix(file).ok()?;
     let mut lines = text
         .trim_start_matches('\u{feff}')
         .lines()
@@ -893,6 +911,32 @@ impl FolderStore {
                 return Err(io::Error::other("Image exceeds 10 MiB"));
             }
             Ok(bytes)
+        })
+        .await
+    }
+
+    pub async fn file_icon_header(&self, id: String, path: String) -> io::Result<Option<String>> {
+        let store = self.clone();
+        run(move || {
+            let root = store.folder(&id, Some(&path))?;
+            let (dir, name) = root.parent(&path)?;
+            let text = page_prefix(child(&dir.dir, name, false)?)?;
+            let Some((opening, body)) = text.split_once('\n') else {
+                return Ok(None);
+            };
+            if opening.trim_start_matches('\u{feff}').trim() != "---" {
+                return Ok(None);
+            }
+            let mut has_icon = false;
+            let mut end = opening.len() + 1;
+            for line in body.split_inclusive('\n') {
+                end += line.len();
+                has_icon |= line.starts_with("beepky-icon:");
+                if matches!(line.trim_end(), "---" | "...") {
+                    return Ok(has_icon.then(|| text[..end].to_owned()));
+                }
+            }
+            Ok(None)
         })
         .await
     }

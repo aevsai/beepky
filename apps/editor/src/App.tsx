@@ -32,8 +32,10 @@ import { FileImageLoader } from "@beepky/ui/rich-editor";
 import { isCsv } from "@beepky/ui/csv";
 import { AskAgent } from "./AskAgent";
 import { attachNotes } from "./Sticky";
-import { dateKey, type StickyScope } from "./Notes";
+import { dateKey, useStickies } from "./Notes";
 import { blankCsv, DocumentEditor, isMdx } from "./DocumentEditor";
+import { usePageIcon } from "./Metadata";
+import { writingAttributes } from "./Writing";
 import { SearchDialog, type SearchMode } from "./SearchDialog";
 import { GitDialog, type GitRequest } from "./GitDialog";
 import {
@@ -258,7 +260,6 @@ export function App() {
   const [temporary, setTemporary] = useState(
     () => `draft:${crypto.randomUUID()}`,
   );
-  const [stickies, showStickies] = useState<StickyScope>();
   const welcome = useWelcomeNote("desktop");
   const [template, setTemplate] = useState(welcome);
   const [draft, setDraft] = useState(template?.content ?? "");
@@ -275,6 +276,7 @@ export function App() {
     : (origin?.name ?? template?.name ?? "Untitled");
   const newCsv = !file && !origin?.name && isCsv(name);
   const current = file && fullPath(file);
+  const pageIcon = usePageIcon(isCsv(name) ? "" : draft);
   const shortcutEnabled = useRef(false);
   useEffect(() => {
     const enabled = workspace.captureShortcut;
@@ -857,6 +859,7 @@ export function App() {
       ? (locations.find((item) => item.id === origin?.beside.root.id) ??
         locations[0])
       : undefined);
+  const stickies = useStickies(location?.path, noteRoot?.path);
   function daily(root: Location) {
     const date = dateKey(new Date());
     void run(async () => {
@@ -1078,9 +1081,7 @@ export function App() {
       data-small={small}
       data-size={workspace.size}
       data-width={workspace.width}
-      data-typeface={writing.typeface}
-      data-paper={writing.paper}
-      data-spacing={writing.spacing}
+      {...writingAttributes(writing, pageIcon)}
       aria-busy={busy}
     >
       <div
@@ -1170,6 +1171,7 @@ export function App() {
             nav={{
               disclosure,
               current,
+              currentIcon: pageIcon,
               reveal,
               clearReveal: () => setReveal(undefined),
               reconnect: (root) => void run(() => addLocation(root)),
@@ -1194,12 +1196,11 @@ export function App() {
         <FileImageLoader.Provider value={loadImage}>
           <DocumentEditor
             key={session}
+            pageIcon={pageIcon}
             position={file && readingPosition(file)}
             notes={{
               document: current ?? temporary,
-              workspace: noteRoot?.path,
-              scope: stickies,
-              show: showStickies,
+              ...stickies,
               export: exportNote,
               fail: setError,
             }}
@@ -1238,6 +1239,7 @@ export function App() {
                 <PageNavigation
                   disclosure={disclosure}
                   book={book}
+                  currentIcon={pageIcon}
                   team={tree}
                   history={activity}
                   open={(target) => void run(() => open(target))}

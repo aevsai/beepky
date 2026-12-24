@@ -12,7 +12,7 @@
 .md-prose:has(> .note-margin) > .rich-editor {
   min-width: 0;
 }
-.md-page .md-prose:has(> .note-margin) > :not(.note-margin, .note-marker),
+.md-page .md-prose:has(> .note-margin) > :not(.note-margin, .note-marker, .sticky-sheet),
 .md-page .md-body[data-margin-source] > :is(textarea, .md-source-match),
 .md-page .md-body[data-margin-source]::before {
   grid-area: 1 / 2;
@@ -134,8 +134,18 @@
 .sticky-sheet + .sticky-sheet {
   margin-top: -16px;
 }
-.sticky-sheet:nth-child(even) {
+.sticky-sheet:nth-child(even of .sticky-sheet) {
   rotate: calc(-1 * var(--tilt));
+}
+.md-prose > .sticky-sheet {
+  grid-column: 2;
+  --tilt: -1.5deg;
+  margin: 32px auto 0;
+}
+.sticky-sheet[data-typeface],
+.md-app .sticky-chain .sticky-sheet textarea {
+  font: 17px/23px var(--writing-font, var(--font-body));
+  overflow-wrap: anywhere;
 }
 .md-app .sticky-chain .sticky-sheet textarea {
   display: block;
@@ -152,8 +162,6 @@
   background: transparent;
   color: inherit;
   caret-color: currentColor;
-  font: 17px/23px var(--writing-font, var(--font-body));
-  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 .chain-controls {

@@ -9,7 +9,12 @@ import {
 } from "react";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
 import { common, createLowlight } from "lowlight";
-import { MIN_OUTLINE_ITEMS, OutlineSlot } from "@beepky/ui/document-outline";
+import {
+  headingAnchors,
+  headingSlug,
+  MIN_OUTLINE_ITEMS,
+  OutlineSlot,
+} from "@beepky/ui/document-outline";
 import { mermaidNodeView } from "@beepky/ui/mermaid-code-block";
 import { csvTable, isCsv } from "@beepky/ui/csv";
 import { CsvEditor } from "@beepky/ui/csv-editor";
@@ -27,6 +32,7 @@ import {
   Save,
   Search,
   Settings2,
+  Smile,
   StickyNote,
   Table2,
 } from "lucide-react";
@@ -34,6 +40,7 @@ import { SelectionFiles, Stickies, type NoteTools } from "./Notes";
 import { usePhotoFrames, useWritingFocus } from "./Writing";
 import { FindBar } from "./FindBar";
 import { Metadata } from "./Metadata";
+import { PageIcon, PageIconDialog } from "./PageIcon";
 import { Formatting } from "./Formatting";
 import {
   markdownHeadings,
@@ -127,19 +134,21 @@ function SourceOutline({
 }: {
   value: string;
   register: Ref<HTMLElement>;
-  jump: (offset: number) => void;
+  jump: (offset: number, anchor: string) => void;
 }) {
   const headings = markdownHeadings(value);
   if (headings.length < MIN_OUTLINE_ITEMS) return null;
   const first = Math.min(...headings.map((item) => item.level));
   return (
     <nav ref={register} aria-label="Table of contents">
-      {headings.map(({ text, level, offset }) => (
+      {headings.map(({ text, level, offset }, index) => (
         <button
           key={offset}
           title={text}
           style={{ paddingLeft: 12 + (level - first) * 12 }}
-          onClick={() => jump(offset)}
+          onClick={() =>
+            jump(offset, headingAnchors(headings.map((h) => h.text))[index])
+          }
         >
           <span>{text}</span>
         </button>
@@ -302,6 +311,7 @@ type DocumentActions = {
 /** Key by opened document, not by save version, to isolate selection and undo. */
 export function DocumentEditor({
   name,
+  pageIcon,
   notes,
   newCsv,
   value,
@@ -322,9 +332,11 @@ export function DocumentEditor({
   outlinePreference,
   findRequest,
   onLink,
+  onHeading,
   jump,
 }: {
   name: string;
+  pageIcon?: string;
   notes?: NoteTools;
   newCsv?: boolean;
   value: string;
@@ -345,6 +357,7 @@ export function DocumentEditor({
   outlinePreference?: { visible: boolean; change: (visible: boolean) => void };
   findRequest?: { query?: string };
   onLink?: (href: string, wiki?: string) => void;
+  onHeading?: (anchor: string) => void;
   jump?: { anchor: string };
 }) {
   const csv = isCsv(name);
@@ -371,7 +384,12 @@ export function DocumentEditor({
   useWritingFocus(writing, focus);
   const photoTools = usePhotoFrames(notes?.document);
   const [find, setFind] = useState(findRequest);
-  const [metadata, setMetadata] = useState(false);
+  const [inspector, setInspector] = useState<"metadata" | "icon">();
+  function applyMetadata(next: string) {
+    if (!mdx) setRich(richSource(next));
+    onChange(next);
+    setInspector(undefined);
+  }
   const [inTable, setInTable] = useState(false);
   const menuId = useId();
   const sourceTop = useRef<number | undefined>(undefined);
@@ -420,28 +438,37 @@ export function DocumentEditor({
   useEffect(() => {
     if (findRequest) setFind(findRequest);
   }, [findRequest]);
+  function jumpToSource(offset: number) {
+    if (!area) return;
+    area.focus({ preventScroll: true });
+    area.setSelectionRange(offset, offset);
+    const line = area.value.slice(0, offset).split("\n").length - 1;
+    const scroller = sourceMargin ? area.parentElement! : area;
+    scroller.scrollTop = line * parseFloat(getComputedStyle(area).lineHeight);
+  }
   useEffect(() => {
     if (!jump) return;
     const frame = requestAnimationFrame(() => {
+      if (source && area) {
+        const headings = markdownHeadings(area.value);
+        const anchors = headingAnchors(headings.map((h) => h.text));
+        const heading = headings[anchors.indexOf(headingSlug(jump.anchor))];
+        if (!jump.anchor || heading) jumpToSource(heading?.offset ?? 0);
+        return;
+      }
       const headings = page.current?.querySelectorAll<HTMLElement>(
         ".tiptap :is(h1,h2,h3,h4,h5,h6)",
       );
-      const slug = (text: string) =>
-        text
-          .trim()
-          .toLowerCase()
-          .replace(/[^\p{L}\p{N}\s_-]/gu, "")
-          .replace(/\s+/g, "-");
-      const seen = new Map<string, number>();
-      for (const heading of Array.from(headings ?? [])) {
-        const name = slug(heading.textContent ?? "");
-        const count = seen.get(name) ?? 0;
-        seen.set(name, count + 1);
-        if ((count ? `${name}-${count}` : name) === slug(jump.anchor)) {
-          heading.scrollIntoView({ block: "start" });
-          break;
-        }
+      if (!jump.anchor) {
+        page.current?.querySelector(".md-prose")?.scrollTo(0, 0);
+        return;
       }
+      const anchors = headingAnchors(
+        Array.from(headings ?? [], (heading) => heading.textContent ?? ""),
+      );
+      headings?.[anchors.indexOf(headingSlug(jump.anchor))]?.scrollIntoView({
+        block: "start",
+      });
     });
     return () => cancelAnimationFrame(frame);
   }, [jump]);
@@ -466,6 +493,15 @@ export function DocumentEditor({
         data-table-tools={!compact || undefined}
       >
         <header data-tauri-drag-region>
+          {source && pageIcon && !review && !find && (
+            <button
+              aria-label="Change page icon"
+              aria-haspopup="dialog"
+              onClick={() => setInspector("icon")}
+            >
+              <PageIcon icon={pageIcon} />
+            </button>
+          )}
           {breadcrumbs ?? (
             <strong title={title ?? name} data-tauri-drag-region>
               {name}
@@ -556,8 +592,16 @@ export function DocumentEditor({
                   Source
                 </button>
               )}
+              {!csv && !compact && (
+                <button
+                  aria-haspopup="dialog"
+                  onClick={() => setInspector("icon")}
+                >
+                  <Smile /> Page icon…
+                </button>
+              )}
               {!csv && (
-                <button onClick={() => setMetadata(true)}>
+                <button onClick={() => setInspector("metadata")}>
                   <FileSliders />
                   Metadata…
                 </button>
@@ -757,11 +801,23 @@ export function DocumentEditor({
                 else onLink?.(href);
               }}
             >
+              {pageIcon && !review && (
+                <button
+                  className="md-heading-icon"
+                  aria-label="Change page icon"
+                  title="Change page icon"
+                  aria-haspopup="dialog"
+                  onClick={() => setInspector("icon")}
+                >
+                  <PageIcon icon={pageIcon} />
+                </button>
+              )}
               <OutlineSlot.Provider
                 value={{
                   container: outline,
                   register: setContents,
                   visible,
+                  onNavigate: onHeading,
                 }}
               >
                 <RichEditor
@@ -806,15 +862,9 @@ export function DocumentEditor({
               <SourceOutline
                 value={value}
                 register={setContents}
-                jump={(offset) => {
-                  const field = area!;
-                  field.focus({ preventScroll: true });
-                  field.setSelectionRange(offset, offset);
-                  const line =
-                    field.value.slice(0, offset).split("\n").length - 1;
-                  const scroller = sourceMargin ? field.parentElement! : field;
-                  scroller.scrollTop =
-                    line * parseFloat(getComputedStyle(field).lineHeight);
+                jump={(offset, anchor) => {
+                  jumpToSource(offset);
+                  onHeading?.(anchor);
                 }}
               />
             )}
@@ -833,15 +883,19 @@ export function DocumentEditor({
           )}
         </div>
       </section>
-      {metadata && (
+      {inspector === "metadata" && (
         <Metadata
           value={value}
-          close={() => setMetadata(false)}
-          apply={(next) => {
-            if (!mdx) setRich(richSource(next));
-            onChange(next);
-            setMetadata(false);
-          }}
+          close={() => setInspector(undefined)}
+          apply={applyMetadata}
+        />
+      )}
+      {inspector === "icon" && (
+        <PageIconDialog
+          value={value}
+          icon={pageIcon}
+          close={() => setInspector(undefined)}
+          apply={applyMetadata}
         />
       )}
     </FileImageTools.Provider>

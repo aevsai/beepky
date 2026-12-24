@@ -40,27 +40,27 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
     shared.set(id, result);
     return result;
   }
-  const folders = new Map<string, Promise<Entry[]>>();
-  const titles = new Map<string, Promise<string | null>>();
-  function directory(id: string, path: string) {
-    const key = `${id}/${path}`;
-    const pending = folders.get(key);
-    if (pending) return pending;
-    const result = location<{ entries: Entry[] }>({
-      action: "list",
-      id,
-      path: path ? path.split("/") : [],
-    })
-      .then(({ entries }) => entries)
-      .catch((cause) => {
-        folders.delete(key);
-        throw cause;
-      });
-    if (folders.size >= 100) folders.delete(folders.keys().next().value!);
-    folders.set(key, result);
-    return result;
-  }
   return {
+    ...folderLibrary(roots, {
+      async entries(id, path) {
+        const result = await location<{ entries: Entry[] }>({
+          action: "list",
+          id,
+          path: path ? path.split("/") : [],
+        });
+        return result.entries;
+      },
+      title: (id, path) =>
+        location({ action: "title", id, path: path.split("/") }),
+      match: (id, path, query, titles) =>
+        location({
+          action: "match",
+          id,
+          path: path.split("/"),
+          query,
+          titles,
+        }),
+    }),
     sharedAuthors,
     async author(id, path) {
       if (!(await sharedAuthors(id))) return;
@@ -89,6 +89,39 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
       for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
       return bytes.buffer;
     },
+  };
+}
+
+// Browser and mobile folders share bounded search, wiki resolution and lazy titles.
+export function folderLibrary(
+  roots: MobileRoot[],
+  files: {
+    entries: (id: string, path: string) => Promise<Entry[]>;
+    title: LibrarySource["title"];
+    match: (
+      id: string,
+      path: string,
+      query: string,
+      titles?: boolean,
+    ) => Promise<{ snippet?: string; title?: string }>;
+  },
+): Omit<LibrarySource, "image"> {
+  const { match: matchText } = files;
+  const folders = new Map<string, Promise<Entry[]>>();
+  const titles = new Map<string, Promise<string | null>>();
+  function directory(id: string, path: string) {
+    const key = `${id}/${path}`;
+    const pending = folders.get(key);
+    if (pending) return pending;
+    const result = files.entries(id, path).catch((cause) => {
+      folders.delete(key);
+      throw cause;
+    });
+    if (folders.size >= 100) folders.delete(folders.keys().next().value!);
+    folders.set(key, result);
+    return result;
+  }
+  return {
     async search({ id, query, files, titles, wikiFrom, signal }) {
       const remote = roots.find((root) => root.id === id)?.branch;
       if (remote && !files)
@@ -151,16 +184,7 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
               if (matches) listing.entries.push({ path, directory: false });
             } else {
               try {
-                const match = await location<{
-                  snippet?: string;
-                  title?: string;
-                }>({
-                  action: "match",
-                  id,
-                  path: path.split("/"),
-                  query,
-                  titles,
-                });
+                const match = await matchText(id, path, query, titles);
                 if (match.snippet)
                   listing.entries.push({
                     path,
@@ -187,11 +211,7 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
       const key = `${id}/${path}`;
       const pending = titles.get(key);
       if (pending) return pending;
-      const result = location<string | null>({
-        action: "title",
-        id,
-        path: path.split("/"),
-      }).catch((cause) => {
+      const result = files.title(id, path).catch((cause) => {
         titles.delete(key);
         throw cause;
       });

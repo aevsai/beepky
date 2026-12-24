@@ -9,11 +9,9 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
-import {
-  LocationIcon,
-  locationEmoji,
-  locationLogo,
-} from "@beepky/ui/location-icon";
+import { LocationIcon } from "@beepky/ui/location-icon";
+import { IconOptions, PageIcon } from "./PageIcon";
+import { readPageIcon } from "./Metadata";
 import { invoke } from "@tauri-apps/api/core";
 import type { useUpdater } from "./useUpdater";
 import { isCsv } from "@beepky/ui/csv";
@@ -53,7 +51,7 @@ import {
   ListTree,
   Plus,
 } from "@beepky/ui/icons";
-import { ImagePlus, Plug, Unplug, X } from "lucide-react";
+import { Plug, Unplug, X } from "lucide-react";
 
 const platform = import.meta.env.TAURI_ENV_PLATFORM ?? "darwin";
 export const mac = platform === "darwin";
@@ -97,7 +95,7 @@ export const defaultWorkspace = {
   updates: "Check automatically",
   stream: "Stable",
 };
-type Workspace = typeof defaultWorkspace;
+export type Workspace = typeof defaultWorkspace;
 type Update = (values: Partial<Workspace>) => void;
 
 // Only rebind references to this exact folder, never loose-file grants beneath it.
@@ -152,19 +150,20 @@ export function withoutLocation(workspace: Workspace, id: string) {
 
 export function useWorkspace(
   pageKey = fullPath,
-  hideEmpty = defaultWorkspace.hideEmpty,
+  defaults: Partial<Workspace> = {},
+  persisted?: (workspace: Workspace) => Partial<Workspace>,
 ) {
   const [workspace, set] = useState<Workspace>(() => {
     try {
       const stored = JSON.parse(localStorage.getItem("workspace") ?? "{}");
       return {
         ...defaultWorkspace,
-        hideEmpty,
+        ...defaults,
         ...stored,
         sidebar: window.innerWidth >= 760 && !!stored.sidebar,
       };
     } catch {
-      return defaultWorkspace;
+      return { ...defaultWorkspace, ...defaults };
     }
   });
   // Only legacy desktop folder entries used UUIDs. Loose files and mobile
@@ -216,13 +215,16 @@ export function useWorkspace(
   }, [scheme, light, dark]);
   useEffect(() => {
     try {
-      localStorage.setItem("workspace", JSON.stringify(workspace));
+      localStorage.setItem(
+        "workspace",
+        JSON.stringify(persisted ? persisted(workspace) : workspace),
+      );
     } catch {
       window.alert(
         "Could not save workspace preferences. Check local storage or remove a location logo.",
       );
     }
-  }, [workspace]);
+  }, [workspace, persisted]);
   const update: Update = (values) =>
     set((current) => ({ ...current, ...values }));
   const setExpanded = useCallback((key: string, open: boolean) => {
@@ -300,15 +302,15 @@ export function writingStyle(
   locationPath?: string,
   documentPath?: string,
 ): Writing {
-  const { typeface, paper, spacing } = workspace;
-  return (
-    (documentPath && workspace.pageStyles[documentPath]) ||
-    (locationPath && workspace.locationStyles[locationPath]) || {
-      typeface,
-      paper,
-      spacing,
-    }
-  );
+  const { typeface, paper, spacing, accent } = workspace;
+  return {
+    typeface,
+    paper,
+    spacing,
+    accent,
+    ...(locationPath && workspace.locationStyles[locationPath]),
+    ...(documentPath && workspace.pageStyles[documentPath]),
+  };
 }
 
 function WritingSettings({
@@ -410,6 +412,7 @@ export function Settings({
   icon,
   version,
   updater,
+  writingEnabled = !!updater,
   installLocked,
   install,
   workspace,
@@ -423,6 +426,7 @@ export function Settings({
   icon: string;
   version?: string;
   updater?: ReturnType<typeof useUpdater>;
+  writingEnabled?: boolean;
   installLocked?: boolean;
   install?: () => void;
   workspace: Workspace;
@@ -611,7 +615,7 @@ export function Settings({
               <div className="md-options">
                 {select("size", "Text size", ["Small", "Standard", "Large"])}
                 {select("width", "Page width", ["Narrow", "Standard", "Wide"])}
-                {updater && (
+                {writingEnabled && (
                   <SelectField
                     label="Writing focus"
                     value={workspace.writingFocus}
@@ -625,7 +629,7 @@ export function Settings({
                 )}
               </div>
             </div>
-            {updater && (
+            {writingEnabled && (
               <div>
                 <h3>Writing</h3>
                 <div className="md-options">
@@ -877,6 +881,7 @@ const parent = (path: string) =>
   path.slice(0, Math.max(0, path.lastIndexOf("/")));
 
 export type LibrarySource = {
+  pageIcon?: (id: string, path: string) => Promise<string | undefined>;
   search: (options: {
     id: string;
     query: string;
@@ -901,6 +906,13 @@ export type LibrarySource = {
 
 export const desktopLibrary: LibrarySource = {
   key: fullPath,
+  async pageIcon(id, path) {
+    const prefix = await invoke<string | null>("file_icon_header", {
+      id,
+      path,
+    });
+    return prefix ? readPageIcon(prefix) : undefined;
+  },
   image: (id, path) => invoke<ArrayBuffer>("read_image", { id, path }),
   search: ({ id, query, files, titles, wikiFrom }) =>
     files
@@ -1111,6 +1123,7 @@ export function useBook(
 
 export function PageNavigation({
   book,
+  currentIcon,
   open,
   team,
   history,
@@ -1120,6 +1133,7 @@ export function PageNavigation({
   team?: TeamTree;
   history?: Navigation["history"];
   book: NonNullable<ReturnType<typeof useBook>["book"]>;
+  currentIcon?: string;
   open: (target: OpenTarget) => void;
 }) {
   const { root, path, current, revision, listing, source } = book;
@@ -1212,6 +1226,7 @@ export function PageNavigation({
           nav={{
             disclosure,
             current,
+            currentIcon,
             source,
             revision,
             docs: true,
@@ -1238,6 +1253,7 @@ type Navigation = {
   history?: (target: Target) => void;
   toggleChanges?: () => void;
   current?: string;
+  currentIcon?: string;
   reveal?: Target;
   book?: Target;
   books?: Bookmark[];
@@ -1247,6 +1263,49 @@ type Navigation = {
   open: (target: OpenTarget) => void;
   revision: number;
 };
+
+function FileIcon({
+  file,
+  nav,
+  children,
+}: {
+  file: Target;
+  nav: Navigation;
+  children: ReactNode;
+}) {
+  const source = nav.source ?? desktopLibrary;
+  const active = source.key(file) === nav.current;
+  const {
+    root: { id },
+    path,
+  } = file;
+  const csv = isCsv(path);
+  const marker = useRef<HTMLElement>(null);
+  const [stored, setStored] = useState<string>();
+  useEffect(() => {
+    const load = source.pageIcon;
+    if (!load || csv || active) return;
+    let cancelled = false;
+    const observer = whenVisible(marker.current?.parentElement ?? null, () => {
+      void load(id, path)
+        .catch(() => undefined)
+        .then((icon) => {
+          if (!cancelled) setStored(icon);
+        });
+    });
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+    };
+  }, [source, id, path, active, csv, nav.revision]);
+  const icon = active ? nav.currentIcon : stored;
+  return (
+    <>
+      <i ref={marker} hidden />
+      {icon ? <PageIcon icon={icon} /> : children}
+    </>
+  );
+}
 
 function Directory({
   root,
@@ -1299,13 +1358,15 @@ function Directory({
             title={fullPath(target)}
             onClick={() => nav.open({ ...target, listing })}
           >
-            {!docs && nav.fileIcon ? (
-              nav.fileIcon(entry.path)
-            ) : isCsv(entry.path) ? (
-              <FileSpreadsheet />
-            ) : (
-              !nav.docs && <FileText />
-            )}
+            <FileIcon file={target} nav={nav}>
+              {!docs && nav.fileIcon ? (
+                nav.fileIcon(entry.path)
+              ) : isCsv(entry.path) ? (
+                <FileSpreadsheet />
+              ) : (
+                !docs && <FileText />
+              )}
+            </FileIcon>
             <span>
               {docs && nav.source?.lazyTitles && !isCsv(entry.path) ? (
                 <SavedPageTitle
@@ -1337,6 +1398,7 @@ function Directory({
 }
 
 type LocationControls = {
+  builtIn?: boolean;
   trusted?: boolean;
   team?: Team;
   unsaved: boolean;
@@ -1346,6 +1408,7 @@ type LocationControls = {
 
 function LocationCard({
   root,
+  builtIn,
   trusted,
   team,
   unsaved,
@@ -1433,8 +1496,16 @@ function LocationCard({
       <div className="md-sync-row">
         {!current && (
           <span className="md-location-parent">
-            {inCloudStorage(root.path) ? <Cloud /> : <Laptop />}
-            <span>{basename(parentPath) || "Local folder"}</span>
+            {builtIn ? (
+              <BookOpen />
+            ) : inCloudStorage(root.path) ? (
+              <Cloud />
+            ) : (
+              <Laptop />
+            )}
+            <span>
+              {builtIn ? "Built in" : basename(parentPath) || "Local folder"}
+            </span>
           </span>
         )}
         {sync && (
@@ -1627,6 +1698,12 @@ function Branch({
       row.current?.scrollIntoView?.({ block: "nearest" });
     }
   }, [reveal, root.id, start, path, key, setExpanded]);
+  const folderIcon =
+    book || saved ? (
+      <BookOpen className="md-book-icon" />
+    ) : (
+      !nav.docs && (expanded ? <FolderOpen /> : <Folder />)
+    );
   const header = (
     <div className="md-row md-folder">
       {icon}
@@ -1639,10 +1716,12 @@ function Branch({
         onClick={activate}
       >
         {!icon &&
-          (book || saved ? (
-            <BookOpen className="md-book-icon" />
+          (readme ? (
+            <FileIcon file={{ root, path: readme }} nav={nav}>
+              {folderIcon}
+            </FileIcon>
           ) : (
-            !nav.docs && (expanded ? <FolderOpen /> : <Folder />)
+            folderIcon
           ))}
         <span>
           {path && nav.docs ? pageLabel(label) : label}
@@ -2054,6 +2133,7 @@ export function LocationIconButton({
 export function LocationSettings({
   location,
   name = basename(location.path),
+  icon,
   writing,
   mcpEnabled,
   stopTrust,
@@ -2066,6 +2146,7 @@ export function LocationSettings({
 }: {
   location: Workspace["locations"][number];
   name?: string;
+  icon?: ReactNode;
   writing?: ReactNode;
   mcpEnabled: boolean;
   stopTrust?: () => void;
@@ -2073,14 +2154,11 @@ export function LocationSettings({
   keepUpdated?: boolean;
   toggleUpdates?: () => void;
   save: (icon?: string) => void;
-  remove: () => void;
+  remove?: () => void;
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const upload = useRef<HTMLInputElement>(null);
-  const [emoji, setEmoji] = useState("");
   const [mcp, setMcp] = useState(false);
-  const [error, setError] = useState("");
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -2093,7 +2171,7 @@ export function LocationSettings({
     >
       <header>
         <h2 id="icon-heading">
-          <LocationIcon icon={location.icon} />
+          {icon ?? <LocationIcon icon={location.icon} />}
           {name}
         </h2>
         <button
@@ -2109,53 +2187,7 @@ export function LocationSettings({
           <p className="md-location-path">{location.path}</p>
         )}
         <h3>Location icon</h3>
-        <div className="md-options md-icon-options">
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (emoji.trim()) save(locationEmoji(emoji));
-            }}
-          >
-            <input
-              autoFocus={mcpEnabled}
-              aria-label="Emoji"
-              placeholder="Paste an emoji"
-              maxLength={100}
-              value={emoji}
-              onChange={(event) => setEmoji(event.currentTarget.value)}
-            />
-            <button disabled={!emoji.trim()}>Set emoji</button>
-          </form>
-          <input
-            hidden
-            ref={upload}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            aria-label="Choose logo"
-            onChange={async (event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = "";
-              if (!file) return;
-              try {
-                const icon = await locationLogo(file);
-                if (dialog.current?.open) save(icon);
-              } catch (cause) {
-                setError(
-                  cause instanceof Error ? cause.message : String(cause),
-                );
-              }
-            }}
-          />
-          <div className="md-row">
-            <button onClick={() => upload.current?.click()}>
-              <ImagePlus /> Choose logo…
-            </button>
-            {location.icon && (
-              <button onClick={() => save()}>Reset icon</button>
-            )}
-          </div>
-          {error && <p role="alert">{error}</p>}
-        </div>
+        <IconOptions icon={location.icon} save={save} autoFocus={mcpEnabled} />
         {writing && (
           <>
             <h3>Writing</h3>
@@ -2201,11 +2233,13 @@ export function LocationSettings({
             )}
           </>
         )}
-        <div className="md-disconnect">
-          <button aria-label={`Disconnect ${name}`} onClick={remove}>
-            <Unplug /> <span>Disconnect location…</span>
-          </button>
-        </div>
+        {remove && (
+          <div className="md-disconnect">
+            <button aria-label={`Disconnect ${name}`} onClick={remove}>
+              <Unplug /> <span>Disconnect location…</span>
+            </button>
+          </div>
+        )}
       </div>
     </dialog>
   );
@@ -2382,8 +2416,17 @@ export function transitionLocations(change: () => void) {
     .updateCallbackDone;
 }
 
-function OtherLocations({ children }: { children: ReactNode }) {
+function OtherLocations({
+  children,
+  reveal,
+}: {
+  children: ReactNode;
+  reveal?: Target;
+}) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (reveal) setOpen(true);
+  }, [reveal]);
   return (
     <details className="md-other-locations" open={open}>
       <summary
@@ -2400,6 +2443,8 @@ function OtherLocations({ children }: { children: ReactNode }) {
 }
 
 export function Sidebar({
+  builtIn,
+  locationStyleKey,
   activeLocation,
   appUpdate,
   cloudRevision = 0,
@@ -2419,6 +2464,8 @@ export function Sidebar({
   pick,
   actions,
 }: {
+  builtIn?: { id: string; icon: ReactNode };
+  locationStyleKey?: (location: Location) => string;
   activeLocation?: string;
   appUpdate?: ReactNode;
   cloudRevision?: number;
@@ -2446,6 +2493,11 @@ export function Sidebar({
     !workspace.recent.length;
   const source = nav.source ?? desktopLibrary;
   const active = workspace.locations.find((root) => root.id === activeLocation);
+  function icon(root: Workspace["locations"][number]) {
+    return builtIn?.id === root.id && !root.icon
+      ? builtIn.icon
+      : locationIcon(root, workspace.books, nav.book);
+  }
   function location(root: Workspace["locations"][number]) {
     const team = teams.find((item) => item.id === root.id);
     return (
@@ -2456,14 +2508,15 @@ export function Sidebar({
         icon={
           <LocationIconButton
             name={rootName(root)}
-            icon={locationIcon(root, workspace.books, nav.book)}
+            icon={icon(root)}
             edit={() => setEditing(root)}
           />
         }
         nav={inCloudStorage(root.path) ? cloudNav : nav}
         settings={() => setEditing(root)}
         card={
-          sync && {
+          (sync || builtIn) && {
+            builtIn: builtIn?.id === root.id,
             team,
             unsaved: unsaved === root.id,
             publishInToolbar: publishInToolbar === root.id,
@@ -2500,13 +2553,15 @@ export function Sidebar({
               }
               onClick={() => nav.open(file)}
             >
-              {nav.savedIcon ? (
-                nav.savedIcon(file.root.id)
-              ) : isCsv(file.path) ? (
-                <FileSpreadsheet />
-              ) : (
-                !nav.docs && <FileText />
-              )}
+              <FileIcon file={file} nav={nav}>
+                {nav.savedIcon ? (
+                  nav.savedIcon(file.root.id)
+                ) : isCsv(file.path) ? (
+                  <FileSpreadsheet />
+                ) : (
+                  !nav.docs && <FileText />
+                )}
+              </FileIcon>
               <span>
                 {nav.docs && !isCsv(file.path) ? (
                   <SavedPageTitle
@@ -2533,12 +2588,13 @@ export function Sidebar({
         <LocationSettings
           location={editing}
           name={rootName(editing)}
+          icon={icon(editing)}
           writing={
-            sync && (
+            (sync || locationStyleKey) && (
               <WritingSettings
                 workspace={workspace}
                 update={update}
-                locationPath={editing.path}
+                locationPath={locationStyleKey?.(editing) ?? editing.path}
                 locationOnly
               />
             )
@@ -2565,10 +2621,14 @@ export function Sidebar({
                 }
               : undefined
           }
-          remove={() => {
-            setEditing(undefined);
-            remove(editing);
-          }}
+          remove={
+            builtIn?.id === editing.id
+              ? undefined
+              : () => {
+                  setEditing(undefined);
+                  remove(editing);
+                }
+          }
           close={() => setEditing(undefined)}
           save={(icon) => {
             update({
@@ -2653,7 +2713,12 @@ export function Sidebar({
           )}
           {(active ? [active] : workspace.locations).map(location)}
           {active && workspace.locations.length > 1 && (
-            <OtherLocations key={nav.current}>
+            <OtherLocations
+              key={nav.current}
+              reveal={
+                nav.reveal?.root.id !== active.id ? nav.reveal : undefined
+              }
+            >
               {workspace.locations
                 .filter((root) => root !== active)
                 .map(location)}

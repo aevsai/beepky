@@ -1,0 +1,9 @@
+---
+import Editor from '../../index.astro';
+import { features } from '../../../features';
+
+export function getStaticPaths() {
+  return features.map(({ slug }) => ({ params: { slug } }));
+}
+---
+<Editor />

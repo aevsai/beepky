@@ -1,0 +1,146 @@
+:root {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+.web-loading {
+  margin: 20vh auto;
+  text-align: center;
+  font: 15px/1.6 var(--font-body);
+}
+.web-editor .md-tools {
+  padding-inline: 12px;
+}
+.web-editor .md-path img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+.web-editor .md-workspace:not(:has(.md-locations)) .md-page header {
+  padding-left: 116px;
+}
+.web-editor .md-page header .md-actions {
+  flex-basis: auto;
+}
+.web-editor .md-page header strong {
+  text-align: left;
+}
+.web-editor .md-actions > .web-share-button {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  padding-inline: 10px;
+}
+.web-editor .md-actions > .web-share-button:enabled:hover {
+  background: var(--text-secondary);
+}
+.web-editor button:enabled,
+#downloads button {
+  cursor: pointer;
+}
+.web-share,
+#downloads {
+  box-sizing: border-box;
+  width: min(390px, 100% - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 18px;
+  color: var(--foreground);
+  background: var(--surface-2);
+  font: 14px/1.5 var(--font-body);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+:is(.web-share, #downloads)::backdrop {
+  background: #0005;
+}
+:is(.web-share, #downloads) form,
+#downloads a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+:is(.web-share, #downloads) h2 {
+  font-size: 18px;
+  margin: 0;
+}
+:is(.web-share, #downloads) p,
+#downloads small {
+  display: block;
+  color: var(--muted-foreground);
+}
+.web-share hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin-block: 16px;
+}
+.web-share input {
+  width: 100%;
+}
+.web-editor .web-share > button,
+#downloads a {
+  height: auto;
+  padding: 10px;
+  margin-block: 6px;
+  border-radius: 8px;
+  text-decoration: none;
+  color: inherit;
+  background: var(--surface-1);
+  width: 100%;
+  box-sizing: border-box;
+}
+#downloads button {
+  display: grid;
+  padding: 6px;
+  border: 0;
+  color: inherit;
+  background: none;
+}
+#downloads a:hover {
+  background: var(--selected);
+}
+@media (760px <= width < 1040px) {
+  .web-editor .md-locations + .md-page {
+    --locations-width: 0px;
+  }
+  .web-editor .md-locations + .md-page :is(.md-prose, textarea, .md-source-match) {
+    padding-left: 28px;
+  }
+}
+@media (max-width: 759px) {
+  .web-editor .md-path > span {
+    display: none;
+  }
+  .web-editor .md-tools {
+    padding-inline: 6px;
+  }
+  .md-app.web-editor .md-workspace:not(:has(.md-locations)) .md-page header {
+    padding-inline: 64px 8px;
+  }
+  .web-editor .md-page header .md-actions > button {
+    height: 34px;
+    min-width: 32px;
+  }
+  .web-editor .md-actions > button[aria-label="Save"] span {
+    display: none;
+  }
+  .web-editor .md-page .md-prose {
+    padding-top: 24px;
+  }
+}
+@media (max-width: 420px) {
+  .web-editor .md-actions > button[aria-label="Share"] span {
+    display: none;
+  }
+  .web-editor .md-actions > button[aria-label="Share"] {
+    padding-inline: 6px;
+  }
+  .web-editor .md-workspace:not(:has(.md-locations)) .md-tools button:last-child {
+    display: none;
+  }
+  .md-app.web-editor .md-workspace:not(:has(.md-locations)) .md-page header {
+    padding-left: 40px;
+  }
+}

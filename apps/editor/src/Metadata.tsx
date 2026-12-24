@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { locationEmoji } from "@beepky/ui/location-icon";
+import { glyph } from "./page-icons";
 import { isMap, isScalar, parseDocument } from "yaml";
 import { splitMarkdownFrontmatter } from "@beepky/ui/editor-markdown";
 
@@ -35,6 +37,94 @@ function metadata(value: string) {
       return bom + fenced;
     },
   };
+}
+
+// Use a namespaced scalar so other tools' icon fields are never overwritten.
+const iconKey = "beepky-icon";
+export const iconPrefixSize = 32 * 1024;
+
+function iconHeader(value: string) {
+  const prefix = value.slice(0, iconPrefixSize);
+  if (!/^beepky-icon:/m.test(prefix)) return "";
+  return metadata(prefix).yaml;
+}
+function parseIcon(yaml: string) {
+  if (!yaml) return;
+  const doc = parseDocument(yaml, { prettyErrors: false });
+  if (doc.errors.length || !isMap(doc.contents)) return;
+  const value = doc.get(iconKey);
+  if (typeof value !== "string") return;
+  if (
+    glyph(value) ||
+    /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(value)
+  )
+    return value;
+  if (
+    value.length <= 100 &&
+    /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(value) &&
+    locationEmoji(value) === value
+  )
+    return value;
+}
+export function readPageIcon(value: string) {
+  return parseIcon(iconHeader(value));
+}
+export function usePageIcon(value: string) {
+  const header = iconHeader(value);
+  return useMemo(() => parseIcon(header), [header]);
+}
+
+export function setPageIcon(value: string, icon?: string) {
+  const { yaml, eol, apply } = metadata(value);
+  const doc = parseDocument(yaml, { prettyErrors: false });
+  const map = doc.contents;
+  if (doc.errors.length || (map && (!isMap(map) || map.flow)))
+    throw Error(
+      "Edit the YAML mapping in Metadata before changing the page icon.",
+    );
+  const field =
+    isMap(map) &&
+    map.items.find(({ key }) => isScalar(key) && key.value === iconKey);
+  let next: string;
+  if (field) {
+    const { key, value: scalar } = field;
+    if (
+      !isScalar(key) ||
+      !key.range ||
+      !isScalar(scalar) ||
+      !scalar.range ||
+      scalar.anchor ||
+      scalar.tag
+    )
+      throw Error("Use a single line of text for beepky-icon in Metadata.");
+    const [start, end] = scalar.range;
+    const line = key.range[0];
+    if (
+      !/^beepky-icon:[ \t]*$/.test(yaml.slice(line, start)) ||
+      yaml.slice(start, end).includes("\n")
+    )
+      throw Error("Use a single line of text for beepky-icon in Metadata.");
+    next = icon
+      ? yaml.slice(0, start) + JSON.stringify(icon) + yaml.slice(end)
+      : yaml.slice(0, line) + yaml.slice(end).replace(/^[ \t]*(?:\r?\n|$)/, "");
+  } else {
+    if (!icon) return value;
+    next = `${iconKey}: ${JSON.stringify(icon)}` + (yaml ? eol + yaml : "");
+  }
+  const result = apply(next);
+  const header = result.slice(
+    0,
+    result.length - splitMarkdownFrontmatter(result).body.length,
+  );
+  if (
+    icon &&
+    (new TextEncoder().encode(header).length > iconPrefixSize ||
+      readPageIcon(header) !== icon)
+  )
+    throw Error(
+      "Choose an emoji, a built-in icon or a small image. Keep the YAML header under 32 KB.",
+    );
+  return result;
 }
 
 export function Metadata({

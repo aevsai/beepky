@@ -125,7 +125,7 @@ export function MobileEditor() {
     readingPosition,
     isPinned,
     togglePin,
-  } = useWorkspace(pageKey, false);
+  } = useWorkspace(pageKey, { hideEmpty: false });
   const [settings, setSettings] = useState(false);
   const [search, setSearch] = useState<SearchMode>();
   const [creating, setCreating] = useState(false);

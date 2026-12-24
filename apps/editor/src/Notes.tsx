@@ -33,12 +33,32 @@ import {
   type Note,
 } from "./Sticky";
 
-export type StickyScope = "Document" | "Workspace";
-export type NoteTools = {
+type StickyScope = "Document" | "Workspace";
+
+// Location pins keep their original document (including any quote anchor).
+export function useStickies(location?: string, workspace?: string) {
+  const all = useNotes();
+  const [view, setView] = useState<StickyScope | "Hidden">();
+  const pinned = location && all.some((n) => n.pinnedLocation === location);
+  let scope: StickyScope | undefined;
+  if (view === "Workspace" && workspace) scope = "Workspace";
+  else if (view === "Document" || (view !== "Hidden" && pinned))
+    scope = "Document";
+  return {
+    all,
+    location,
+    workspace,
+    scope,
+    hidden: view === "Hidden",
+    show: (scope?: StickyScope) => setView(scope ?? "Hidden"),
+  };
+}
+
+export type NoteTools = ReturnType<typeof useStickies> & {
+  browser?: boolean;
+  aside?: ReactNode;
+  copyOnly?: boolean;
   document: string;
-  workspace?: string;
-  scope?: StickyScope;
-  show: (scope?: StickyScope) => void;
   fail: (message: string) => void;
   export: (text: string, done?: (name: string) => void, link?: boolean) => void;
 };
@@ -166,17 +186,19 @@ export function dateKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function NoteCard({
+export function NoteCard({
   note,
-  index,
+  commit = storeNote,
+  index = 0,
   active,
   raise,
   children,
 }: {
   note: Note;
-  index: number;
-  active: boolean;
-  raise: () => void;
+  commit?: (next: Note, previous: Note) => boolean;
+  index?: number;
+  active?: boolean;
+  raise?: () => void;
   children: ReactNode;
 }) {
   const card = useRef<HTMLDivElement>(null);
@@ -239,7 +261,7 @@ function NoteCard({
     return () => observer.disconnect();
   }, [index, note.position?.x, note.position?.y, note.pinned]);
   function save() {
-    if (!storeNote({ ...note, position: point.current }, note))
+    if (!commit({ ...note, position: point.current }, note))
       place(note.position);
   }
   return (
@@ -319,7 +341,7 @@ function NoteCard({
               ".md-prose, .md-body",
             )!;
             const { x, y } = point.current;
-            storeNote(
+            commit(
               {
                 ...note,
                 pinned: !note.pinned,
@@ -408,12 +430,13 @@ export function SelectionFiles({
         <Copy />
         Copy to new file…
       </button>
-      <button onClick={() => extraction("move")}>
+      <button disabled={tools.copyOnly} onClick={() => extraction("move")}>
         <FileOutput />
         Move to new file…
       </button>
       <button
         disabled={
+          tools.copyOnly ||
           !tools.workspace ||
           tools.document.startsWith("draft:") ||
           !!selection.$from.parent.type.spec.code
@@ -437,12 +460,28 @@ export function Stickies({
   page: HTMLElement | null;
   editor: Editor | null;
 }) {
-  const { scope, show, fail } = tools;
-  const all = useNotes();
+  const { scope, show, fail, all, location } = tools;
   const [active, select] = useState<string>();
   const target = scope === "Workspace" ? tools.workspace : tools.document;
-  const notes = all.filter((n) => n.scope === scope && n.target === target);
+  const notes = all.filter((n) =>
+    n.pinnedLocation
+      ? n.pinnedLocation === location
+      : n.scope === scope && n.target === target,
+  );
   const anchors = all.filter((n) => n.quote && n.target === tools.document);
+  function toggleLocationPin(note: Note) {
+    if (note.pinnedLocation) {
+      if (storeNote({ ...note, pinnedLocation: undefined }, note))
+        show("Document");
+      return;
+    }
+    const next = { ...note, pinnedLocation: location, pinned: true };
+    if (note.position && !note.pinned) {
+      const y = Math.max(0, note.position.y - (page?.scrollTop ?? 0));
+      next.position = { ...note.position, y };
+    }
+    storeNote(next, note);
+  }
   useImperativeHandle(ref, () => (selection = false) => {
     const next =
       !selection && scope === "Workspace" && tools.workspace
@@ -470,7 +509,7 @@ export function Stickies({
       show(next);
     }
   });
-  const content = scope && (
+  const content = scope && notes.length > 0 && (
     <div className="note-margin" role="group" aria-label="Stickies">
       {notes.map((note, i) => (
         <NoteCard
@@ -510,15 +549,25 @@ export function Stickies({
             </button>
           )}
           <Paper note={note} autoFocus={active === note.id}>
-            <button
-              onClick={() =>
-                void invoke("open_note", { id: note.id }).catch((e) =>
-                  fail(String(e)),
-                )
-              }
-            >
-              <AppWindow /> Float on desktop
-            </button>
+            {location && note.scope === "Document" && (
+              <button onClick={() => toggleLocationPin(note)}>
+                <Pin />
+                {note.pinnedLocation
+                  ? "Unpin from location"
+                  : "Pin to location"}
+              </button>
+            )}
+            {!tools.browser && (
+              <button
+                onClick={() =>
+                  void invoke("open_note", { id: note.id }).catch((e) =>
+                    fail(String(e)),
+                  )
+                }
+              >
+                <AppWindow /> Float on desktop
+              </button>
+            )}
             {editor && (
               <button
                 disabled={!noteText(note)}
@@ -539,16 +588,17 @@ export function Stickies({
             <button
               className="note-delete"
               onClick={async () => {
+                const message =
+                  "Delete this private note and all linked stickies?";
                 if (
                   !noteText(note) ||
-                  (await confirm(
-                    "Delete this private note and all linked stickies?",
-                    {
-                      kind: "warning",
-                      okLabel: "Delete",
-                      cancelLabel: "Cancel",
-                    },
-                  ))
+                  (tools.browser
+                    ? window.confirm(message)
+                    : await confirm(message, {
+                        kind: "warning",
+                        okLabel: "Delete",
+                        cancelLabel: "Cancel",
+                      }))
                 )
                   storeNote(note, note, true);
               }}
@@ -576,6 +626,11 @@ export function Stickies({
         />
       )}
       {page && createPortal(content, page)}
+      {page &&
+        editor &&
+        !tools.hidden &&
+        tools.aside &&
+        createPortal(tools.aside, page)}
     </>
   );
 }

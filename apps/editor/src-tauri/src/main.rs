@@ -167,6 +167,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             commands::disconnect_folder,
             commands::folder_files,
             commands::file_title,
+            commands::file_icon_header,
             commands::find_files,
             commands::read_image,
             commands::mcp::mcp_config,

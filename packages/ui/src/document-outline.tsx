@@ -16,6 +16,23 @@ type OutlineItem = {
 export const MIN_OUTLINE_ITEMS = 2;
 const SCROLL_CONTAINER_SELECTOR = ".editor-document-scroll";
 
+export const headingSlug = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .trim()
+    .replace(/\s+/g, "-");
+
+export function headingAnchors(headings: string[]) {
+  const seen = new Map<string, number>();
+  return headings.map((text) => {
+    const name = headingSlug(text);
+    const count = seen.get(name) ?? 0;
+    seen.set(name, count + 1);
+    return count ? `${name}-${count}` : name;
+  });
+}
+
 function collectOutlineItems(editor: OutlineEditor): OutlineItem[] {
   const items: OutlineItem[] = [];
   editor.state.doc.descendants((node, pos) => {
@@ -54,7 +71,7 @@ export const OutlineSlot = React.createContext<{
   container: HTMLElement | null;
   register?: React.RefCallback<HTMLElement>;
   visible: boolean;
-  onNavigate?: () => void;
+  onNavigate?: (anchor: string) => void;
 } | null>(null);
 
 export interface DocumentOutlineProps {
@@ -174,6 +191,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
         "keydown",
       ] as const;
 
+      window.addEventListener("popstate", releasePin);
       editor.on("transaction", scheduleRefresh);
       const resize = new ResizeObserver(scheduleActiveUpdate);
       resize.observe(editor.view.dom);
@@ -185,6 +203,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
       }
       detach = () => {
         resize.disconnect();
+        window.removeEventListener("popstate", releasePin);
         editor.off("transaction", scheduleRefresh);
         container?.removeEventListener("scroll", scheduleActiveUpdate);
         for (const eventName of userScrollEvents) {
@@ -257,7 +276,9 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
             title={item.text}
             onClick={() => {
               handleSelect(item.index);
-              slot.onNavigate?.();
+              slot.onNavigate?.(
+                headingAnchors(items.map((item) => item.text))[item.index]!,
+              );
             }}
           >
             <span className="line-clamp-2 [overflow-wrap:anywhere]">

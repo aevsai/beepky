@@ -1,7 +1,5 @@
 ---
-import { Download, X, Moon, Star, Sun } from 'lucide-react';
-import Cookies from './Cookies.astro';
-import './site.css';
+import { Download, X } from 'lucide-react';
 
 interface Props {
   title?: string;
@@ -67,30 +65,7 @@ const previewAlt = 'Beepky’s Markdown editor showing a travel journal, checkli
     </script>
   </head>
   <body id="top">
-    <header>
-      <nav aria-label="Main">
-        <a class="brand" href="/#top" aria-label="Beepky home"><img src="/beepky.png" alt="" width="52" height="52" />beepky<span>.</span></a>
-        <a href="/#features">Features</a>
-        <a href="/use-cases/">Use cases</a>
-        <a href="/#faq">FAQs</a>
-        <a class="star-link" href="https://github.com/aevsai/beepky" title="Star Beepky on GitHub"><Star size={20} fill="#ffda4a" aria-hidden="true"/>Star Beepky on GitHub</a>
-        <button id="theme" aria-label="Dark mode" title="Toggle dark mode"><Sun className="sun"/><Moon className="moon"/></button>
-        <button class="key compact" aria-haspopup="dialog" aria-controls="downloads">Download <Download size={16} aria-hidden="true"/></button>
-      </nav>
-    </header>
-    <main><slot /></main>
-    <footer>
-      <img src="/beepky.png" width="94" height="94" alt="Beepky" loading="lazy" />
-      <button class="key sunny" aria-haspopup="dialog" aria-controls="downloads">Download Beepky <Download size={20} aria-hidden="true"/></button>
-      <p>For macOS, Windows and Linux.</p>
-      <div class="links">
-        <a href="https://github.com/aevsai/beepky">GitHub</a>
-        <a href="https://twitter.com/aevsai">Twitter</a>
-        <a href="https://aevsai.me">Artem Evsikov</a>
-        <Cookies />
-      </div>
-      <p>© {new Date().getFullYear()} Beepky contributors · <a href="/license.txt">License</a></p>
-    </footer>
+    <slot />
     <dialog id="downloads" aria-labelledby="download-title" closedby="any">
       <form method="dialog">
         <h2 id="download-title">Download Beepky</h2>
@@ -106,17 +81,9 @@ const previewAlt = 'Beepky’s Markdown editor showing a travel journal, checkli
     </dialog>
     <script>
       const downloads = document.querySelector<HTMLDialogElement>('#downloads')!;
-      for (const trigger of document.querySelectorAll('[aria-controls="downloads"]')) {
-        trigger.addEventListener('click', () => downloads.showModal());
-      }
-      const toggle = document.querySelector<HTMLButtonElement>('#theme')!;
-      const root = document.documentElement;
-      function theme(dark: boolean) {
-        root.dataset.theme = dark ? 'dark' : 'light';
-        toggle.setAttribute('aria-pressed',String(dark));
-      }
-      theme(root.dataset.theme === 'dark');
-      toggle.onclick = () => theme(root.dataset.theme !== 'dark');
+      document.addEventListener('click', (event) => {
+        if ((event.target as Element).closest('[aria-controls="downloads"]')) downloads.showModal();
+      });
     </script>
   </body>
 </html>

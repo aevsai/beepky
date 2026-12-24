@@ -1,0 +1,47 @@
+---
+import { Download, Moon, Star, Sun } from 'lucide-react';
+import Site from './Site.astro';
+import Cookies from './Cookies.astro';
+import './site.css';
+
+interface Props {
+  title?: string;
+  description?: string;
+}
+---
+<Site {...Astro.props}>
+  <header>
+    <nav aria-label="Main">
+      <a class="brand" href="/" aria-label="Beepky home"><img src="/beepky.png" alt="" width="52" height="52" />beepky<span>.</span></a>
+      <a href="/about/#features">Features</a>
+      <a href="/use-cases/">Use cases</a>
+      <a href="/about/#faq">FAQs</a>
+      <a class="star-link" href="https://github.com/aevsai/beepky" title="Star Beepky on GitHub"><Star size={20} fill="#ffda4a" aria-hidden="true"/>Star Beepky on GitHub</a>
+      <button id="theme" aria-label="Dark mode" title="Toggle dark mode"><Sun className="sun"/><Moon className="moon"/></button>
+      <button class="key compact" aria-haspopup="dialog" aria-controls="downloads">Download <Download size={16} aria-hidden="true"/></button>
+    </nav>
+  </header>
+  <main><slot /></main>
+  <footer>
+    <img src="/beepky.png" width="94" height="94" alt="Beepky" loading="lazy" />
+    <button class="key sunny" aria-haspopup="dialog" aria-controls="downloads">Download Beepky <Download size={20} aria-hidden="true"/></button>
+    <p>For macOS, Windows and Linux.</p>
+    <div class="links">
+      <a href="https://github.com/aevsai/beepky">GitHub</a>
+      <a href="https://twitter.com/aevsai">Twitter</a>
+      <a href="https://aevsai.me">Artem Evsikov</a>
+      <Cookies />
+    </div>
+    <p>© {new Date().getFullYear()} Beepky contributors · <a href="/license.txt">License</a> · <a href="/notices.txt">Third-party notices</a></p>
+  </footer>
+</Site>
+<script>
+  const toggle = document.querySelector<HTMLButtonElement>('#theme')!;
+  const root = document.documentElement;
+  function theme(dark: boolean) {
+    root.dataset.theme = dark ? 'dark' : 'light';
+    toggle.setAttribute('aria-pressed',String(dark));
+  }
+  theme(root.dataset.theme === 'dark');
+  toggle.onclick = () => theme(root.dataset.theme !== 'dark');
+</script>

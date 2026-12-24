@@ -1,63 +1,31 @@
 ---
+import { parseFrontmatter } from 'astro/markdown';
+import { features } from '../features';
+import type { Guides } from '../web-navigation';
 import Site from '../Site.astro';
-import { Download, FolderOpen, FileSpreadsheet, GitBranch, ListTree, SquareDashedMousePointer, PenLine, Workflow, Plug } from 'lucide-react';
+import WebEditor from '../WebEditor';
+import '../../../editor/src/main.css';
+import '../web.css';
 
-const features = [
-  [FolderOpen, 'Local folders', '/screens/folders.webp', 'Beepky editing a travel journal with local folders on the left and the document outline on the right'],
-  [ListTree, 'Book view', '/screens/book.webp', 'An island guide with chapter navigation and a page outline'],
-  [PenLine, 'Rich text', '/screens/format.webp', 'A formatting toolbar above selected text in a journal entry'],
-  [Workflow, 'Diagrams', '/screens/code.webp', 'A Mermaid route diagram above a Python code block'],
-  [FileSpreadsheet, 'CSV tables', '/screens/csv.webp', 'A seven-day hiking itinerary in an editable CSV grid'],
-  [GitBranch, 'Git history', '/screens/history.webp', 'Previous versions of a journal entry with commit messages, authors and dates'],
-  [SquareDashedMousePointer, 'Floating notes', '/screens/small.webp', 'A packing checklist in a compact floating window'],
-  [Plug, 'MCP tools', '/screens/mcp.webp', 'MCP setup for connecting an assistant to a selected folder'],
-] as const;
-const questions = [
-  ['Where are my notes stored?', 'In the files you open on your device. Beepky works with .md, .markdown, .mdx and .csv files. MDX opens in Source mode. You can keep using your file manager and other editors.'],
-  ['Do I need an account?', 'No. Opening, editing, and saving files work offline. Connecting to GitHub or an assistant is optional.'],
-  ['Can I use Beepky with my team?', 'Yes, if your team shares a Git repository. Save a version locally, review incoming changes, and choose when to publish. It’s version history, not live co-editing.'],
-  ['Can my AI assistant read my drafts?', 'An MCP client can read saved files in the folder you connect. On macOS and Linux, it can also read the open file’s unsaved edits by default. You can pause live access from File actions. Only you can accept and save proposed changes.'],
-  ['Which platforms does Beepky support?', 'Beepky runs on Apple silicon Macs. Experimental builds are available for Windows x64 and Debian-based Linux on amd64. iOS and Android are planned.'],
-];
+// Load Markdown without importing the marketing layout and its global styles.
+const pages = import.meta.glob<string>('./use-cases/*.md', { query: '?raw', import: 'default', eager: true });
+const guides: Guides = Object.fromEntries(Object.entries(pages).map(([path, page]) => {
+  const { frontmatter: { title, description }, content } = parseFrontmatter(page);
+  const body = content.replaceAll('../../../public/screens/', 'screens/')
+    .replace(/\]\(\/use-cases\/([\w-]+)\/\)/g, ']($1.md)');
+  return [`Use cases/${path.split('/').pop()}`, `# ${title}\n\n${description}\n\n${body.trim()}\n`];
+}));
+for (const { slug, title, icon, summary, body } of features) {
+  guides[`Features/${slug}.md`] = `---\nbeepky-icon: "${icon}"\n---\n\n# ${title}\n\n${summary}\n\n${body}\n\n[← All features](../README.md#features)\n`;
+}
 ---
-<Site>
-  <section class="intro" aria-labelledby="title">
-    <h1 id="title">Markdown, <mark>anywhere.</mark></h1>
-    <p>A source-available editor for the files you already have.</p>
-    <button class="key sunny" aria-haspopup="dialog" aria-controls="downloads">Download Beepky <Download size={20} aria-hidden="true"/></button>
-    <small>For macOS, Windows and Linux.</small>
-    <noscript><a href="https://github.com/aevsai/beepky/releases">Download installers from GitHub</a></noscript>
-  </section>
-  <ul id="features" aria-label="Feature screenshots">
-    {features.map(([Icon, title, src, alt], index) => <li>
-      <button aria-pressed={index === 0} aria-controls="screenshot" data-src={src} data-alt={alt}>
-        <span class="feature-icon"><Icon size={26} aria-hidden="true"/></span>{title}
-      </button>
-    </li>)}
-  </ul>
-  <a id="screenshot" class="screenshot" href={features[0][2]} title="Open full-size screenshot">
-    <img src={features[0][2]} fetchpriority="high" alt={features[0][3]} />
-  </a>
-  <section id="use-cases" class="links" aria-label="Use cases">
-    <a href="/use-cases/documentation-as-code/">Documentation as code</a>
-    <a href="/use-cases/blogs-as-code/">Blogs as code</a>
-    <a href="/use-cases/claude/">Plan a post with Claude</a>
-    <a href="/use-cases/codex/">Update docs with Codex</a>
-  </section>
-  <section id="faq">
-    <h2>Good to know<span>.</span></h2>
-    {questions.map(([question, answer])=> <details><summary>{question}</summary><p>{answer}</p></details>)}
-  </section>
+<Site description="Open a local folder, edit Markdown and CSV files, and share a copy in your browser. No installation or account required.">
+  <WebEditor client:only="react" guides={guides}>
+    <div slot="fallback" class="web-loading">
+      <img src="/beepky.png" width="48" height="48" alt="Beepky" />
+      <p>Opening the editor…</p>
+      <noscript>Enable JavaScript to edit files in your browser.</noscript>
+      <a href="/about/">About Beepky and desktop downloads</a>
+    </div>
+  </WebEditor>
 </Site>
-<script>
-  const link = document.querySelector<HTMLAnchorElement>('#screenshot')!;
-  const image = link.querySelector('img')!;
-  const buttons = document.querySelectorAll<HTMLButtonElement>('#features button');
-  for (const button of buttons) {
-    button.onclick = () => {
-      buttons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
-      image.alt = button.dataset.alt!;
-      link.href = image.src = button.dataset.src!;
-    };
-  }
-</script>

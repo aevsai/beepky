@@ -395,10 +395,6 @@ footer p {
 :is(article, li):nth-child(2) .feature-icon { --accent: #b9a2ff; }
 :is(article, li):nth-child(3) .feature-icon { --accent: #9ad5ff; }
 :is(article, li):nth-child(4) .feature-icon { --accent: #83d9a8; }
-li:nth-child(5) .feature-icon { --accent: #ff9b79; }
-li:nth-child(6) .feature-icon { --accent: #ffb1d5; }
-li:nth-child(7) .feature-icon { --accent: #75d9dc; }
-li:nth-child(8) .feature-icon { --accent: #ffd48b; }
 #faq {
   max-width: 750px;
   margin: auto;

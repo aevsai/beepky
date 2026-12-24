@@ -291,6 +291,25 @@ async fn loose_file_never_authorizes_its_parent_or_siblings() -> io::Result<()> 
             .as_deref(),
         Some("My recent file")
     );
+    let header = format!("---\nbeepky-icon: \"{}\"\n---\n", "x".repeat(8000));
+    fs::write(docs.join("one.md"), format!("{header}# My recent file\n"))?;
+    assert_eq!(
+        store.file_icon_header(id.clone(), "one.md".into()).await?,
+        Some(header)
+    );
+    assert_eq!(
+        store
+            .file_title(id.clone(), "one.md".into())
+            .await?
+            .as_deref(),
+        Some("My recent file")
+    );
+    assert!(
+        store
+            .file_icon_header(id.clone(), "other.md".into())
+            .await
+            .is_err()
+    );
     assert!(store.file_title(id, "other.md".into()).await.is_err());
     fs::remove_dir_all(root)
 }

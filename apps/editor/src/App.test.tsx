@@ -18,6 +18,7 @@ import { confirm } from "@tauri-apps/plugin-dialog";
 import { getVersion } from "@tauri-apps/api/app";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { DocumentEditor } from "./DocumentEditor";
+import { readPageIcon, setPageIcon } from "./Metadata";
 import { App } from "./App";
 import { FloatingNote } from "./Sticky";
 import { MobileEditor } from "./MobileEditor";
@@ -2220,15 +2221,20 @@ test("files inherit their location’s writing style unless they have an overrid
   fireEvent.click(
     screen.getByLabelText("Use a separate style for this location"),
   );
+  choose("Accent color", "Blue");
   choose("Writing style", "Journal");
   fireEvent.click(screen.getByLabelText("Close location settings"));
+  const accent = () => screen.getByRole("main").dataset.accent;
+  expect(accent()).toBe("Blue");
   const style = () => screen.getByRole("main").dataset.typeface;
   expect(style()).toBe("Lora");
   fireEvent.click(screen.getByLabelText("Settings"));
   fireEvent.click(screen.getByLabelText("Use a separate style for this file"));
   expect(style()).toBe("Lora");
+  choose("Accent color", "Coral");
   choose("Writing style", "Typewriter");
   expect(style()).toBe("Courier Prime");
+  expect(accent()).toBe("Coral");
   first.unmount();
   path = "sub/Second.md";
   const second = render(<App />);
@@ -2239,11 +2245,51 @@ test("files inherit their location’s writing style unless they have an overrid
     screen.getByLabelText("Use a separate style for this location"),
   );
   expect(style()).toBe("Inter");
+  expect(accent()).toBe("Auto");
   second.unmount();
   path = "First.md";
   render(<App />);
   await screen.findByRole("heading", { name: "Page" });
   expect(style()).toBe("Courier Prime");
+  expect(accent()).toBe("Coral");
+});
+
+test("a location pin follows only that folder and returns to its original page", async () => {
+  const root = { id: "one", path: "/one" };
+  const other = { id: "two", path: "/two" };
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ locations: [root, other] }),
+  );
+  let file = { root, path: "Home.md" };
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files") return [file];
+    if (cmd === "git_repositories") return [];
+    if (cmd === "open_file") return file;
+    if (cmd === "folder_files")
+      return { content: `# ${file.path}`, version: "1", entries: [] };
+  });
+  render(<App />);
+  await screen.findByRole("heading", { name: "Home.md" });
+  const open = async (target: typeof file) => {
+    file = target;
+    await act(async () => fireEvent.click(screen.getByLabelText("Open file")));
+  };
+  fireEvent.click(screen.getByLabelText("Add sticky"));
+  fireEvent.change(screen.getByLabelText("Sticky text"), {
+    target: { value: "Reminder" },
+  });
+  fireEvent.click(screen.getByText("Pin to location"));
+  await open({ root, path: "sub/Next.md" });
+  expect(screen.getByDisplayValue("Reminder")).toBeTruthy();
+  await open({ root: other, path: "sub/Next.md" });
+  expect(screen.queryByDisplayValue("Reminder")).toBeNull();
+  await open({ root, path: "sub/Next.md" });
+  fireEvent.click(screen.getByText("Unpin from location"));
+  expect(screen.queryByDisplayValue("Reminder")).toBeNull();
+  await open({ root, path: "Home.md" });
+  expect(screen.getByDisplayValue("Reminder")).toBeTruthy();
+  expect(screen.queryByText("Unsaved")).toBeNull();
 });
 
 test("sticky grips move independently and remember positions without editing the draft", async () => {
@@ -2485,6 +2531,39 @@ test("location icons persist independently, reject invalid uploads and reset wit
   fireEvent.click(screen.getByText("Reset icon"));
   expect(JSON.parse(localStorage.getItem("workspace")!).locations).toEqual(
     roots,
+  );
+});
+
+test("page icons preserve frontmatter and round-trip through the desktop save path", async () => {
+  const content =
+    "\ufeff---\r\ntitle: Old # retain\r\nicon: external\r\ntags: [places, film]\r\n...\r\n\r\n# Original\r\n";
+  const withIcon = setPageIcon(content, "book:purple");
+  expect(readPageIcon(withIcon)).toBe("book:purple");
+  expect(setPageIcon(withIcon)).toBe(content);
+  expect(setPageIcon(setPageIcon("# Test", "💡"))).toBe("# Test");
+  expect(() => setPageIcon("---\ntags: [\n---\n# Test", "💡")).toThrow();
+  expect(
+    readPageIcon('---\nbeepky-icon: "https://example.com/image.png"\n---'),
+  ).toBeUndefined();
+  const save = openDocument("desktop", "page.md", content);
+  await screen.findByRole("heading", { name: "Original" });
+  fireEvent.click(screen.getByText("Page icon…"));
+  fireEvent.click(screen.getByLabelText("purple"));
+  fireEvent.click(screen.getByLabelText("book"));
+  fireEvent.click(screen.getByLabelText("Change page icon"));
+  fireEvent.change(screen.getByLabelText("Emoji"), { target: { value: "👩‍🚀" } });
+  fireEvent.click(screen.getByText("Set emoji"));
+  expect(screen.getByLabelText("Change page icon").textContent).toBe("👩‍🚀");
+  const surface = screen.getByLabelText("Document text") as HTMLElement & {
+    editor: import("@beepky/ui/rich-editor").RichEditorInstance;
+  };
+  act(() => {
+    surface.editor.commands.insertContentAt(1, "New ");
+  });
+  await save(
+    content
+      .replace("title:", 'beepky-icon: "👩‍🚀"\r\ntitle:')
+      .replace("Original", "New Original"),
   );
 });
 
@@ -5862,6 +5941,7 @@ test("typing during save stays dirty and the next save uses the new version", as
     .mockResolvedValueOnce({ id: "local", path: "/docs" })
     .mockResolvedValueOnce({ entries: [{ path, directory: false }] })
     .mockResolvedValueOnce([]) // git_repositories
+    .mockResolvedValueOnce(null) // file_icon_header
     .mockResolvedValueOnce({
       path,
       content: "<!-- notes -->\r\nA",
