@@ -1,11 +1,16 @@
 ---
 import { parseFrontmatter } from 'astro/markdown';
-import { features } from '../features';
+import { features, guidePath } from '../features';
+import { compiledContent } from '../README.md';
 import type { Guides } from '../web-navigation';
 import Site from '../Site.astro';
-import WebEditor from '../WebEditor';
 import '../../../editor/src/main.css';
 import '../web.css';
+
+// Only render the bundled README here, never a shared or local document.
+const welcome = Astro.url.pathname === '/' && (await compiledContent())
+  .replace(/href="((?:Features|Use%20cases)\/[\w-]+\.md)"/g, (_, path) => `href="${guidePath(decodeURIComponent(path))}"`)
+  .replace(/<img [^>]+>/, '<div><span class="file-image">$&</span></div>');
 
 // Load Markdown without importing the marketing layout and its global styles.
 const pages = import.meta.glob<string>('./use-cases/*.md', { query: '?raw', import: 'default', eager: true });
@@ -20,12 +25,41 @@ for (const { slug, title, icon, summary, body } of features) {
 }
 ---
 <Site description="Browse local folders by page title, search notes and edit Markdown and CSV files in Beepky. The desktop app adds Git history and support for Claude, Codex and Pi.">
-  <WebEditor client:only="react" guides={guides}>
-    <div slot="fallback" class="web-loading">
+  <div id="editor" data-guides={JSON.stringify(guides)}>
+    {welcome && <>
+      <script is:inline>
+        if (/^#(file|new|local)=/.test(location.hash)) document.documentElement.dataset.skipWelcome = '';
+      </script>
+      <main class="md-app web-editor web-welcome" data-accent="Auto">
+        <section class="md-page">
+          <header>
+            <strong>README.md</strong>
+            <span role="status">Opening the editor…</span>
+            <noscript>Enable JavaScript to edit files in your browser.</noscript>
+          </header>
+          <div class="md-body">
+            <div class="md-prose" role="region" tabindex="0" aria-label="Welcome document">
+              <article class="rich-editor-surface" set:html={welcome} />
+            </div>
+          </div>
+        </section>
+      </main>
+    </>}
+    <div class="web-loading">
       <img src="/beepky.png" width="48" height="48" alt="Beepky" />
       <p>Opening the editor…</p>
       <noscript>Enable JavaScript to edit files in your browser.</noscript>
       <a href="/about/">About Beepky and desktop downloads</a>
     </div>
-  </WebEditor>
+  </div>
+  <script>
+    // Let the HTML preload scanner discover the editor without waiting for island hydration.
+    import { createElement } from 'react';
+    import { createRoot } from 'react-dom/client';
+    import WebEditor from '../WebEditor';
+
+    const root = document.getElementById('editor')!;
+    const welcomeTop = root.querySelector('.web-welcome .md-prose')?.scrollTop;
+    createRoot(root).render(createElement(WebEditor, { guides: JSON.parse(root.dataset.guides!), welcomeTop }));
+  </script>
 </Site>

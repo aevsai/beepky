@@ -1,8 +1,61 @@
+/* pyftsubset Inter-Variable.woff2 --flavor=woff2 --unicodes=<range below>.
+   Keep the full face from main.css for other scripts. */
+@font-face {
+  font-family: Inter;
+  src: url(./inter-latin.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2190-2199,
+    U+2212, U+2215, U+2318, U+FEFF, U+FFFD;
+}
 :root {
   color-scheme: light;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
+}
+/* Reserve the default toolbar, sidebar and outline space before React mounts. */
+:root[data-skip-welcome] .web-welcome,
+:root:not([data-skip-welcome]) .web-welcome + .web-loading {
+  display: none;
+}
+.web-welcome {
+  --link-accent: #efa51a;
+}
+@media (scripting: none) {
+  .web-welcome [role="status"] {
+    display: none;
+  }
+}
+.web-welcome.md-app .md-page header {
+  padding-inline: 16px;
+  color: var(--muted-foreground);
+}
+@media (width >= 760px) {
+  .web-welcome .md-page {
+    --rail: min(248px, 50vw - 190px);
+    margin-left: var(--rail);
+  }
+}
+@media (width >= 1040px) {
+  .web-welcome .md-page {
+    --locations-width: var(--rail);
+  }
+}
+@media (784px <= width < 1040px) {
+  .web-welcome .md-page .md-prose {
+    padding-inline: 28px var(--outline-space);
+  }
+}
+/* Keep the logo in place until the editor resolves its local image. */
+.web-editor[data-welcome] .rich-editor-surface > :first-child .file-image:not(:has(img, [title])) {
+  display: inline-block;
+  vertical-align: middle;
+  width: 64px;
+  height: 64px;
+  background: url(/beepky.png) center / contain no-repeat;
+  color: transparent;
 }
 .web-loading {
   margin: 20vh auto;

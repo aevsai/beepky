@@ -1,6 +1,7 @@
 import { blankCsv } from "../../editor/src/DocumentEditor";
 import type { OpenTarget, Target } from "../../editor/src/Workspace";
 import { sharedCopy, type LocalFile } from "./browser-files";
+import { guidePath } from "./features";
 import readme from "./README.md?raw";
 
 export const beepky = { id: "beepky", path: "Beepky" };
@@ -17,8 +18,6 @@ export type Draft = {
 };
 
 export type Guides = Record<string, string>;
-const guidePath = (path: string) =>
-  `/editor/${path.slice(0, -3).toLowerCase().replaceAll(" ", "-")}/`;
 const fragment = (anchor?: string) => (anchor ? `#${encodeURIComponent(anchor)}` : "");
 
 export function webNavigation(guides: Guides) {

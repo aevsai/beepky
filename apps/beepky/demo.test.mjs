@@ -60,6 +60,77 @@ test('updater requires signed newer builds, separates Preview and only opts Main
   assert.equal((await get('darwin/x86_64', '1.0.0')).status, 404);
 });
 
+test('the welcome document is readable before JS and keeps its place when editing starts', async (t) => {
+  const server = await preview({ server: { host: '127.0.0.1', port: 0 } });
+  t.after(() => server.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const url = `http://127.0.0.1:${server.port}/`;
+  const welcome = page.getByLabel('Welcome document');
+  const heading = page.getByRole('heading', { name: 'Browse a folder like a book' });
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 720 });
+    const { promise, resolve } = Promise.withResolvers();
+    await page.route('**/*.js', async route => { await promise; await route.continue(); });
+    try {
+      await page.goto(url, { waitUntil: 'commit' });
+      await welcome.waitFor();
+      assert.equal(await welcome.getByRole('link', { name: 'What is Git?' }).getAttribute('href'), '/editor/use-cases/what-is-git/');
+      assert.equal(await page.locator('[contenteditable=true]').count(), 0);
+      await welcome.evaluate(async el => { await document.fonts.ready; el.scrollTop = 135; });
+      const before = await heading.boundingBox();
+      resolve();
+      await page.getByLabel('Document text').getByRole('heading', { name: 'Beepky', exact: true }).waitFor();
+      assert.equal(await welcome.count(), 0);
+      assert.deepEqual(await heading.boundingBox(), before);
+    } finally {
+      resolve();
+      await page.unrouteAll({ behavior: 'wait' });
+    }
+  }
+  await page.route('**/*.js', route => route.abort());
+  for (const path of ['editor/features/book-view/', '#new=md', '#file=example', '#local=example']) {
+    await page.goto('about:blank');
+    await page.goto(url + path);
+    assert.equal(await welcome.isVisible(), false);
+    assert.ok(await page.locator('.web-loading').isVisible());
+  }
+});
+
+test('the landing editor defers math and syntax highlighting until needed', async (t) => {
+  const server = await preview({ server: { host: '127.0.0.1', port: 0 } });
+  t.after(() => server.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(`http://127.0.0.1:${server.port}/`);
+  const editor = page.getByLabel('Document text');
+  await editor.getByRole('heading', { name: 'Beepky', exact: true }).waitFor();
+  assert.ok(await editor.isEditable());
+  const bytes = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const size = suffix => performance.getEntriesByType('resource')
+      .filter(entry => entry.name.endsWith(suffix))
+      .reduce((sum, entry) => sum + entry.decodedBodySize, 0);
+    return { scripts: size('.js'), fonts: size('.woff2') };
+  });
+  // Use decoded sizes rather than machine-dependent timings or hashed filenames.
+  assert.ok(bytes.scripts < 1_250_000, `Initial JS: ${bytes.scripts} bytes`);
+  assert.ok(bytes.fonts < 200_000, `Initial fonts: ${bytes.fonts} bytes`);
+  const source = 'Inline $x^2$\n\n$$y^2$$\n\n```js\nconst x = 1;\n```';
+  await page.locator('input[type=file]:not([multiple])').setInputFiles({
+    name: 'Example.md', mimeType: 'text/markdown', buffer: Buffer.from(source),
+  });
+  await editor.locator('.katex').nth(1).waitFor();
+  assert.equal(await editor.locator('.hljs-keyword').textContent(), 'const');
+  await page.getByRole('button', { name: 'File actions', exact: true }).click();
+  await page.getByRole('button', { name: 'Source', exact: true }).click();
+  assert.equal(await page.getByLabel('Markdown source').inputValue(), source);
+});
+
 test("the homepage edits local documents, protects external changes and shares only a snapshot", async (t) => {
   const server = await preview({ server: { host: "127.0.0.1", port: 0 } });
   t.after(() => server.stop());

@@ -8,7 +8,7 @@ import {
   type Ref,
 } from "react";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
-import { common, createLowlight } from "lowlight";
+import { createLowlight } from "lowlight";
 import {
   headingAnchors,
   headingSlug,
@@ -53,9 +53,36 @@ import {
 } from "@beepky/ui/rich-editor";
 import "./editor.css";
 
-// Use common grammars without guessing the language on every edit.
+const lowlight = createLowlight();
 export const scripts = CodeBlockLowlight.extend({
-  addNodeView: mermaidNodeView,
+  addProseMirrorPlugins() {
+    // Keep paste handling active. Install decorations only once the grammars
+    // are ready, so they initialize against the latest document without edits.
+    const plugins = this.parent?.() ?? [];
+    this.storage.highlighter = plugins.find((plugin) => plugin.props.decorations);
+    return plugins.filter((plugin) => plugin !== this.storage.highlighter);
+  },
+  addNodeView() {
+    const view = mermaidNodeView();
+    return (props) => {
+      const language = props.node.attrs.language?.toLowerCase();
+      if (language && language !== "mermaid" && !this.storage.loading) {
+        this.storage.loading = true;
+        import("./grammars").then(
+          ({ common }) => {
+            if (!lowlight.listLanguages().length) lowlight.register(common);
+            if (!this.editor.isDestroyed && this.storage.highlighter)
+              this.editor.registerPlugin(this.storage.highlighter);
+          },
+          () => {
+            // Plain code remains editable offline.
+            this.storage.loading = false;
+          },
+        );
+      }
+      return view(props);
+    };
+  },
   addAttributes() {
     return {
       ...this.parent?.(),
@@ -77,7 +104,7 @@ export const scripts = CodeBlockLowlight.extend({
   },
 }).configure({
   lowlight: {
-    ...createLowlight(common),
+    ...lowlight,
     highlightAuto: () => ({ children: [] }),
   },
   enableTabIndentation: true,

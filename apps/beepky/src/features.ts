@@ -1,3 +1,6 @@
+export const guidePath = (path: string) =>
+  `/editor/${path.slice(0, -3).toLowerCase().replaceAll(" ", "-")}/`;
+
 // The landing page gallery and the editor's Features folder describe the same tools.
 export const features = [
   {

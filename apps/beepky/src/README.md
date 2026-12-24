@@ -2,7 +2,7 @@
 
 # Beepky
 
-A Markdown and CSV editor for local files. Choose **⋯ → Open file** for a document or **+** beside **Locations** for a folder.
+A Markdown and CSV editor for local files. Choose **File actions (…) → Open file** for a document or **+** beside **Locations** for a folder.
 
 ## Browse a folder like a book
 

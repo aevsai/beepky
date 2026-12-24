@@ -168,7 +168,7 @@ function SavedNotes({ close }: { close: () => void }) {
   );
 }
 
-export default function WebEditor({ guides }: { guides: Guides }) {
+export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welcomeTop?: number }) {
   const [roots, setRoots] = useState<BrowserRoot[]>(() => [
     {
       id: beepky.id,
@@ -217,6 +217,7 @@ export default function WebEditor({ guides }: { guides: Guides }) {
   const [draft, setDraft] = useState<Draft>(initial.draft);
   const [saved, setSaved] = useState(draft.text);
   const [session, setSession] = useState(() => crypto.randomUUID());
+  const [firstSession] = useState(session);
   const [[viewport, height], setViewport] = useState([window.innerWidth, window.innerHeight]);
   const [sidebar, setSidebar] = useState(viewport >= 760);
   const [busy, setBusy] = useState(false);
@@ -242,6 +243,9 @@ export default function WebEditor({ guides }: { guides: Guides }) {
   const dirty = saved !== draft.text;
   const file = draft.target;
   const current = file && pageKey(file);
+  const position = file && readingPosition(file);
+  if (position && session === firstSession && initial.draft === home && welcomeTop)
+    position.top = welcomeTop;
   const id = file?.root.id;
   const pageIcon = usePageIcon(isCsv(draft.name) ? "" : draft.text);
   const root = roots.find((item) => item.id === id);
@@ -524,6 +528,7 @@ export default function WebEditor({ guides }: { guides: Guides }) {
   return (
     <main
       className="md-app web-editor"
+      data-welcome={draft === home || undefined}
       {...writingAttributes(writing, pageIcon)}
       data-size={workspace.size}
       data-width={workspace.width}
@@ -655,7 +660,7 @@ export default function WebEditor({ guides }: { guides: Guides }) {
                   }
                 : undefined
             }
-            position={file && readingPosition(file)}
+            position={position}
             breadcrumbs={
               file ? (
                 <Breadcrumbs
