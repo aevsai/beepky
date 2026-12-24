@@ -298,10 +298,12 @@ function NoteCard({
       ? 0
       : card.current!.closest<HTMLElement>(".md-prose, .md-body")!.scrollTop;
   }
-  function place(position?: Note["position"]) {
+  function place(position?: Note["position"], moving = false) {
     const item = card.current!;
     const sheet = item.closest<HTMLElement>(".md-prose, .md-body")!;
-    const right = sheet.clientWidth - item.offsetWidth - 12;
+    // Saved x is window-relative. Let the sidebar cover the left margin, not push it into the text.
+    const left = sheet.getBoundingClientRect().left;
+    const right = left + sheet.clientWidth - item.offsetWidth - 12;
     const bottom =
       sheet.clientHeight -
       (item.querySelector<HTMLElement>(".sticky-sheet")?.offsetHeight ??
@@ -318,14 +320,17 @@ function NoteCard({
       const edge = rail?.width
         ? rail.left - item.parentElement!.getBoundingClientRect().left
         : sheet.clientWidth;
-      x = edge - item.offsetWidth - 12 - offset * 28;
+      x = left + edge - item.offsetWidth - 12 - offset * 28;
     }
-    x = Math.max(0, Math.min(right, x));
+    x = Math.max(
+      moving || position?.x === undefined ? left : 0,
+      Math.min(right, x),
+    );
     const initial = Math.max(48, Math.min(bottom, 56 + offset * 44));
     const y = note.pinned
       ? Math.max(0, Math.min(bottom, position?.y ?? initial))
       : Math.max(0, position?.y ?? initial);
-    item.style.marginLeft = `${x}px`;
+    item.style.marginLeft = `${x - left}px`;
     item.style.marginTop = `${y}px`;
     item.style.top = note.pinned ? `${y}px` : "auto";
     point.current = { x, y };
@@ -378,10 +383,13 @@ function NoteCard({
             onPointerMove={(event) => {
               const start = drag.current;
               if (start?.id === event.pointerId)
-                place({
-                  x: event.clientX - start.dx,
-                  y: event.clientY + scrollOffset() - start.dy,
-                });
+                place(
+                  {
+                    x: event.clientX - start.dx,
+                    y: event.clientY + scrollOffset() - start.dy,
+                  },
+                  true,
+                );
             }}
             onPointerCancel={() => {
               drag.current = null;
@@ -403,7 +411,7 @@ function NoteCard({
               if (!step) return;
               event.preventDefault();
               const { x, y } = point.current;
-              place({ x: x + step[0], y: y + step[1] });
+              place({ x: x + step[0], y: y + step[1] }, true);
               save();
             }}
           >

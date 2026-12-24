@@ -88,6 +88,7 @@ export const defaultWorkspace = {
   light: "light",
   dark: "dark",
   ...defaultWriting,
+  locationStyles: {} as Record<string, Writing>,
   pageStyles: {} as Record<string, Writing>,
   captureShortcut: false,
   dailyLocation: "",
@@ -294,8 +295,87 @@ export function useWorkspace(
   };
 }
 
+export function writingStyle(
+  workspace: Workspace,
+  locationPath?: string,
+  documentPath?: string,
+): Writing {
+  const { typeface, paper, spacing } = workspace;
+  return (
+    (documentPath && workspace.pageStyles[documentPath]) ||
+    (locationPath && workspace.locationStyles[locationPath]) || {
+      typeface,
+      paper,
+      spacing,
+    }
+  );
+}
+
+function WritingSettings({
+  workspace,
+  update,
+  locationPath,
+  documentPath,
+  locationOnly = false,
+}: {
+  workspace: Workspace;
+  update: Update;
+  locationPath?: string;
+  documentPath?: string;
+  locationOnly?: boolean;
+}) {
+  const value = writingStyle(workspace, locationPath, documentPath);
+  const file = documentPath && workspace.pageStyles[documentPath];
+  const folder = locationPath && workspace.locationStyles[locationPath];
+  function override(
+    key: "pageStyles" | "locationStyles",
+    path: string,
+    style?: Writing,
+  ) {
+    const styles = { ...workspace[key] };
+    if (style) styles[path] = style;
+    else delete styles[path];
+    update({ [key]: styles });
+  }
+  function toggle(key: "pageStyles" | "locationStyles", path: string) {
+    return (
+      <label title={path}>
+        {key === "pageStyles"
+          ? "Use a separate style for this file"
+          : "Use a separate style for this location"}
+        <input
+          type="checkbox"
+          checked={!!workspace[key][path]}
+          onChange={(event) =>
+            override(key, path, event.target.checked ? value : undefined)
+          }
+        />
+      </label>
+    );
+  }
+  return (
+    <>
+      {locationPath && !file && toggle("locationStyles", locationPath)}
+      {documentPath && toggle("pageStyles", documentPath)}
+      {(!locationOnly || folder) && (
+        <WritingOptions
+          value={value}
+          change={(style) => {
+            if (documentPath && file)
+              override("pageStyles", documentPath, style);
+            else if (locationPath && folder)
+              override("locationStyles", locationPath, style);
+            else update(style);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 export function Settings({
   documentPath,
+  locationPath,
   icon,
   version,
   updater,
@@ -306,6 +386,7 @@ export function Settings({
   close,
 }: {
   documentPath?: string;
+  locationPath?: string;
   icon: string;
   version?: string;
   updater?: ReturnType<typeof useUpdater>;
@@ -316,7 +397,6 @@ export function Settings({
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const pageStyle = documentPath && workspace.pageStyles[documentPath];
   const finder = mac && !!updater;
   const [isDefault, setIsDefault] = useState<boolean>();
   const [defaultError, setDefaultError] = useState("");
@@ -477,36 +557,12 @@ export function Settings({
       </div>
       <h3>Writing</h3>
       <div className="md-options">
-        {updater && documentPath && (
-          <label>
-            Use a separate style for this file
-            <input
-              type="checkbox"
-              checked={!!pageStyle}
-              onChange={(event) => {
-                const pageStyles = { ...workspace.pageStyles };
-                const { typeface, paper, spacing } = workspace;
-                if (event.target.checked)
-                  pageStyles[documentPath] = { typeface, paper, spacing };
-                else delete pageStyles[documentPath];
-                update({ pageStyles });
-              }}
-            />
-          </label>
-        )}
         {updater && (
-          <WritingOptions
-            value={pageStyle || workspace}
-            change={(style) => {
-              if (documentPath && pageStyle)
-                update({
-                  pageStyles: {
-                    ...workspace.pageStyles,
-                    [documentPath]: style,
-                  },
-                });
-              else update(style);
-            }}
+          <WritingSettings
+            workspace={workspace}
+            update={update}
+            documentPath={documentPath}
+            locationPath={documentPath ? locationPath : undefined}
           />
         )}
         {select("size", "Text size", ["Small", "Standard", "Large"])}
@@ -978,6 +1034,11 @@ export function PageNavigation({
   const readme = folderReadme(listing);
   const home = readme && fullPath({ root, path: readme });
   const label = pageLabel(path ? basename(path) : rootName(root));
+  const key = `${encodeURIComponent(root.id)}/book-navigation`;
+  const collapsed = disclosure.expanded[key] === false;
+  const toggleLabel = collapsed
+    ? "Expand book navigation"
+    : "Collapse book navigation";
   const [expanded, setExpanded] = useState(false);
   function select(page: string) {
     setExpanded(false);
@@ -1000,6 +1061,7 @@ export function PageNavigation({
     <div
       className="md-docs"
       ref={container}
+      data-collapsed={collapsed || undefined}
       data-expanded={expanded}
       onBlur={(event) => {
         if (
@@ -1020,6 +1082,15 @@ export function PageNavigation({
         title="Folder pages"
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
+      >
+        <BookOpen />
+      </button>
+      <button
+        className="md-book-toggle"
+        aria-label={toggleLabel}
+        title={toggleLabel}
+        aria-expanded={!collapsed}
+        onClick={() => disclosure.setExpanded(key, collapsed)}
       >
         <BookOpen />
       </button>
@@ -1885,6 +1956,7 @@ export function LocationIconButton({
 export function LocationSettings({
   location,
   name = basename(location.path),
+  writing,
   mcpEnabled,
   stopTrust,
   gitTools,
@@ -1896,6 +1968,7 @@ export function LocationSettings({
 }: {
   location: Workspace["locations"][number];
   name?: string;
+  writing?: ReactNode;
   mcpEnabled: boolean;
   stopTrust?: () => void;
   gitTools?: () => void;
@@ -1966,6 +2039,7 @@ export function LocationSettings({
       </button>
       {location.icon && <button onClick={() => save()}>Reset icon</button>}
       {error && <p role="alert">{error}</p>}
+      {writing && <div className="md-options">{writing}</div>}
       {stopTrust && (
         <div className="md-assistant">
           {toggleUpdates && (
@@ -2332,6 +2406,16 @@ export function Sidebar({
         <LocationSettings
           location={editing}
           name={rootName(editing)}
+          writing={
+            sync && (
+              <WritingSettings
+                workspace={workspace}
+                update={update}
+                locationPath={editing.path}
+                locationOnly
+              />
+            )
+          }
           mcpEnabled={!!sync}
           gitTools={
             gitTools &&

@@ -405,6 +405,38 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         await reopen();
         await scroll(850);
         assert.deepEqual(await grip.boundingBox(), moved);
+        // A left-margin sticky stays put even when the sidebar covers part of it.
+        await page.setViewportSize({ width: 1740, height: 780 });
+        await scroll(550); // Move the grip below the floating page navigation.
+        const start = await grip.boundingBox();
+        await page.mouse.move(start.x + 40, start.y + 12);
+        await page.mouse.down();
+        await page.mouse.move(160, start.y + 12, { steps: 4 });
+        await page.mouse.up();
+        const left = (await grip.boundingBox()).x;
+        assert.ok(
+          Math.abs(left - 120) <= 1,
+          JSON.stringify({ mode, start, left }),
+        );
+        for (const action of ["Show locations", "Hide locations"]) {
+          await button(action).click();
+          const x = await grip.evaluate(async (el) => {
+            await new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            );
+            return el.getBoundingClientRect().x;
+          });
+          assert.ok(
+            Math.abs(x - left) < 1,
+            `${action} in ${mode}: ${left} → ${x}`,
+          );
+        }
+        await page.mouse.move(left + 40, start.y + 12);
+        await page.mouse.down();
+        await page.mouse.move(start.x + 40, start.y + 12, { steps: 4 });
+        await page.mouse.up();
+        await page.setViewportSize({ width: 1110, height: 780 });
+        await scroll(850);
         await button("Pin sticky").click();
         await scroll(0);
         await button("Unpin sticky").click();
@@ -526,6 +558,101 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       });
       assert.equal(await top(first), moving - 150);
       assert.equal(await top(second), fixed);
+
+      await page.setViewportSize({ width: 1440, height: 780 });
+      await button("File actions").click();
+      await button("Source").click();
+      const row = (value, columns = 11) =>
+        `|${` ${value} |`.repeat(columns)}\n`;
+      const sample = (columns) =>
+        row("Header", columns) +
+        row("---", columns) +
+        row("A long description that needs room to wrap", columns);
+      const markdown = `# Tables\n\n## Overview\n\nText column\n\n${sample(3)}\n${sample(4)}\n${row("Header")}${row("---")}${row("Value").repeat(40)}`;
+      await field.fill(markdown);
+      await button("Editor").click();
+      const table = page.locator(".tableWrapper table").last();
+      const textColumn = page.getByText("Text column", { exact: true });
+      const book = page.getByRole("navigation", { name: "Documentation" });
+      await table.waitFor();
+      const column = await textColumn.boundingBox();
+      const small = await page.getByRole("table").first().boundingBox();
+      assert.equal(small.width, column.width);
+      assert.equal(small.x, column.x);
+      await button("Collapse book navigation").click();
+      await button("Hide outline").click();
+      const preferences = await page.evaluate(
+        () => JSON.parse(localStorage.workspace).expanded,
+      );
+      assert.equal(preferences["other/book-navigation"], false);
+      assert.equal(preferences["other/page-outline"], false);
+      const three = page.getByRole("table").first();
+      const four = page.getByRole("table").nth(1);
+      assert.ok((await four.boundingBox()).width > column.width);
+      const toggle = button("Wide table");
+      await three.locator("td").last().click();
+      assert.equal(await toggle.getAttribute("aria-pressed"), "false");
+      await toggle.click();
+      assert.ok((await three.boundingBox()).width > column.width);
+      await four.locator("td").last().click();
+      await toggle.click();
+      assert.equal((await four.boundingBox()).width, column.width);
+      assert.ok((await three.boundingBox()).width > column.width);
+      const wide = await table.boundingBox();
+      assert.ok(
+        wide.width > column.width &&
+          wide.x < column.x &&
+          wide.x + wide.width <= 1440,
+        JSON.stringify({ column, wide }),
+      );
+      assert.equal((await textColumn.boundingBox()).width, column.width);
+      await page.setViewportSize({ width: 420, height: 600 });
+      const overflow = await table.evaluate(async (el) => {
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        );
+        const wrapper = el.parentElement;
+        const panel = el.closest(".md-prose");
+        return {
+          table: wrapper.scrollWidth - wrapper.clientWidth,
+          page: panel.scrollWidth - panel.clientWidth,
+        };
+      });
+      assert.ok(overflow.table > 0, JSON.stringify(overflow));
+      assert.equal(overflow.page, 0);
+      await page.setViewportSize({ width: 1440, height: 780 });
+      await button("Expand page outline").click();
+      await button("Expand book navigation").click();
+      await book.waitFor();
+      const cell = table.locator("tr").nth(26).locator("td").first();
+      await cell.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await cell.click();
+      const beforeFocus = await table.boundingBox();
+      await button("Focus table").click();
+      await button("Exit table focus").waitFor();
+      assert.equal(await book.isVisible(), false);
+      assert.equal(await note.isVisible(), false);
+      assert.equal(await textColumn.isVisible(), false);
+      const focused = await table.boundingBox();
+      assert.ok(focused.width > wide.width, JSON.stringify({ focused, wide }));
+      const header = table.locator("th").first();
+      const headerTop = (await header.boundingBox()).y;
+      const selected = await cell.boundingBox();
+      assert.ok(selected.y >= headerTop && selected.y + selected.height <= 780);
+      const scrollTop = await table.evaluate((el) => {
+        el.parentElement.scrollTop = 500;
+        return el.parentElement.scrollTop;
+      });
+      assert.ok(scrollTop > 0);
+      assert.ok(Math.abs((await header.boundingBox()).y - headerTop) < 6);
+      await page.keyboard.press("Escape");
+      await book.waitFor();
+      assert.deepEqual(await table.boundingBox(), beforeFocus);
+      assert.ok(await note.isVisible());
+      assert.ok(await textColumn.isVisible());
+      await button("File actions").click();
+      await button("Source").click();
+      assert.equal(await field.inputValue(), markdown);
     }
     assert.deepEqual(errors, []);
   }

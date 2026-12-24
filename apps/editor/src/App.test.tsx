@@ -2022,11 +2022,23 @@ test("new CSV and Markdown tables share row, column and header controls", async 
   const table = await screen.findByRole("table");
   expect(table.querySelectorAll("tr")).toHaveLength(3);
   fireEvent.focus(screen.getByLabelText("Document text"));
+  const width = () => table.parentElement?.dataset.tableWide;
+  expect(width()).toBeUndefined();
+  fireEvent.click(await screen.findByTitle("Focus table"));
+  expect(table.closest("[data-table-focus]")).toBeTruthy();
   fireEvent.click(await screen.findByTitle("Add row below"));
   fireEvent.click(screen.getByTitle("Add column right"));
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(table.closest("[data-table-focus]")).toBeNull();
   expect(table.querySelectorAll("tr")).toHaveLength(4);
   expect(table.querySelectorAll("th")).toHaveLength(4);
+  expect(width()).toBe("auto");
+  fireEvent.click(screen.getByTitle("Wide table"));
+  expect(width()).toBeUndefined();
   fireEvent.click(screen.getByTitle("Toggle header row"));
+  expect(width()).toBeUndefined();
+  fireEvent.click(screen.getByTitle("Wide table"));
+  expect(width()).toBe("auto");
   expect(table.querySelectorAll("th")).toHaveLength(0);
   fireEvent.click(screen.getByTitle("Delete column"));
   fireEvent.click(screen.getByTitle("Delete row"));
@@ -2042,7 +2054,9 @@ test("new CSV and Markdown tables share row, column and header controls", async 
   fireEvent.click(screen.getByText("New CSV"));
   const csv = await screen.findByLabelText("CSV table");
   fireEvent.focus(csv);
+  fireEvent.click(await screen.findByTitle("Focus table"));
   fireEvent.click(await screen.findByTitle("Add column right"));
+  fireEvent.click(await screen.findByTitle("Exit table focus"));
   fireEvent.click(screen.getByTitle("Add row below"));
   expect(csv.querySelectorAll("tr")).toHaveLength(4);
   expect(screen.queryByTitle("Delete table")).toBeNull();
@@ -2191,6 +2205,51 @@ test("writing styles and private stickies follow their own scopes, never the sav
   await act(async () => fireEvent.click(screen.getByLabelText("Open file")));
   expect(screen.getByDisplayValue("Private")).toBeTruthy();
   expect(localStorage.getItem("workspace")).not.toContain("Private");
+});
+
+test("files inherit their location’s writing style unless they have an override", async () => {
+  const root = { id: "/Notes", path: "/Notes" };
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ locations: [root], sidebar: true }),
+  );
+  let path = "First.md";
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files") return [{ root, path }];
+    if (cmd === "git_repositories") return [];
+    if (cmd === "folder_files")
+      return { entries: [], content: "# Page", version: "1" };
+  });
+  const first = render(<App />);
+  await screen.findByRole("heading", { name: "Page" });
+  fireEvent.click(screen.getByLabelText("Location settings for Notes"));
+  fireEvent.click(
+    screen.getByLabelText("Use a separate style for this location"),
+  );
+  choose("Writing style", "Journal");
+  fireEvent.click(screen.getByLabelText("Close icon settings"));
+  const style = () => screen.getByRole("main").dataset.typeface;
+  expect(style()).toBe("Lora");
+  fireEvent.click(screen.getByLabelText("Settings"));
+  fireEvent.click(screen.getByLabelText("Use a separate style for this file"));
+  expect(style()).toBe("Lora");
+  choose("Writing style", "Typewriter");
+  expect(style()).toBe("Courier Prime");
+  first.unmount();
+  path = "sub/Second.md";
+  const second = render(<App />);
+  await screen.findByRole("heading", { name: "Page" });
+  expect(style()).toBe("Lora");
+  fireEvent.click(screen.getByLabelText("Settings"));
+  fireEvent.click(
+    screen.getByLabelText("Use a separate style for this location"),
+  );
+  expect(style()).toBe("Inter");
+  second.unmount();
+  path = "First.md";
+  render(<App />);
+  await screen.findByRole("heading", { name: "Page" });
+  expect(style()).toBe("Courier Prime");
 });
 
 test("sticky grips move independently and remember positions without editing the draft", async () => {

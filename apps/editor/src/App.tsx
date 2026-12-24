@@ -72,6 +72,7 @@ import {
   useBook,
   useWorkspace,
   withoutLocation,
+  writingStyle,
   type Location,
   type OpenTarget,
   type Target,
@@ -276,7 +277,6 @@ export function App() {
     : (origin?.name ?? template?.name ?? "Untitled");
   const newCsv = !file && !origin?.name && isCsv(name);
   const current = file && fullPath(file);
-  const writing = (current && workspace.pageStyles[current]) || workspace;
   const shortcutEnabled = useRef(false);
   useEffect(() => {
     const enabled = workspace.captureShortcut;
@@ -325,6 +325,7 @@ export function App() {
     locations
       .filter((root) => current?.startsWith(`${root.path}/`))
       .sort((a, b) => b.path.length - a.path.length)[0];
+  const writing = writingStyle(workspace, location?.path, current);
   const projectFile =
     location && current
       ? {
@@ -347,6 +348,7 @@ export function App() {
   const { live } = sharing;
   const reviewText = live?.preview?.text ?? live?.proposal;
   const reviewing = reviewText !== undefined;
+  const outlineKey = id && `${encodeURIComponent(id)}/page-outline`;
   const repository = !!id && repositories.has(id);
   const trusted = !!id && repositories.get(id);
   const activeTeam = trusted ? teams.find((item) => item.id === id) : undefined;
@@ -1310,6 +1312,15 @@ export function App() {
             }
             authors={repository && !reviewing ? history : undefined}
             outlineButton={outlineButton}
+            outlinePreference={
+              outlineKey
+                ? {
+                    visible: workspace.expanded[outlineKey] ?? true,
+                    change: (visible) =>
+                      disclosure.setExpanded(outlineKey, visible),
+                  }
+                : undefined
+            }
             findRequest={busy ? undefined : findRequest}
             jump={jump}
             onLink={(href, wiki) => void run(() => follow(href, wiki))}
@@ -1637,6 +1648,7 @@ export function App() {
       )}
       {settings && (
         <Settings
+          locationPath={location?.path}
           documentPath={
             current && !isCsv(name) && !isMdx(name) ? current : undefined
           }

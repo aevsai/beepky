@@ -1358,6 +1358,40 @@ textarea,
 .md-page .md-docs > button {
   display: none;
 }
+.md-page .md-body > .md-outline-restore {
+  position: absolute;
+  top: 48px;
+  right: 12px;
+  z-index: 2;
+  color: var(--muted-foreground);
+  background: var(--background);
+}
+@container (width >= 784px) {
+  .md-page .md-docs > .md-book-toggle {
+    display: flex;
+    background: var(--background);
+    position: absolute;
+    top: 8px;
+    right: 8px;
+  }
+  .md-page .md-docs h2 {
+    margin-right: 28px;
+  }
+  .md-workspace .md-body:has(.md-docs[data-collapsed]) {
+    --minimum-gutter: 48px;
+  }
+  .md-workspace .md-body > .md-docs[data-collapsed] {
+    left: 10px;
+    width: auto;
+    --rail-padding: 4px;
+  }
+  .md-page .md-docs[data-collapsed] > .md-book-toggle {
+    position: static;
+  }
+  .md-docs[data-collapsed] nav {
+    display: none;
+  }
+}
 .md-docs h2,
 .md-body:has(.md-docs) .md-outline nav::before {
   display: block;
@@ -1439,7 +1473,7 @@ textarea,
   .md-workspace .md-body > .md-docs[data-expanded="false"] {
     --rail-padding: 4px;
   }
-  .md-page .md-docs > button {
+  .md-page .md-docs > button:not(.md-book-toggle) {
     display: flex;
     flex: none;
     width: 24px;
@@ -1578,6 +1612,7 @@ body:has(.md-page) > :is(.selection-menu, .table-menu) {
 }
 body:has(.md-page) > .table-menu {
   max-width: calc(100vw - 16px);
+  overflow-x: auto;
   font: 500 var(--type-ui-size)/var(--type-ui-line) var(--font-body);
 }
 body:has(.md-page) :is(.selection-menu, .table-menu) button {
@@ -1593,6 +1628,7 @@ body:has(.md-page) :is(.selection-menu, .table-menu) button {
   border-radius: 4px;
 }
 body:has(.md-page) .table-menu button {
+  flex: none;
   width: auto;
   gap: 4px;
   padding-inline: 6px;
@@ -1812,6 +1848,96 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
 }
 .md-page .rich-editor-surface .tableWrapper {
   overflow-x: auto;
+}
+/* Measure the writing column separately from the table's available margins. */
+.md-page[data-table-tools]
+  .md-body:has([data-table-wide]):not(:has([data-table-focus])) {
+  --table-left: 48px;
+  --table-right: 48px;
+  @container (width >= 784px) {
+    &:has(.md-docs:not([data-collapsed])) {
+      --table-left: 276px;
+    }
+    &:has(.md-outline:not([hidden]) nav) {
+      --table-right: 244px;
+    }
+    > .md-docs:not([data-collapsed]) {
+      left: 12px;
+    }
+    > .md-outline {
+      right: 12px;
+    }
+  }
+  &:not(:has(.md-notes, .note-margin:not([data-floating]))) .rich-editor {
+    container-type: inline-size;
+    .rich-editor-surface > [data-table-wide] {
+      --room: max(
+        0px,
+        (100vw - 100cqw) / 2 -
+          max(var(--locations-width) + var(--table-left), var(--table-right)) -
+          16px
+      );
+      margin-inline: calc(-1 * var(--room));
+      > table {
+        width: auto;
+        /* Override Tiptap's inline minimum; individual cells still have a floor. */
+        min-width: 100cqw !important;
+        margin-inline: auto;
+      }
+      &[data-table-wide="manual"] > table {
+        width: 100%;
+      }
+    }
+  }
+}
+/* Focus the existing editor node so selection, edits and undo stay intact. */
+.md-workspace:has([data-table-focus]) {
+  > :is(.md-divider, .md-locations, .md-tools),
+  .md-actions
+    > :is([aria-label="Add sticky"], [aria-keyshortcuts="Shift+Meta+L"]) {
+    display: none;
+  }
+  .md-page header {
+    padding-left: 86px;
+  }
+}
+.md-page .md-body:has([data-table-focus]) {
+  > :is(.md-docs, .md-outline, .md-outline-restore, .md-notes),
+  .note-margin,
+  .note-marker,
+  .rich-editor-surface > :not([data-table-focus]) {
+    display: none;
+  }
+  > .md-prose:has([data-table-focus]) {
+    display: block;
+    overflow: hidden;
+    padding: 48px 16px 16px;
+    scrollbar-gutter: auto;
+    mask-image: none;
+  }
+  .md-prose:has([data-table-focus]) > .rich-editor,
+  .rich-editor-surface,
+  .rich-editor-surface > .tableWrapper {
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+  }
+  .rich-editor-surface > .tableWrapper {
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding-top: 48px;
+  }
+  .tableWrapper > table {
+    width: 100%;
+    overflow: visible;
+    margin: 0;
+  }
+  [data-table-focus] tr:first-child > th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface-2);
+  }
 }
 .md-page .tableWrapper :is(td, th) {
   min-width: 6em;

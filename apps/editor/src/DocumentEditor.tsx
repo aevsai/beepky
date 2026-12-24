@@ -315,6 +315,7 @@ export function DocumentEditor({
   compact = false,
   position,
   outlineButton,
+  outlinePreference,
   findRequest,
   onLink,
   jump,
@@ -337,6 +338,7 @@ export function DocumentEditor({
   compact?: boolean;
   position?: { key: string; top: number; save: (top: number) => void };
   outlineButton?: Ref<HTMLButtonElement>;
+  outlinePreference?: { visible: boolean; change: (visible: boolean) => void };
   findRequest?: { query?: string };
   onLink?: (href: string, wiki?: string) => void;
   jump?: { anchor: string };
@@ -351,7 +353,9 @@ export function DocumentEditor({
   const outlineId = useId();
   const [outline, setOutline] = useState<HTMLDivElement | null>(null);
   const [contents, setContents] = useState<HTMLElement | null>(null);
-  const [visible, setVisible] = useState(!compact);
+  const [localOutline, setLocalOutline] = useState(!compact);
+  const visible = outlinePreference?.visible ?? localOutline;
+  const setVisible = outlinePreference?.change ?? setLocalOutline;
   const page = useRef<HTMLElement>(null);
   const [area, setArea] = useState<HTMLTextAreaElement | null>(null);
   const [prose, setProse] = useState<HTMLDivElement | null>(null);
@@ -390,7 +394,11 @@ export function DocumentEditor({
       bookmark?.save(top);
     };
     const moved = () => {
-      if (panel.closest("[hidden]")) return;
+      if (
+        panel.closest("[hidden]") ||
+        panel.querySelector("[data-table-focus]")
+      )
+        return;
       top = Math.max(0, Math.round(panel.scrollTop));
       if (source) sourceTop.current = top;
       if (!bookmark) return;
@@ -447,7 +455,12 @@ export function DocumentEditor({
   );
   return (
     <FileImageTools.Provider value={review ? undefined : photoTools}>
-      <section className="md-page" ref={page} aria-label={name}>
+      <section
+        className="md-page"
+        ref={page}
+        aria-label={name}
+        data-table-tools={!compact || undefined}
+      >
         <header data-tauri-drag-region>
           {breadcrumbs ?? (
             <strong title={title ?? name} data-tauri-drag-region>
@@ -729,6 +742,22 @@ export function DocumentEditor({
             </div>
           )}
           {navigation}
+          {!compact &&
+            !visible &&
+            contents &&
+            outlineAvailable &&
+            !(writing && focus) && (
+              <button
+                className="md-outline-restore"
+                aria-label="Expand page outline"
+                aria-controls={outlineId}
+                aria-expanded={false}
+                title="Expand page outline"
+                onClick={() => setVisible(true)}
+              >
+                <ListTree />
+              </button>
+            )}
           <div
             id={outlineId}
             ref={setOutline}
