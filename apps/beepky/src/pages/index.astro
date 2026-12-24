@@ -19,7 +19,7 @@ for (const { slug, title, icon, summary, body } of features) {
   guides[`Features/${slug}.md`] = `---\nbeepky-icon: "${icon}"\n---\n\n# ${title}\n\n${summary}\n\n${body}\n\n[← All features](../README.md#features)\n`;
 }
 ---
-<Site description="Open a local folder, edit Markdown and CSV files, and share a copy in your browser. No installation or account required.">
+<Site description="Browse local folders by page title, search notes and edit Markdown and CSV files in Beepky. The desktop app adds Git history and support for Claude, Codex and Pi.">
   <WebEditor client:only="react" guides={guides}>
     <div slot="fallback" class="web-loading">
       <img src="/beepky.png" width="48" height="48" alt="Beepky" />

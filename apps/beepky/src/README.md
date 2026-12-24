@@ -1,43 +1,38 @@
 <img src="beepky.png" alt="Beepky" width="64" height="64">
 
-# Welcome to Beepky
+# Beepky
 
-**Markdown, anywhere.** Open a folder of notes, edit a CSV or try writing right here. No account or installation needed.
+A Markdown and CSV editor for local files. Choose **⋯ → Open file** for a document or **+** beside **Locations** for a folder.
 
-## ✍️ Try it here
+## Browse a folder like a book
 
-- [x] Open Beepky without installing an app
-- [ ] Select these words and make them **bold**
-- [ ] Choose **File actions (⋯) → Page icon** to add an emoji, a colored icon or an image
-- [ ] Choose **File actions (⋯) → Settings → Writing → Accent color** to change the link underlines
-- [ ] Click the Beepky icon in Locations to change the paper and typeface
+Open a folder of docs, blog posts or notes. Beepky uses page titles as chapter names and headings as an outline. Search across files and jump straight to a matching paragraph. Nothing gets moved or renamed.
 
-## 🧩 Features
+## Styles for folders and files
 
-Open a guide to see how it works. Select **Beepky** in the sidebar to come back.
+Use **Notebook** for handwriting on ruled paper or **Technical** for a monospace font on a grid. [Compare all ten styles](Features/writing-styles.md) and customize them without changing your Markdown.
 
-- [Local folders](Features/local-folders.md) · Search your files and pin favorites.
-- [Book view](Features/book-view.md) · Turn a folder of notes into chapters.
-- [Rich text](Features/rich-text.md) · Switch between formatted text and Markdown.
-- [Diagrams](Features/diagrams.md) · Draw a route with Mermaid.
-- [CSV tables](Features/csv-tables.md) · Edit a trip itinerary in a grid.
+## Review and publish with Git
 
-## 💻 On desktop
+In the desktop app, select a paragraph to see who wrote it. Compare drafts, restore an earlier version or review changes before publishing. **Save** writes to disk. **Publish** shares commits with your team. [What is Git?](Use%20cases/what-is-git.md)
 
-- [Git history](Features/git-history.md) · Compare versions before publishing.
-- [Floating notes](Features/floating-notes.md) · Keep a checklist above other windows.
-- [MCP tools](Features/mcp-tools.md) · Review edits proposed by your AI assistant.
+## Work with Claude, Codex or Pi
 
-New to version control? Start with [What is Git?](Use%20cases/what-is-git.md) or browse **Use cases** in the sidebar.
+Connect your assistant to a folder in the desktop app. On macOS and Linux, it can read your open draft and suggest edits. Review the changes in Beepky, accept or discard them, then decide when to save.
 
-## 📂 Work with local files
+## Writing and reference tools
 
-Choose **File actions (⋯) → Open file** for a single document, or select **+** beside **Locations** to add a folder. Your files stay on your device.
+- **Private notes** stay beside a page or follow you across a folder. They’re separate from the Markdown.
+- **Floating windows** keep a note or document above other apps on desktop.
+- **Writing focus** dims the text around the paragraph you’re editing.
+- **CSV files** open in an editable grid in the same folder as your notes.
 
-Choose **Save** to write changes to disk. If your browser opens a copy, download your edits before closing the tab.
+## Features
 
-## 💌 Share a copy
+**Browser and desktop** · [Local folders](Features/local-folders.md) · [Book view](Features/book-view.md) · [Rich text](Features/rich-text.md) · [Writing styles](Features/writing-styles.md) · [Diagrams](Features/diagrams.md) · [CSV tables](Features/csv-tables.md)
 
-Choose **Share** to send a file or a snapshot link. Anyone with the link can read the snapshot. Later edits won’t change what you sent.
+**Desktop only** · [Git history](Features/git-history.md) · [Floating notes](Features/floating-notes.md) · [MCP tools](Features/mcp-tools.md)
 
-[Download Beepky for macOS, Windows or Linux](https://beepky.app/about/) · [Desktop FAQs](https://beepky.app/about/#faq)
+If your browser opens a copy, download your edits before closing the tab.
+
+[Download Beepky for macOS, Windows or Linux](https://beepky.app/about/)

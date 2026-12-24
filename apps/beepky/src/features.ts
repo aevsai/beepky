@@ -51,6 +51,30 @@ Choose **File actions → Source**. Look for the punctuation around the words yo
 To keep your experiment, save a copy. You can also try a [diagram](diagrams.md) in the same file.`,
   },
   {
+    slug: "writing-styles",
+    title: "Writing styles",
+    icon: "bookmark:purple",
+    src: "/screens/settings.webp",
+    alt: "Beepky’s Writing settings with a style preview and separate settings for the location and file",
+    summary:
+      "Use ruled paper for your journal and a monospace font for project notes. Changing the style leaves the Markdown untouched.",
+    body: `## One note, ten styles
+
+![“Morning train. Meet me at Gate 4.” in the ten presets: Default, Manuscript, Handwritten, Typewriter, Notebook, Editorial, Sticky, Technical, Journal and Field notes.](writing-styles.webp)
+
+## Customize a style
+
+Open **File actions (⋯) → Settings**. Under **Writing**, choose a preset from **Writing style**. You can change the typeface, paper and spacing independently. **Accent color** sets the link underline. **Auto** matches the page icon’s color or uses gold by default.
+
+## Set a style for a folder or file
+
+Choose **Use a separate style for this location** to style a folder. For example, set your notes folder to **Notebook**, then open a project plan and choose **Use a separate style for this file** to give it the **Technical** style.
+
+Turn off the file override to use the folder’s style again. Folders without a separate style use your default.
+
+Styles apply to [rich text](rich-text.md). Source, code blocks and CSV tables keep their own fonts.`,
+  },
+  {
     slug: "diagrams",
     title: "Diagrams",
     icon: "diagram:green",

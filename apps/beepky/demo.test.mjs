@@ -75,7 +75,7 @@ test("the homepage edits local documents, protects external changes and shares o
   });
   await page.goto(url);
   const button = name => page.getByRole('button', { name, exact: true });
-  await page.getByRole('heading', { name: 'Welcome to Beepky' }).waitFor();
+  await page.getByRole('heading', { name: 'Beepky', exact: true }).waitFor();
   await page.locator('.md-prose img[alt="Beepky"]').evaluate(img => img.decode());
   assert.equal(await page.locator('.md-tools img').count(), 0);
   const nav = page.getByRole('navigation', { name: 'Locations' });
@@ -141,14 +141,14 @@ test("the homepage edits local documents, protects external changes and shares o
   await row('Collapse Use cases').click();
   assert.equal(await row('what-is-git.md').count(), 0);
   await row('Beepky').click();
-  await page.getByRole('heading', { name: 'Welcome to Beepky' }).waitFor();
+  await page.getByRole('heading', { name: 'Beepky', exact: true }).waitFor();
   assert.equal(page.url(), url);
   const readme = page.locator('.md-prose');
-  await readme.getByRole('heading', { name: '🧩 Features' }).waitFor();
-  const repo = 'https://github.com/aevsai/beepky';
+  await readme.getByRole('heading', { name: 'Features' }).waitFor();
+  const repo = 'https://github.com/aevsai/beepky/blob/main/apps/beepky/src/README.md';
   await page.context().route(repo, route => route.fulfill({ body: 'GitHub' }));
   const popup = page.waitForEvent('popup');
-  await sticky.getByRole('link', { name: 'Star Beepky on GitHub' }).click();
+  await sticky.getByRole('link', { name: 'View the file on GitHub' }).click();
   const github = await popup;
   assert.equal(github.url(), repo);
   await github.close();
@@ -158,7 +158,7 @@ test("the homepage edits local documents, protects external changes and shares o
   await page.waitForURL(gitUrl);
   await sticky.waitFor({ state: 'detached' });
   await page.goBack();
-  await page.getByRole('heading', { name: 'Welcome to Beepky' }).waitFor();
+  await page.getByRole('heading', { name: 'Beepky', exact: true }).waitFor();
   await button('Download Beepky').click();
   await page.getByRole('dialog', { name: 'Download Beepky' }).waitFor();
   await page.keyboard.press('Escape');
@@ -332,7 +332,7 @@ test('web editor uses shared location preferences, search, pins and private note
     return source?.value.slice(source.selectionStart).startsWith('## Save or publish?');
   });
   await page.getByRole('navigation', { name: 'Locations' }).getByRole('button', { name: 'Beepky', exact: true }).click();
-  await page.getByRole('heading', { name: 'Welcome to Beepky' }).waitFor();
+  await page.getByRole('heading', { name: 'Beepky', exact: true }).waitFor();
   assert.equal(page.url(), url);
   const underline = () => page.locator('.rich-editor-surface a').first().evaluate(a => getComputedStyle(a).textDecorationColor);
   assert.equal(await underline(), 'rgb(239, 165, 26)');
@@ -376,7 +376,7 @@ test('web editor uses shared location preferences, search, pins and private note
   assert.equal(page.url(), url + 'editor/use-cases/blogs-as-code/');
   assert.equal(await underline(), 'rgb(117, 217, 220)');
   await page.keyboard.press('Control+Shift+f');
-  await page.getByRole('searchbox').fill('without installing an app');
+  await page.getByRole('searchbox').fill('page titles as chapter names');
   await page.getByRole('option', { name: /README\.md/ }).click();
   await button('Close find').click();
   await button('Add sticky').click();
@@ -407,7 +407,7 @@ test('web editor uses shared location preferences, search, pins and private note
   assert.deepEqual(errors, []);
 });
 
-test('the README links to eight editable feature guides with icons and no screenshots', async (t) => {
+test('the README links to nine editable feature guides with icons and a writing style comparison', async (t) => {
   const server = await preview({ server: { host: '127.0.0.1', port: 0 } });
   t.after(() => server.stop());
   const browser = await chromium.launch();
@@ -419,11 +419,11 @@ test('the README links to eight editable feature guides with icons and no screen
   const nav = page.getByRole('navigation', { name: 'Locations' });
   const prose = page.locator('.md-prose');
   await nav.getByRole('button', { name: 'Collapse Features' }).waitFor();
-  await nav.locator('.md-page-icon svg').nth(7).waitFor();
+  await nav.locator('.md-page-icon svg').nth(8).waitFor();
   const icons = await nav.locator('.md-page-icon svg').evaluateAll(images => images.map(image => image.innerHTML));
-  assert.equal(new Set(icons).size, 8);
+  assert.equal(new Set(icons).size, 9);
   for (const title of [
-    'Local folders', 'Book view', 'Rich text', 'Diagrams',
+    'Local folders', 'Book view', 'Rich text', 'Writing styles', 'Diagrams',
     'CSV tables', 'Git history', 'Floating notes', 'MCP tools',
   ]) {
     await prose.getByText(title, { exact: true }).click();
@@ -431,7 +431,11 @@ test('the README links to eight editable feature guides with icons and no screen
     await page.waitForURL(path);
     if (title === 'Local folders') await page.reload();
     await prose.getByRole('heading', { name: title, exact: true }).waitFor();
-    assert.equal(await prose.locator('.file-image').count(), 0);
+    if (title === 'Writing styles') {
+      await prose.getByRole('img', { name: /Morning train/ }).evaluate(img => img.decode());
+    } else {
+      assert.equal(await prose.locator('.file-image').count(), 0);
+    }
     assert.equal(await prose.getByText('View full-size screenshot').count(), 0);
     const iconColor = await prose.locator('.md-heading-icon .md-page-icon').evaluate(el => getComputedStyle(el).backgroundColor);
     assert.equal(await prose.locator('.rich-editor-surface a').first().evaluate(a => getComputedStyle(a).textDecorationColor), iconColor);
@@ -563,7 +567,7 @@ test("the about page shows features, one editor screenshot, downloads and guides
     assert.equal(await page.locator('#cookies').isVisible(), false);
   }
   assert.equal(await page.locator('#demo, [contenteditable], a[href="#demo"]').count(), 0);
-  assert.equal(await page.locator('#features li svg').count(), 8);
+  assert.equal(await page.locator('#features li svg').count(), 9);
   async function checkScreenshot(image) {
     await image.scrollIntoViewIfNeeded();
     const lights = await image.evaluate(async img => {
@@ -591,7 +595,7 @@ test("the about page shows features, one editor screenshot, downloads and guides
   }
   const frame = page.locator('#screenshot');
   const { height } = await frame.boundingBox();
-  const screens = ['folders', 'book', 'format', 'code', 'csv', 'history', 'small', 'mcp'];
+  const screens = ['folders', 'book', 'format', 'settings', 'code', 'csv', 'history', 'small', 'mcp'];
   for (const [index, feature] of (await page.locator('#features button').all()).entries()) {
     await feature.click();
     await checkScreenshot(shot);

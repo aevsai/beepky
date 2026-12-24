@@ -123,7 +123,11 @@ export function browserLibrary(roots: BrowserRoot[]): LibrarySource {
     expandRoots: true,
     async image(id, path) {
       if (id === "beepky") {
-        if (path !== "beepky.png" && !/^Use cases\/screens\/[\w-]+\.webp$/.test(path))
+        if (
+          path !== "beepky.png" &&
+          path !== "Features/writing-styles.webp" &&
+          !/^Use cases\/screens\/[\w-]+\.webp$/.test(path)
+        )
           throw Error("Unknown guide image");
         const response = await fetch(`/${path.slice(path.indexOf("/") + 1)}`);
         if (!response.ok) throw Error("Guide image unavailable");
