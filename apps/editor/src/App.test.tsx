@@ -2187,20 +2187,14 @@ test("writing styles and private stickies follow their own scopes, never the sav
     version: null,
   });
   expect(screen.getByDisplayValue("Private")).toBeTruthy();
-  fireEvent.click(screen.getByText("Notes…"));
-  fireEvent.change(screen.getByLabelText("Note view"), {
-    target: { value: "Workspace" },
-  });
+  fireEvent.click(screen.getByText("Workspace stickies"));
   fireEvent.click(screen.getByLabelText("Add sticky"));
   fireEvent.change(screen.getByLabelText("Sticky text"), {
     target: { value: "Project" },
   });
   await act(async () => fireEvent.click(screen.getByLabelText("New document")));
   expect(screen.getByDisplayValue("Project")).toBeTruthy();
-  fireEvent.click(screen.getByText("Notes…"));
-  fireEvent.change(screen.getByLabelText("Note view"), {
-    target: { value: "Document" },
-  });
+  fireEvent.click(screen.getByText("Document stickies"));
   expect(screen.queryByDisplayValue("Private")).toBeNull();
   await act(async () => fireEvent.click(screen.getByLabelText("Open file")));
   expect(screen.getByDisplayValue("Private")).toBeTruthy();
@@ -2227,7 +2221,7 @@ test("files inherit their location’s writing style unless they have an overrid
     screen.getByLabelText("Use a separate style for this location"),
   );
   choose("Writing style", "Journal");
-  fireEvent.click(screen.getByLabelText("Close icon settings"));
+  fireEvent.click(screen.getByLabelText("Close location settings"));
   const style = () => screen.getByRole("main").dataset.typeface;
   expect(style()).toBe("Lora");
   fireEvent.click(screen.getByLabelText("Settings"));
@@ -2276,7 +2270,7 @@ test("sticky grips move independently and remember positions without editing the
   expect(card.style.marginLeft).toBe("300px");
   expect(card.style.marginTop).toBe("148px");
   expect(second.closest<HTMLElement>(".note-item")!.style.cssText).toBe(other);
-  fireEvent.click(screen.getByText("Hide notes"));
+  fireEvent.click(screen.getByText("Hide stickies"));
   fireEvent.click(screen.getByText("Show stickies"));
   const restored = screen.getAllByLabelText("Move sticky")[0];
   const paper = restored.closest<HTMLElement>(".note-item")!;
@@ -2294,42 +2288,14 @@ test("sticky grips move independently and remember positions without editing the
   expect(screen.queryByText("Unsaved")).toBeNull();
 });
 
-test("the desk opens an editable reference beside an unsaved draft and protects stale edits", async () => {
-  const root = { id: "desk", path: "/desk" };
-  localStorage.setItem("workspace", JSON.stringify({ locations: [root] }));
-  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
-    if (cmd === "incoming_files" || cmd === "git_repositories") return [];
-    if (cmd === "folder_files")
-      return (args as { read: boolean }).read
-        ? { content: "Before", version: "v1" }
-        : { entries: [{ path: "Reference.md", directory: false }] };
-    if (cmd === "save_folder_file") throw Error("Changed on disk");
-  });
+test("stickies work without the board or Notes panel", () => {
   render(<App />);
-  fireEvent.click(screen.getByText("Source"));
-  fireEvent.change(screen.getByLabelText("Markdown source"), {
-    target: { value: "Main draft" },
-  });
-  fireEvent.click(screen.getByText("Note board…"));
-  fireEvent.click(screen.getByText("Desk"));
-  const openBeside = await screen.findByText("Open beside");
-  await act(async () => fireEvent.click(openBeside));
-  fireEvent.change(screen.getByLabelText("Reference source"), {
-    target: { value: "Revised" },
-  });
-  await act(async () => fireEvent.click(screen.getByText("Save reference")));
-  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
-    id: "desk",
-    path: "Reference.md",
-    content: "Revised",
-    version: "v1",
-  });
-  expect(screen.getByDisplayValue("Revised")).toBeTruthy();
-  expect(screen.getByDisplayValue("Main draft")).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("Changed on disk");
-  vi.mocked(confirm).mockResolvedValue(false);
-  await act(async () => menu({ payload: "quit" }));
-  expect(invoke).not.toHaveBeenCalledWith("quit");
+  const menu = within(screen.getByLabelText("File actions menu"));
+  expect(menu.queryByText(/^(Notes|Note board)…$/)).toBeNull();
+  fireEvent.click(screen.getByLabelText("Add sticky"));
+  expect(screen.getByLabelText("Sticky text")).toBeTruthy();
+  expect(screen.queryByLabelText("Note view")).toBeNull();
+  expect(screen.queryByRole("complementary", { name: "Notes" })).toBeNull();
 });
 
 test("margin notes track text edits, and extraction replaces the selection only after a new file is saved", async () => {
@@ -2357,14 +2323,11 @@ test("margin notes track text edits, and extraction replaces the selection only 
   act(() => {
     editor.commands.setTextSelection({ from: 5, to: 8 });
   });
-  const selection = () => {
-    fireEvent.click(screen.getByText("Notes…"));
-    fireEvent.change(screen.getByLabelText("Note view"), {
-      target: { value: "Selection" },
-    });
-  };
-  selection();
-  fireEvent.click(screen.getByText("Add margin note"));
+  vi.spyOn(editor.view, "coordsAtPos").mockReturnValue(
+    new DOMRect(10, 50, 1, 16),
+  );
+  act(() => editor.view.focus());
+  fireEvent.click(await screen.findByLabelText("Add margin note"));
   fireEvent.change(screen.getByLabelText("Sticky text"), {
     target: { value: "Check this" },
   });
@@ -2373,7 +2336,6 @@ test("margin notes track text edits, and extraction replaces the selection only 
   });
   fireEvent.click(screen.getByText("“two”"));
   expect(editor.state.selection.from).toBe(10);
-  selection();
   await act(async () => fireEvent.click(screen.getByText("Extract and link…")));
   expect(editor.state.doc.textContent).toBe("Zero One two");
   conflict = false;
@@ -2399,13 +2361,9 @@ test("quick capture creates independent inbox items and floating edits stay priv
   }
   capture.unmount();
   render(<App />);
-  fireEvent.click(screen.getByText("Notes…"));
-  fireEvent.change(screen.getByLabelText("Note view"), {
-    target: { value: "Inbox" },
-  });
-  const card = screen.getByDisplayValue("First idea").closest("article")!;
-  fireEvent.click(within(card).getByLabelText("Note options"));
-  fireEvent.click(within(card).getByText("Float on desktop"));
+  fireEvent.click(screen.getByLabelText("Settings"));
+  fireEvent.click(screen.getByText("System"));
+  choose("Open saved sticky", "Inbox · First idea");
   const args = vi
     .mocked(invoke)
     .mock.calls.find(([cmd]) => cmd === "open_note")![1] as { id: string };
@@ -2421,16 +2379,23 @@ test("quick capture creates independent inbox items and floating edits stay priv
   fireEvent.click(desktop.getByLabelText("Previous sticky"));
   expect(desktop.getByDisplayValue("New idea")).toBeTruthy();
   sticky.unmount();
-  expect(screen.getByDisplayValue("New idea")).toBeTruthy();
-  expect(screen.getByDisplayValue("Next thought")).toBeTruthy();
-  expect(screen.getByDisplayValue("Second idea")).toBeTruthy();
+  const saved = render(<FloatingNote label={`sticky-${args.id}`} />);
+  expect(within(saved.container).getByDisplayValue("New idea")).toBeTruthy();
+  fireEvent.click(within(saved.container).getByLabelText("Next sticky"));
+  expect(
+    within(saved.container).getByDisplayValue("Next thought"),
+  ).toBeTruthy();
+  choose("Open saved sticky", "Inbox · Second idea");
+  expect(
+    vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "open_note"),
+  ).toHaveLength(2);
   expect(invoke).not.toHaveBeenCalledWith(
     "save_folder_file",
     expect.anything(),
   );
 });
 
-test("daily launch creates a new file without overwrite and appends entries only to the draft", async () => {
+test("daily launch creates a new file without overwrite and can be turned off in settings", async () => {
   const root = { id: "journal", path: "/journal" };
   localStorage.setItem(
     "workspace",
@@ -2447,20 +2412,10 @@ test("daily launch creates a new file without overwrite and appends entries only
     "save_folder_file",
     expect.objectContaining({ id: root.id, version: null }),
   );
-  const surface = screen.getByLabelText("Document text") as HTMLElement & {
-    editor: import("@beepky/ui/rich-editor").RichEditorInstance;
-  };
-  surface.editor.view.setProps({ handleScrollToSelection: () => true });
-  fireEvent.click(screen.getByText("Notes…"));
-  fireEvent.change(screen.getByLabelText("Note view"), {
-    target: { value: "Daily" },
-  });
-  fireEvent.change(screen.getByLabelText("Log entry"), {
-    target: { value: "Walked to the lake" },
-  });
-  fireEvent.click(screen.getByText("Append with timestamp"));
-  expect(surface.textContent).toContain(" · Walked to the lake");
-  expect(screen.getByText("Unsaved")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Settings"));
+  fireEvent.click(screen.getByText("System"));
+  choose("Daily file at launch", "Off");
+  expect(JSON.parse(localStorage.workspace).dailyLocation).toBe("");
   expect(
     vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "save_folder_file"),
   ).toHaveLength(1);
@@ -2564,6 +2519,8 @@ test.each(shells)(
     ).toBeNull();
     fireEvent.click(menu.getByLabelText("Settings"));
     expect(screen.getByRole("combobox", { name: "Page width" })).toBeTruthy();
+    if (desktop)
+      fireEvent.click(screen.getByRole("button", { name: "System" }));
     expect(!!screen.queryByText("Finder")).toBe(desktop);
     expect(!!screen.queryByText("Updates")).toBe(desktop);
     expect(getVersion).toHaveBeenCalledTimes(desktop ? 1 : 0);
@@ -4446,6 +4403,7 @@ test("Settings checks the Markdown default without changing it until requested",
   });
   render(<App />);
   act(() => menu({ payload: "settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "System" }));
   const button = screen.getByRole("button", { name: "Set as default" });
   await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
   expect(requests).toBe(0);
@@ -4521,7 +4479,10 @@ test("later launches focus a blank editor; first save creates a loose file witho
   });
   expect(screen.queryByAltText("Beepky")).toBeNull();
   fireEvent.click(screen.getByLabelText("Settings"));
-  expect(screen.getByText("Beepky 1.0.0-preview")).toBeTruthy();
+  const settings = within(screen.getByRole("dialog", { name: "Settings" }));
+  fireEvent.click(settings.getByRole("button", { name: "System" }));
+  expect(settings.getByText("Beepky 1.0.0-preview")).toBeTruthy();
+  fireEvent.click(settings.getByRole("button", { name: "Editor" }));
   fireEvent.click(screen.getByRole("button", { name: "Dark" }));
   choose("Page width", "Wide");
   fireEvent.click(screen.getByLabelText("Close settings"));

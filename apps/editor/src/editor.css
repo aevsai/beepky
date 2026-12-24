@@ -263,8 +263,57 @@ textarea,
   padding-right: 10px;
   justify-content: space-between;
 }
-.md-actions > button {
+.md-workspace :is(.md-tools, .md-actions) > button {
   color: var(--muted-foreground);
+}
+.md-workspace .md-actions > button[aria-expanded="true"],
+.md-workspace .md-tools > button[aria-expanded="true"],
+.md-actions:has(> :popover-open) > button[popovertarget] {
+  color: var(--foreground);
+  background: var(--selected);
+}
+.md-workspace .md-actions > .md-save-status[data-unsaved="true"] {
+  margin-inline: 6px 2px;
+}
+@media (min-width: 600px) {
+  .md-workspace
+    .md-actions
+    > :is(.md-add-sticky, .md-ask-agent, [popovertarget]) {
+    margin-inline-start: 6px;
+  }
+  .md-app .md-workspace :is(.md-tools, .md-actions) > button {
+    min-width: 28px;
+    height: 28px;
+  }
+  .md-workspace :is(.md-tools, .md-actions) > button svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+.md-workspace .md-actions > [popover] {
+  --menu-row: 30px;
+  width: min(250px, 100vw - 28px);
+  padding: 5px;
+  border-radius: 11px;
+  scroll-padding-bottom: 44px;
+}
+.md-workspace .md-menu-footer {
+  position: sticky;
+  bottom: -5px;
+  background: var(--surface-2);
+  padding-block: 1px 5px;
+  margin-bottom: -5px;
+}
+.md-actions > [popover] button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.md-actions > [popover] :is(svg, kbd) {
+  color: var(--muted-foreground);
+}
+.md-actions > [popover] kbd {
+  margin-inline-start: auto;
+  font: inherit;
 }
 @media (hover: hover) {
   .md-page .md-actions > button:enabled:hover {
@@ -795,11 +844,73 @@ textarea,
   padding: 20px;
   border-radius: 14px;
 }
-.md-icon-settings {
-  width: min(380px, 90vw);
+.md-settings:is(.md-icon-settings, .md-preferences)[open] {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  width: min(460px, 94vw);
 }
-.md-assistant {
-  margin-top: 12px;
+:is(.md-icon-settings, .md-preferences) > header {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.md-preference-body {
+  padding: 0 20px 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+@media (min-width: 800px) {
+  .md-workspace ~ .md-settings.md-preferences[open] {
+    width: min(800px, 94vw);
+  }
+  .md-preferences .md-preference-body:has(> div + div) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+  }
+}
+.md-preference-body h3 {
+  margin: 18px 0 8px;
+}
+.md-preference-body .md-options {
+  background: var(--surface-1);
+  border-radius: 10px;
+}
+.md-preference-body .md-options .md-select {
+  background: var(--surface-2);
+  min-height: 32px;
+}
+.md-preference-body .md-options > label:has(.md-select) {
+  padding-block: 6px;
+}
+.md-preference-body input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
+.md-segments {
+  display: flex;
+  gap: 2px;
+  border-radius: 9px;
+  padding: 3px;
+  background: var(--muted);
+}
+.md-app .md-segments button {
+  flex: 1;
+  gap: 6px;
+  padding: 0 12px;
+  height: 28px;
+  color: var(--muted-foreground);
+}
+.md-app .md-segments button[aria-pressed="true"] {
+  background: var(--surface-2);
+  color: var(--foreground);
+  box-shadow: var(--shadow-sm);
+  font-weight: 600;
 }
 .md-agent[open] {
   display: flex;
@@ -947,11 +1058,11 @@ textarea,
   }
 }
 @container (max-width: 720px) {
-  .md-ask-agent span {
+  .md-actions > .md-ask-agent span {
     display: none;
   }
 }
-.md-actions:has(.md-publish-button) .md-ask-agent span {
+.md-actions:has(> .md-publish-button) > .md-ask-agent span {
   display: none;
 }
 .md-mcp {
@@ -1084,20 +1195,56 @@ textarea,
   outline-offset: -2px;
 }
 .md-icon-settings h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
   overflow-wrap: anywhere;
   min-width: 0;
+}
+.md-icon-settings h2 :is(img, svg) {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+.md-location-path {
+  margin: 12px 0;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.md-icon-options .md-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+}
+.md-location-actions {
+  display: grid;
+  padding-block: 4px;
+}
+.md-app .md-location-actions button {
+  justify-content: flex-start;
+  gap: 8px;
+  height: auto;
+  min-height: 34px;
+  margin-inline: -6px;
+  white-space: normal;
+  text-align: start;
+}
+.md-location-actions label {
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
 }
 .md-icon-settings form {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 16px 0 12px;
+  margin: 12px 0 8px;
 }
 .md-icon-settings form input {
   min-width: 0;
   flex: 1;
   padding: 6px 8px;
-  background: var(--surface-1);
+  background: var(--surface-2);
   color: inherit;
   font: inherit;
   border: 1px solid var(--border);
@@ -1113,10 +1260,6 @@ textarea,
   margin-top: 16px;
   padding-top: 12px;
   color: var(--status-danger-fg);
-}
-.md-icon-settings > button:last-of-type:not(:first-of-type) {
-  float: right;
-  color: var(--muted-foreground);
 }
 .md-settings::backdrop {
   background: rgb(0 0 0 / 24%);
@@ -1138,20 +1281,8 @@ textarea,
 .md-brand {
   display: flex;
   align-items: center;
-  gap: 6px;
-  color: var(--muted-foreground);
-}
-.md-brand b {
-  color: var(--foreground);
-  font:
-    800 24px/1 ui-rounded,
-    "SF Pro Rounded",
-    var(--font-body);
-  letter-spacing: -0.035em;
-  margin-right: 4px;
-}
-.md-brand span {
-  color: #ed870e;
+  gap: 8px;
+  margin-inline-end: auto;
 }
 .md-settings h3 {
   font: inherit;
@@ -1166,6 +1297,8 @@ textarea,
 .md-default-app {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   justify-content: space-between;
 }
 .md-options p {
@@ -1194,7 +1327,7 @@ textarea,
   gap: 8px;
   margin-bottom: 12px;
 }
-.md-schemes button {
+.md-app .md-schemes button {
   flex: 1;
   flex-direction: column;
   height: auto;
@@ -1868,7 +2001,7 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
       right: 12px;
     }
   }
-  &:not(:has(.md-notes, .note-margin:not([data-floating]))) .rich-editor {
+  .rich-editor {
     container-type: inline-size;
     .rich-editor-surface > [data-table-wide] {
       --room: max(
@@ -1902,7 +2035,7 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
   }
 }
 .md-page .md-body:has([data-table-focus]) {
-  > :is(.md-docs, .md-outline, .md-outline-restore, .md-notes),
+  > :is(.md-docs, .md-outline, .md-outline-restore),
   .note-margin,
   .note-marker,
   .rich-editor-surface > :not([data-table-focus]) {
@@ -1962,6 +2095,11 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
   padding: 4px 16px;
   color: var(--muted-foreground);
 }
+@media (max-width: 599px) {
+  .md-workspace .md-page header .md-actions {
+    flex-basis: auto;
+  }
+}
 @media (max-width: 559px) {
   .md-workspace:not(:has(.md-locations)) .md-tools {
     gap: 0;
@@ -1984,7 +2122,7 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
     overflow: hidden;
   }
   .md-app .md-page header {
-    padding-left: 174px;
+    padding-left: 186px;
   }
   .md-app[data-small="true"] .md-page header {
     padding-left: 146px;

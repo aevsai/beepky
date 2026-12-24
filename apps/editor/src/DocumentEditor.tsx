@@ -19,8 +19,8 @@ import {
   Eye,
   EyeOff,
   FileSliders,
+  Folder,
   ListTree,
-  NotebookPen,
   Pin,
   PinOff,
   RotateCw,
@@ -30,7 +30,7 @@ import {
   StickyNote,
   Table2,
 } from "lucide-react";
-import { inPage, Notes, stickyView, type NoteTools } from "./Notes";
+import { SelectionFiles, Stickies, type NoteTools } from "./Notes";
 import { usePhotoFrames, useWritingFocus } from "./Writing";
 import { FindBar } from "./FindBar";
 import { Metadata } from "./Metadata";
@@ -284,6 +284,10 @@ function DraftReview({
 export const blankCsv = { name: "Untitled.csv", content: ",,\n,,\n,,\n" };
 
 type DocumentActions = {
+  narrow?: boolean;
+  save?: ReactNode;
+  focus?: string;
+  exitFocus?: () => void;
   newCsv: () => void;
   saveAs: () => void;
   saveAsDefault?: boolean;
@@ -359,11 +363,10 @@ export function DocumentEditor({
   const page = useRef<HTMLElement>(null);
   const [area, setArea] = useState<HTMLTextAreaElement | null>(null);
   const [prose, setProse] = useState<HTMLDivElement | null>(null);
-  const sourceMargin = source && inPage(notes?.tab);
-  const outlineAvailable = !notes?.tab || stickyView(notes.tab);
-  const addSticky = useRef<() => void>(null);
+  const sourceMargin = source && !!notes?.scope;
+  const addSticky = useRef<(selection?: boolean) => void>(null);
   const [editor, setEditor] = useState<RichEditorInstance | null>(null);
-  const [focus, setFocus] = useState("");
+  const focus = actions?.focus ?? "";
   const writing = !csv && !source && !review ? editor : null;
   useWritingFocus(writing, focus);
   const photoTools = usePhotoFrames(notes?.document);
@@ -442,6 +445,7 @@ export function DocumentEditor({
     });
     return () => cancelAnimationFrame(frame);
   }, [jump]);
+  const menuSearch = compact || actions?.narrow;
   const findButton = (
     <button
       aria-label="Find in document"
@@ -450,7 +454,7 @@ export function DocumentEditor({
       onClick={() => setFind({})}
     >
       <Search />
-      {compact && "Find in document"}
+      {menuSearch && <span>Find in document</span>}
     </button>
   );
   return (
@@ -477,13 +481,14 @@ export function DocumentEditor({
             />
           )}
           <div className="md-actions" hidden={!!find || !!review}>
-            {!compact && findButton}
-            {searchAction}
+            {!menuSearch && findButton}
+            {!menuSearch && searchAction}
             {notes && (
               <button
                 aria-label="Add sticky"
+                className="md-add-sticky"
                 title={
-                  notes.tab === "Workspace" && notes.workspace
+                  notes.scope === "Workspace" && notes.workspace
                     ? "Add workspace sticky"
                     : "Add sticky"
                 }
@@ -493,9 +498,9 @@ export function DocumentEditor({
               </button>
             )}
             {writing && focus && (
-              <button onClick={() => setFocus("")}>Exit focus</button>
+              <button onClick={actions?.exitFocus}>Exit focus</button>
             )}
-            {contents && outlineAvailable && !(writing && focus) && (
+            {contents && !(writing && focus) && (
               <button
                 ref={outlineButton}
                 aria-label={visible ? "Hide outline" : "Show outline"}
@@ -538,20 +543,11 @@ export function DocumentEditor({
               onBeforeToggle={() => setInTable(!!editor?.isActive("table"))}
               onClick={(event) => event.currentTarget.hidePopover?.()}
             >
-              {compact && findButton}
-              {notes && (
+              {menuSearch && (
                 <>
-                  <button
-                    onClick={() =>
-                      notes.show(notes.tab ? undefined : "Document")
-                    }
-                  >
-                    {notes.tab ? <EyeOff /> : <Eye />}
-                    {notes.tab ? "Hide notes" : "Show stickies"}
-                  </button>
-                  <button onClick={() => notes.show("All notes")}>
-                    <NotebookPen /> Notes…
-                  </button>
+                  {findButton}
+                  {searchAction}
+                  <hr />
                 </>
               )}
               {!source && (
@@ -580,9 +576,13 @@ export function DocumentEditor({
                   <Table2 /> Insert table
                 </button>
               )}
-              {fileActions}
+              {writing && notes && (
+                <SelectionFiles editor={writing} tools={notes} />
+              )}
               {actions && (
                 <>
+                  {(!source || !csv) && <hr />}
+                  {actions.save}
                   <button onClick={actions.newCsv}>
                     <Table2 /> New CSV
                   </button>
@@ -609,17 +609,59 @@ export function DocumentEditor({
                       {actions.reloadLabel ?? "Reload from disk…"}
                     </button>
                   )}
+                </>
+              )}
+              {notes && (
+                <>
                   <hr />
-                  {actions.extra}
                   <button
-                    aria-label="Settings"
-                    title="Settings (⌘,)"
-                    aria-keyshortcuts="Meta+,"
-                    onClick={actions.settings}
+                    onClick={() =>
+                      notes.show(notes.scope ? undefined : "Document")
+                    }
                   >
-                    <Settings2 />
-                    <span>Settings…</span>
+                    {notes.scope ? <EyeOff /> : <Eye />}
+                    {notes.scope ? "Hide stickies" : "Show stickies"}
                   </button>
+                  {notes.workspace && (
+                    <button
+                      onClick={() =>
+                        notes.show(
+                          notes.scope === "Workspace"
+                            ? "Document"
+                            : "Workspace",
+                        )
+                      }
+                    >
+                      {notes.scope === "Workspace" ? (
+                        <StickyNote />
+                      ) : (
+                        <Folder />
+                      )}
+                      {notes.scope === "Workspace"
+                        ? "Document stickies"
+                        : "Workspace stickies"}
+                    </button>
+                  )}
+                </>
+              )}
+              {fileActions && <hr />}
+              {fileActions}
+              {actions && (
+                <>
+                  {actions.extra}
+                  <div className="md-menu-footer">
+                    <hr />
+                    <button
+                      aria-label="Settings"
+                      title="Settings (⌘,)"
+                      aria-keyshortcuts="Meta+,"
+                      onClick={actions.settings}
+                    >
+                      <Settings2 />
+                      <span>Settings…</span>
+                      {!compact && <kbd aria-hidden="true">⌘,</kbd>}
+                    </button>
+                  </div>
                 </>
               )}
             </div>
@@ -733,7 +775,7 @@ export function DocumentEditor({
                       editor={instance}
                       register={setEditor}
                       authors={authors}
-                      notes={notes && (() => notes.show("Selection"))}
+                      sticky={notes && (() => addSticky.current?.(true))}
                     />
                   )}
                   onChange={(text) => onChange(rich.encode(text))}
@@ -742,26 +784,22 @@ export function DocumentEditor({
             </div>
           )}
           {navigation}
-          {!compact &&
-            !visible &&
-            contents &&
-            outlineAvailable &&
-            !(writing && focus) && (
-              <button
-                className="md-outline-restore"
-                aria-label="Expand page outline"
-                aria-controls={outlineId}
-                aria-expanded={false}
-                title="Expand page outline"
-                onClick={() => setVisible(true)}
-              >
-                <ListTree />
-              </button>
-            )}
+          {!compact && !visible && contents && !(writing && focus) && (
+            <button
+              className="md-outline-restore"
+              aria-label="Expand page outline"
+              aria-controls={outlineId}
+              aria-expanded={false}
+              title="Expand page outline"
+              onClick={() => setVisible(true)}
+            >
+              <ListTree />
+            </button>
+          )}
           <div
             id={outlineId}
             ref={setOutline}
-            hidden={!visible || !outlineAvailable}
+            hidden={!visible}
             className="md-outline"
           >
             {source && !csv && (
@@ -782,7 +820,7 @@ export function DocumentEditor({
             )}
           </div>
           {notes && (
-            <Notes
+            <Stickies
               ref={addSticky}
               tools={notes}
               page={
@@ -791,8 +829,6 @@ export function DocumentEditor({
                   : prose
               }
               editor={writing}
-              focus={focus}
-              setFocus={setFocus}
             />
           )}
         </div>

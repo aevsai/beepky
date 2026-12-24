@@ -227,7 +227,7 @@ export function FloatingNote({ label }: { label: string }) {
                 set(event.target.value);
               } catch {
                 setError(
-                  "Local storage is full. Free space in Notes before capturing.",
+                  "Local storage is full. Free space on this device before capturing.",
                 );
               }
             }}

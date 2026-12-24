@@ -19,6 +19,7 @@ import type { useUpdater } from "./useUpdater";
 import { isCsv } from "@beepky/ui/csv";
 import { SelectField } from "@beepky/ui/select";
 import { defaultWriting, WritingOptions, type Writing } from "./Writing";
+import { useNotes } from "./Sticky";
 import {
   Avatar,
   FileBadge,
@@ -53,6 +54,7 @@ import {
   ListTree,
   Plus,
   Plug,
+  Unplug,
   X,
 } from "lucide-react";
 
@@ -90,6 +92,7 @@ export const defaultWorkspace = {
   ...defaultWriting,
   locationStyles: {} as Record<string, Writing>,
   pageStyles: {} as Record<string, Writing>,
+  writingFocus: "",
   captureShortcut: false,
   dailyLocation: "",
   size: "Standard",
@@ -373,7 +376,38 @@ function WritingSettings({
   );
 }
 
+function SavedStickies() {
+  const notes = useNotes();
+  const [error, fail] = useState("");
+  if (!notes.length) return null;
+  return (
+    <>
+      <SelectField
+        label="Open saved sticky"
+        value=""
+        disabledValue=""
+        options={{
+          "": "Choose…",
+          ...Object.fromEntries(
+            notes.map((note) => [
+              note.id,
+              `${note.scope} · ${note.text.trim().slice(0, 60) || new Date(note.created).toLocaleString()}`,
+            ]),
+          ),
+        }}
+        onChange={(id) => {
+          fail("");
+          void invoke("open_note", { id }).catch((e) => fail(String(e)));
+        }}
+      />
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+
 export function Settings({
+  section = "Editor",
+  onSection,
   documentPath,
   locationPath,
   icon,
@@ -385,6 +419,8 @@ export function Settings({
   update,
   close,
 }: {
+  section?: "Editor" | "System";
+  onSection?: (section: "Editor" | "System") => void;
   documentPath?: string;
   locationPath?: string;
   icon: string;
@@ -439,17 +475,31 @@ export function Settings({
     <dialog
       ref={dialog}
       onClose={close}
-      className="md-settings"
+      className="md-settings md-preferences"
       aria-labelledby="md-settings-title"
     >
       <header>
         <h2 id="md-settings-title" className="md-brand">
-          <img src={icon} width="38" height="38" alt="" />
-          <b>
-            beepky<span>.</span>
-          </b>
+          <img src={icon} width="28" height="28" alt="" />
           Settings
         </h2>
+        {onSection && (
+          <div
+            className="md-segments"
+            role="group"
+            aria-label="Settings section"
+          >
+            {(["Editor", "System"] as const).map((name) => (
+              <button
+                key={name}
+                aria-pressed={section === name}
+                onClick={() => onSection(name)}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
         <button
           aria-label="Close settings"
           title="Close settings"
@@ -458,149 +508,194 @@ export function Settings({
           <X />
         </button>
       </header>
-      {version && updater && (
-        <>
-          <h3>Updates</h3>
-          <div className="md-options">
-            <div className="md-default-app">
-              <span>Beepky {version}</span>
-              {updater.ready ? (
-                <button
-                  disabled={updater.busy || installLocked}
-                  onClick={install}
-                >
-                  Install and restart
-                </button>
-              ) : updater.offer ? (
-                <button
-                  disabled={updater.busy}
-                  onClick={() => updater.perform("download")}
-                >
-                  Download update
-                </button>
-              ) : (
-                <button
-                  disabled={!updater.enabled || updater.busy}
-                  onClick={() => updater.perform("check")}
-                >
-                  Check for updates
-                </button>
-              )}
-            </div>
-            <p role="status">
-              {!updater.enabled
-                ? "Open the installed app to check for updates."
-                : updater.status}
-            </p>
-            {updater.ready && installLocked && (
-              <p>
-                Finish reviewing proposals and save your changes before
-                restarting.
+      <div key={section} className="md-preference-body">
+        {section === "System" && version && updater && (
+          <div>
+            <h3>Updates</h3>
+            <div className="md-options">
+              <div className="md-default-app">
+                <span>Beepky {version}</span>
+                {updater.ready ? (
+                  <button
+                    disabled={updater.busy || installLocked}
+                    onClick={install}
+                  >
+                    Install and restart
+                  </button>
+                ) : updater.offer ? (
+                  <button
+                    disabled={updater.busy}
+                    onClick={() => updater.perform("download")}
+                  >
+                    Download update
+                  </button>
+                ) : (
+                  <button
+                    disabled={!updater.enabled || updater.busy}
+                    onClick={() => updater.perform("check")}
+                  >
+                    Check for updates
+                  </button>
+                )}
+              </div>
+              <p role="status">
+                {!updater.enabled
+                  ? "Open the installed app to check for updates."
+                  : updater.status}
               </p>
-            )}
-            {select("updates", "App updates", [
-              "Manual",
-              "Check automatically",
-              "Download automatically",
-            ])}
-            {!updater.preview &&
-              select("stream", "Release stream", [
-                "Stable",
-                "Production preview",
+              {updater.ready && installLocked && (
+                <p>
+                  Finish reviewing proposals and save your changes before
+                  restarting.
+                </p>
+              )}
+              {select("updates", "App updates", [
+                "Manual",
+                "Check automatically",
+                "Download automatically",
               ])}
-            {workspace.updates !== "Manual" && (
-              <p>Checks at launch and hourly. You choose when to install.</p>
-            )}
-            {!updater.preview && workspace.stream === "Production preview" && (
-              <p>
-                Includes builds before public release. Switching back to Stable
-                won’t downgrade Beepky.
-              </p>
-            )}
-          </div>
-        </>
-      )}
-      <h3>Appearance</h3>
-      <div className="md-schemes">
-        {["Auto", "Light", "Dark"].map((scheme) => (
-          <button
-            key={scheme}
-            aria-pressed={workspace.scheme === scheme}
-            onClick={() => update({ scheme })}
-          >
-            <span aria-hidden="true">
-              {scheme !== "Dark" && (
-                <i className={`theme-${workspace.light}`} />
+              {!updater.preview &&
+                select("stream", "Release stream", [
+                  "Stable",
+                  "Production preview",
+                ])}
+              {workspace.updates !== "Manual" && (
+                <p>Checks at launch and hourly. You choose when to install.</p>
               )}
-              {scheme !== "Light" && (
-                <i className={`theme-${workspace.dark}`} />
-              )}
-            </span>
-            {scheme}
-          </button>
-        ))}
-      </div>
-      <div className="md-options">
-        {select("light", "Light palette", [
-          "light",
-          "sepia",
-          "catppuccin-latte",
-        ])}
-        {select("dark", "Dark palette", [
-          "dark",
-          "dimmed",
-          "nord",
-          "dracula",
-          "tokyo-night",
-          "catppuccin-mocha",
-        ])}
-      </div>
-      <h3>Writing</h3>
-      <div className="md-options">
-        {updater && (
-          <WritingSettings
-            workspace={workspace}
-            update={update}
-            documentPath={documentPath}
-            locationPath={documentPath ? locationPath : undefined}
-          />
-        )}
-        {select("size", "Text size", ["Small", "Standard", "Large"])}
-        {select("width", "Page width", ["Narrow", "Standard", "Wide"])}
-        {updater && (
-          <label>
-            Quick capture ({mac ? "⌘⌥⇧N" : "Ctrl+Alt+Shift+N"})
-            <input
-              type="checkbox"
-              checked={workspace.captureShortcut}
-              onChange={(event) =>
-                update({ captureShortcut: event.target.checked })
-              }
-            />
-          </label>
-        )}
-      </div>
-      {finder && (
-        <>
-          <h3>Finder</h3>
-          <div className="md-options">
-            <div className="md-default-app" aria-live="polite">
-              Markdown files (.md)
-              <button
-                disabled={isDefault !== false}
-                onClick={() => markdownDefault(true)}
-              >
-                {isDefault ? "Default app" : "Set as default"}
-              </button>
+              {!updater.preview &&
+                workspace.stream === "Production preview" && (
+                  <p>
+                    Includes builds before public release. Switching back to
+                    Stable won’t downgrade Beepky.
+                  </p>
+                )}
             </div>
-            {defaultError && <p role="alert">{defaultError}</p>}
-            <p>
-              Press Space to preview Markdown. To choose Beepky, open Quick Look
-              extensions in System Settings.
-            </p>
           </div>
-        </>
-      )}
+        )}
+        {section === "Editor" && (
+          <>
+            <div>
+              <h3>Appearance</h3>
+              <div className="md-schemes">
+                {["Auto", "Light", "Dark"].map((scheme) => (
+                  <button
+                    key={scheme}
+                    aria-pressed={workspace.scheme === scheme}
+                    onClick={() => update({ scheme })}
+                  >
+                    <span aria-hidden="true">
+                      {scheme !== "Dark" && (
+                        <i className={`theme-${workspace.light}`} />
+                      )}
+                      {scheme !== "Light" && (
+                        <i className={`theme-${workspace.dark}`} />
+                      )}
+                    </span>
+                    {scheme}
+                  </button>
+                ))}
+              </div>
+              <div className="md-options">
+                {select("light", "Light palette", [
+                  "light",
+                  "sepia",
+                  "catppuccin-latte",
+                ])}
+                {select("dark", "Dark palette", [
+                  "dark",
+                  "dimmed",
+                  "nord",
+                  "dracula",
+                  "tokyo-night",
+                  "catppuccin-mocha",
+                ])}
+              </div>
+              <h3>Page layout</h3>
+              <div className="md-options">
+                {select("size", "Text size", ["Small", "Standard", "Large"])}
+                {select("width", "Page width", ["Narrow", "Standard", "Wide"])}
+                {updater && (
+                  <SelectField
+                    label="Writing focus"
+                    value={workspace.writingFocus}
+                    options={{
+                      "": "Off",
+                      "Dim others": "Dim others",
+                      "Hide previous": "Hide previous",
+                    }}
+                    onChange={(writingFocus) => update({ writingFocus })}
+                  />
+                )}
+              </div>
+            </div>
+            {updater && (
+              <div>
+                <h3>Writing</h3>
+                <div className="md-options">
+                  <WritingSettings
+                    workspace={workspace}
+                    update={update}
+                    documentPath={documentPath}
+                    locationPath={documentPath ? locationPath : undefined}
+                  />
+                </div>
+              </div>
+            )}
+          </>
+        )}
+        {section === "System" && (
+          <div>
+            <h3>Stickies & daily files</h3>
+            <div className="md-options">
+              <SavedStickies />
+              <label>
+                Quick capture ({mac ? "⌘⌥⇧N" : "Ctrl+Alt+Shift+N"})
+                <input
+                  type="checkbox"
+                  checked={workspace.captureShortcut}
+                  onChange={(event) =>
+                    update({ captureShortcut: event.target.checked })
+                  }
+                />
+              </label>
+              {workspace.locations.length > 0 && (
+                <SelectField
+                  label="Daily file at launch"
+                  value={workspace.dailyLocation}
+                  options={{
+                    "": "Off",
+                    ...Object.fromEntries(
+                      workspace.locations.map((root) => [root.id, root.path]),
+                    ),
+                  }}
+                  onChange={(dailyLocation) => update({ dailyLocation })}
+                />
+              )}
+            </div>
+            {finder && (
+              <>
+                <h3>Finder</h3>
+                <div className="md-options">
+                  <div className="md-default-app" aria-live="polite">
+                    Markdown files (.md)
+                    <button
+                      disabled={isDefault !== false}
+                      onClick={() => markdownDefault(true)}
+                    >
+                      {isDefault ? "Default app" : "Set as default"}
+                    </button>
+                  </div>
+                  {defaultError && <p role="alert">{defaultError}</p>}
+                  <p>
+                    Press Space to preview Markdown. To choose Beepky, open
+                    Quick Look extensions in System Settings.
+                  </p>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
     </dialog>
   );
 }
@@ -1994,91 +2089,120 @@ export function LocationSettings({
       aria-labelledby="icon-heading"
     >
       <header>
-        <h2 id="icon-heading">{name}</h2>
-        <button title="Close" aria-label="Close icon settings" onClick={close}>
+        <h2 id="icon-heading">
+          <LocationIcon icon={location.icon} />
+          {name}
+        </h2>
+        <button
+          title="Close"
+          aria-label="Close location settings"
+          onClick={close}
+        >
           <X />
         </button>
       </header>
-      <h3>Location icon</h3>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (emoji.trim()) save(locationEmoji(emoji));
-        }}
-      >
-        <input
-          autoFocus={mcpEnabled}
-          aria-label="Emoji"
-          placeholder="Paste an emoji"
-          maxLength={100}
-          value={emoji}
-          onChange={(event) => setEmoji(event.currentTarget.value)}
-        />
-        <button disabled={!emoji.trim()}>Set emoji</button>
-      </form>
-      <input
-        hidden
-        ref={upload}
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        aria-label="Choose logo"
-        onChange={async (event) => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = "";
-          if (!file) return;
-          try {
-            const icon = await locationLogo(file);
-            if (dialog.current?.open) save(icon);
-          } catch (cause) {
-            setError(cause instanceof Error ? cause.message : String(cause));
-          }
-        }}
-      />
-      <button onClick={() => upload.current?.click()}>
-        <ImagePlus /> Choose logo…
-      </button>
-      {location.icon && <button onClick={() => save()}>Reset icon</button>}
-      {error && <p role="alert">{error}</p>}
-      {writing && <div className="md-options">{writing}</div>}
-      {stopTrust && (
-        <div className="md-assistant">
-          {toggleUpdates && (
-            <label>
-              <input
-                type="checkbox"
-                checked={!!keepUpdated}
-                onChange={toggleUpdates}
-              />{" "}
-              Keep documents up to date
-            </label>
-          )}
-          {gitTools && (
-            <button onClick={gitTools}>
-              <GitIcon /> Git tools…
+      <div className="md-preference-body">
+        {mcpEnabled && name !== location.path && (
+          <p className="md-location-path">{location.path}</p>
+        )}
+        <h3>Location icon</h3>
+        <div className="md-options md-icon-options">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (emoji.trim()) save(locationEmoji(emoji));
+            }}
+          >
+            <input
+              autoFocus={mcpEnabled}
+              aria-label="Emoji"
+              placeholder="Paste an emoji"
+              maxLength={100}
+              value={emoji}
+              onChange={(event) => setEmoji(event.currentTarget.value)}
+            />
+            <button disabled={!emoji.trim()}>Set emoji</button>
+          </form>
+          <input
+            hidden
+            ref={upload}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            aria-label="Choose logo"
+            onChange={async (event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (!file) return;
+              try {
+                const icon = await locationLogo(file);
+                if (dialog.current?.open) save(icon);
+              } catch (cause) {
+                setError(
+                  cause instanceof Error ? cause.message : String(cause),
+                );
+              }
+            }}
+          />
+          <div className="md-row">
+            <button onClick={() => upload.current?.click()}>
+              <ImagePlus /> Choose logo…
             </button>
-          )}
-          <button onClick={stopTrust}>
-            <GitIcon /> Stop trusting this repository
+            {location.icon && (
+              <button onClick={() => save()}>Reset icon</button>
+            )}
+          </div>
+          {error && <p role="alert">{error}</p>}
+        </div>
+        {writing && (
+          <>
+            <h3>Writing</h3>
+            <div className="md-options">{writing}</div>
+          </>
+        )}
+        {stopTrust && (
+          <>
+            <h3>Repository</h3>
+            <div className="md-options md-location-actions">
+              {toggleUpdates && (
+                <label>
+                  Keep documents up to date
+                  <input
+                    type="checkbox"
+                    checked={!!keepUpdated}
+                    onChange={toggleUpdates}
+                  />
+                </label>
+              )}
+              {gitTools && (
+                <button onClick={gitTools}>
+                  <GitIcon /> Git tools…
+                </button>
+              )}
+              <button onClick={stopTrust}>
+                <Unplug /> Stop trusting this repository
+              </button>
+            </div>
+          </>
+        )}
+        {mcpEnabled && (
+          <>
+            <h3>Assistants</h3>
+            <div className="md-options md-location-actions">
+              <button onClick={() => setMcp(true)}>
+                <Plug />
+                Install MCP…
+              </button>
+            </div>
+            {mcp && (
+              <McpDialog locations={[location]} close={() => setMcp(false)} />
+            )}
+          </>
+        )}
+        <div className="md-disconnect">
+          <button aria-label={`Disconnect ${name}`} onClick={remove}>
+            <Unplug /> <span>Disconnect location…</span>
           </button>
         </div>
-      )}
-      {mcpEnabled && (
-        <>
-          <div className="md-assistant">
-            <button onClick={() => setMcp(true)}>
-              <Plug />
-              Install MCP…
-            </button>
-          </div>
-          {mcp && (
-            <McpDialog locations={[location]} close={() => setMcp(false)} />
-          )}
-        </>
-      )}
-      <div className="md-disconnect">
-        <button aria-label={`Disconnect ${name}`} onClick={remove}>
-          Disconnect location…
-        </button>
       </div>
     </dialog>
   );

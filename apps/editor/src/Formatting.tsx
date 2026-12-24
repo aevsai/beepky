@@ -12,9 +12,9 @@ export function Formatting({
   editor,
   register,
   authors,
-  notes,
+  sticky,
 }: {
-  notes?: () => void;
+  sticky?: () => void;
   authors?: (selection: string) => void;
   editor: RichEditorInstance;
   register: (editor: RichEditorInstance | null) => void;
@@ -47,11 +47,11 @@ export function Formatting({
   return (
     <>
       <SelectionMenu editor={editor}>
-        {notes && (
+        {sticky && (
           <button
-            aria-label="Selection to notes"
-            title="Selection to notes"
-            onClick={notes}
+            aria-label="Add margin note"
+            title="Add margin note"
+            onClick={sticky}
           >
             <NotebookPen />
           </button>

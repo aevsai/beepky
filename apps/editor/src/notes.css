@@ -1,87 +1,31 @@
-/* One page and one scroll owner. Spend the existing right gutter first. */
-.md-page
-  :is(
-    .md-prose:has(> .note-margin),
-    .md-body[data-margin-source]:not([hidden])
-  ) {
-  --card-width: 240px;
-  --gap: clamp(18px, 3cqw, 36px);
+/* Stickies share the text's grid row without reserving a column. */
+.md-page .md-prose:has(> .note-margin),
+.md-page .md-body[data-margin-source]:not([hidden]) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--card-width);
+  grid-template-columns:
+    calc(var(--inset) - var(--locations-width)) minmax(0, 1fr)
+    var(--inset);
   grid-auto-rows: max-content;
   align-content: start;
-  column-gap: var(--gap);
-  padding-inline: max(
-      var(--minimum-gutter, 24px),
-      var(--gutter) - var(--locations-width)
-    )
-    max(16px, var(--gutter) - var(--card-width) - var(--gap));
+  padding: 0;
 }
 .md-prose:has(> .note-margin) > .rich-editor {
   min-width: 0;
 }
-.note-margin {
+.md-page .md-prose:has(> .note-margin) > :not(.note-margin, .note-marker),
+.md-page .md-body[data-margin-source] > :is(textarea, .md-source-match),
+.md-page .md-body[data-margin-source]::before {
   grid-area: 1 / 2;
-  align-self: start;
-  position: sticky;
-  top: 20px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: 12px;
-  color: var(--muted-foreground);
+  margin-block: 48px 25vh;
 }
-.note-margin .md-note-paper {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  color: var(--foreground);
-  background-color: var(--background);
-  background-image: linear-gradient(var(--wash), var(--wash)), var(--pattern);
-  box-shadow: 0 2px 6px #0000000c;
-}
-/* The invisible copy sizes the row even in webviews without field-sizing: content. */
-.md-app .note-margin .md-note-paper textarea,
-.md-app .note-margin .md-note-paper::before {
-  grid-area: 1 / 1;
-  font: 16px/1.6 var(--writing-font, var(--font-body));
-  tab-size: 4;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  min-height: 7em;
-  width: 100%;
-  margin: 0 0 8px;
-  padding: 0;
-  mask-image: none;
-  scrollbar-gutter: auto;
-  resize: none;
-  overflow: hidden;
-  background: transparent;
-}
-.md-app .note-margin .md-note-paper::before {
-  content: attr(data-note-text) " ";
-  visibility: hidden;
-}
-.note-margin .note-item {
-  margin-block: 10px 20px;
-}
-.note-margin .note-bottom {
-  border: 0;
-  padding: 0;
-  margin-top: 8px;
-}
-.note-margin .note-row select {
-  flex: 1;
-  background: transparent;
-  border-color: transparent;
-}
-.note-margin .note-row select:hover {
-  border-color: var(--border);
-}
-.md-page .md-body[data-margin-source] {
-  overflow: auto;
-  padding-block: 48px 25vh;
-  scrollbar-gutter: stable both-edges;
+.md-body[data-writing-focus] .md-prose:has(> .note-margin) > .rich-editor {
+  margin-top: 48vh;
 }
 /* With stickies the source page, rather than its textarea, scrolls. */
+.md-page .md-body[data-margin-source] {
+  overflow: auto;
+  scrollbar-gutter: stable both-edges;
+}
 .md-page .md-body[data-margin-source] > :is(.md-docs, .md-outline) {
   position: sticky;
   grid-area: 1 / 1 / 2 / -1;
@@ -97,7 +41,6 @@
 }
 .md-page .md-body[data-margin-source] > :is(textarea, .md-source-match),
 .md-page .md-body[data-margin-source]::before {
-  grid-area: 1 / 1;
   position: static;
   padding: 0;
   min-width: 0;
@@ -123,91 +66,33 @@
 .md-app[data-size="Large"] .md-body[data-margin-source] {
   --type-ui-size: 16px;
 }
-@container (width < 560px) {
-  .md-page
-    :is(
-      .md-prose:has(> .note-margin),
-      .md-body[data-margin-source]:not([hidden])
-    ) {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 16px;
-    padding-inline: var(--minimum-gutter, 20px) 20px;
-  }
-  .note-margin {
-    grid-area: 1 / 1;
-    position: static;
-    justify-self: end;
-    width: min(100%, 256px);
-  }
-  .md-page .md-body[data-margin-source] > :is(textarea, .md-source-match),
-  .md-page .md-body[data-margin-source]::before {
-    grid-row: 2;
-  }
-}
-/* Stickies share the text's grid row, spanning both gutters without reserving a column. */
-.md-page
-  :is(.md-prose, .md-body[data-margin-source]):has(
-    > .note-margin[data-floating]
-  ) {
-  grid-template-columns:
-    calc(var(--inset) - var(--locations-width)) minmax(0, 1fr)
-    var(--inset);
-  padding: 0;
-  row-gap: 0;
-}
-.md-page
-  .md-prose:has(> .note-margin[data-floating])
-  > :not(.note-margin, .note-marker),
-.md-page
-  .md-body[data-margin-source]:has(.note-margin[data-floating])
-  > :is(textarea, .md-source-match),
-.md-page .md-body[data-margin-source]:has(.note-margin[data-floating])::before {
-  grid-area: 1 / 2;
-  margin-block: 48px 25vh;
-}
-.md-body[data-writing-focus]
-  .md-prose:has(> .note-margin[data-floating])
-  > .rich-editor {
-  margin-top: 48vh;
-}
-.note-margin[data-floating] {
+.note-margin {
   grid-area: 1 / 1 / 2 / -1;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  align-self: stretch;
-  justify-self: stretch;
-  width: auto;
+  min-width: 0;
   position: relative;
-  top: auto;
   z-index: 1;
   pointer-events: none;
-}
-.note-margin[data-floating] > * {
-  grid-area: 1 / 1;
-  position: sticky;
-  align-self: start;
-  pointer-events: auto;
-}
-.note-margin[data-floating] > p {
-  top: 8px;
-  justify-self: end;
-  background: var(--background);
-  padding: 8px;
-  z-index: 3;
-}
-.note-margin[data-floating] .note-item {
-  width: min(100%, var(--card-width));
-  margin: 0;
-  justify-self: start;
-  position: relative;
+  font-size: 12px;
 }
 .note-item {
   --tilt: -1.5deg;
+  grid-area: 1 / 1;
+  place-self: start;
+  pointer-events: auto;
+  width: min(100%, 240px);
+  position: relative;
   isolation: isolate;
-  margin-block: 14px;
 }
 .note-item:nth-last-child(even) {
   --tilt: 1.25deg;
+}
+.note-item[data-pinned] {
+  position: sticky;
+}
+.note-item[data-active="true"] {
+  z-index: 2;
 }
 .sticky-chain {
   display: grid;
@@ -232,9 +117,6 @@
     0 2px 4px -1px var(--shade),
     var(--lift) var(--shade);
 }
-.note-margin[data-floating] .note-item[data-pinned] {
-  position: sticky;
-}
 .sticky-sheet:is(:hover, :focus-within) {
   --lift: 3px 13px 20px -6px;
 }
@@ -248,9 +130,6 @@
 }
 .dark .sticky-sheet {
   --shade: rgb(0 0 0 / 55%);
-}
-.note-margin[data-floating] .note-item[data-active="true"] {
-  z-index: 2;
 }
 .sticky-sheet + .sticky-sheet {
   margin-top: -16px;
@@ -321,8 +200,26 @@
   align-items: center;
   padding: 2px 6px 2px 10px;
 }
-.note-menu label:last-of-type {
-  margin-bottom: 4px;
+.note-menu select {
+  font: inherit;
+  min-width: 0;
+  color: var(--foreground);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 4px 6px;
+  min-height: 30px;
+}
+.note-menu label:last-of-type:has(~ button) {
+  margin-bottom: 5px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--border);
+}
+.md-app .note-menu button {
+  gap: 8px;
+  font-size: 13px;
+  height: auto;
+  white-space: normal;
 }
 .md-app .note-menu button.note-delete {
   color: var(--destructive);
@@ -342,7 +239,7 @@
 .note-handle:has(~ .note-quote) {
   right: 112px;
 }
-.md-app .note-margin[data-floating] button.note-grip {
+.md-app .note-margin button.note-grip {
   flex: 1;
   height: 24px;
   cursor: grab;
@@ -369,163 +266,17 @@
 .dark .note-item[data-paper="Yellow"] > :is(.note-handle, .note-quote) {
   color: oklch(0.97 0.13 295);
 }
-.md-app .note-margin[data-floating] button.note-quote {
+.md-app .note-margin button.note-quote {
+  display: block;
   position: absolute;
   top: 2px;
   right: 32px;
   z-index: 2;
   height: 24px;
-  padding-block: 0;
   max-width: 76px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.md-app.md-floating:has(.sticky-chain) {
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-}
-.md-page .md-body:has(> .md-notes) {
-  --notes-width: clamp(278px, 30cqw, 342px);
-  --locations-width: 0px;
-  --inset: max(
-    32px,
-    (100% - var(--notes-width) - var(--content-max-width)) / 2 + 16px
-  );
-}
-.md-page .md-body:has(.md-notes[data-tab="References"]) {
-  --notes-width: max(280px, 45cqw);
-}
-.md-body:has(.md-notes) > .md-docs {
-  display: none;
-}
-.md-page .md-body:has(.md-notes) > .md-source-match {
-  width: calc(100% - var(--notes-width));
-  padding-inline: max(
-    32px,
-    (100% - var(--notes-width) - var(--content-max-width)) / 2 + 16px
-  );
-}
-.md-notes {
-  flex: 0 0 var(--notes-width);
-  padding: 18px 16px 36px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  overflow-wrap: anywhere;
-  border-left: 1px solid var(--border);
-  background: var(--background);
-}
-.md-notes h3 {
-  font-size: 1em;
-  margin: 18px 0 8px;
-}
-:is(.note-margin, .md-notes) :is(p, small) {
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-.note-row,
-.note-bottom {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.note-bottom {
-  margin-top: 18px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
-:is(.note-margin, .md-notes, .md-board, .md-floating) select,
-.md-notes input {
-  font: inherit;
-  max-width: 100%;
-  min-width: 0;
-  color: inherit;
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 4px;
-  min-height: 28px;
-}
-.md-notes > .note-row > select,
-.md-board .note-row select {
-  flex: 1;
-}
-.note-item:focus-within .md-note-paper {
-  outline: 2px solid var(--ring);
-}
-.md-note-paper {
-  border-radius: 10px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  box-shadow: 0 2px 4px #0000000a;
-}
-.md-app .md-note-paper:has(.note-options) {
-  position: relative;
-  padding-top: 28px;
-}
-.md-app .md-notes textarea,
-.md-app.md-floating textarea {
-  display: block;
-  min-height: 112px;
-  width: 100%;
-  padding: 8px;
-  margin-bottom: 8px;
-  resize: vertical;
-  mask-image: none;
-  scrollbar-gutter: auto;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: inherit;
-  background: transparent;
-  font: var(--type-ui-size)/1.6 var(--font-body);
-}
-.md-app .md-notes textarea:focus-visible {
-  outline: 2px solid var(--ring);
-}
-.md-app .md-notes textarea[aria-label="Reference source"] {
-  height: 54dvh;
-  font-family: ui-monospace, monospace;
-}
-.md-app .md-note-paper textarea,
-.md-app.md-floating textarea {
-  font: 16px/1.6 var(--writing-font, var(--font-body));
-  border: 0;
-  padding: 0;
-  min-height: 140px;
-}
-.md-app .md-note-paper textarea:focus-visible {
-  outline: none;
-}
-.md-app.md-floating {
-  padding: 12px;
-}
-.md-app.md-floating:has(.md-note-paper) {
-  padding: 0;
-}
-.md-floating .md-note-paper {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  border: 0;
-  border-radius: 0;
-}
-.md-app.md-floating textarea {
-  flex: 1;
-  min-height: 0;
-  resize: none;
-}
-.md-app .note-margin button.note-quote,
-.md-app .note-choices button {
-  display: block;
-  text-align: left;
-  height: auto;
-  padding: 6px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.md-app .note-margin button.note-quote {
   font-style: italic;
 }
 .md-app .md-prose button.note-marker {
@@ -535,104 +286,41 @@
   color: var(--foreground);
   font-size: 16px;
 }
-.md-settings.md-board {
-  width: min(940px, 94vw);
-  height: min(760px, 92dvh);
-}
-.md-board[open] {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.md-board .board-folders {
-  overflow: auto;
-  max-height: 90px;
-  flex-shrink: 0;
-}
-.md-board .board-folders:empty {
-  display: none;
-}
-.md-app .md-board button[aria-pressed="true"] {
-  background: var(--selected);
-}
-.md-board .board-cards {
-  flex: 1;
-  min-height: 150px;
-  overflow: auto;
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(224px, 100%), 1fr));
-  gap: 14px;
-  align-content: start;
-  padding: 10px;
-  background: var(--hover);
-  border-radius: 12px;
-}
-.board-cards article {
-  display: flex;
-  flex-direction: column;
-  height: 190px;
-  min-width: 0;
-  padding: 10px;
-  border-radius: 9px;
-  background: var(--background);
+.md-note-paper {
+  border-radius: 10px;
+  padding: 12px;
   border: 1px solid var(--border);
-  box-shadow: 0 2px 5px #0001;
+  box-shadow: 0 2px 4px #0000000a;
 }
-.md-app .md-board .board-open {
-  flex: 1;
-  display: block;
-  text-align: left;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  overflow: hidden;
-  min-height: 0;
+.md-app.md-floating {
+  padding: 12px;
 }
-.board-open span {
-  display: block;
-  margin-top: 8px;
-  color: var(--muted-foreground);
-  font-weight: 400;
-}
-.md-board [data-view="Desk"] article {
-  position: absolute;
-  width: 230px;
-}
-.md-board [data-view="Desk"] .board-drag {
-  cursor: move;
-  touch-action: none;
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.md-board [data-view="Stack"] {
-  display: flex;
+.md-app.md-floating:has(.sticky-chain) {
   align-items: center;
   justify-content: center;
+  padding: 0;
 }
-.md-board [data-view="Stack"] article {
-  height: 90%;
-  width: min(450px, 94%);
-  box-shadow:
-    4px 4px var(--border),
-    8px 8px var(--background),
-    12px 12px var(--border);
+.md-app.md-floating:has(.md-note-paper) {
+  padding: 0;
 }
-@container (max-width:660px) {
-  .md-page .md-body:has(> .md-notes) {
-    flex-direction: column;
-    --inset: 24px;
-  }
-  .md-page .md-notes {
-    flex-basis: min(52%, 360px);
-    border-left: 0;
-    border-top: 1px solid var(--border);
-    padding-block: 8px;
-  }
-  .md-page .md-body:has(.md-notes) > .md-source-match {
-    width: 100%;
-    padding-inline: 24px;
-    bottom: min(52%, 360px);
-  }
+.md-floating .md-note-paper {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  padding-top: 28px;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+.md-app.md-floating textarea {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: 16px/1.6 var(--writing-font, var(--font-body));
+  flex: 1;
+  min-height: 0;
+  resize: none;
 }

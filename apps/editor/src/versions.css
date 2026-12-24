@@ -238,13 +238,9 @@
 .md-app .md-publish footer button {
   height: 34px;
 }
-.md-app .md-git-trust label,
-.md-app .md-assistant label {
+.md-app .md-git-trust label {
   justify-content: start;
   gap: 8px;
-}
-.md-app .md-assistant label {
-  margin-bottom: 10px;
 }
 .md-shared {
   position: fixed;

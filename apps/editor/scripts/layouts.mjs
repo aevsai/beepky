@@ -267,12 +267,30 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await page.getByText("1/1", { exact: true }).waitFor();
       await button("Close find").click();
     } else {
+      const fits = async (control) =>
+        assert.ok(
+          await control.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+          `Clipped label: ${await control.innerText()}`,
+        );
+      await button("File actions").click();
+      await fits(button("Find in document"));
+      await fits(button("Search locations"));
+      await button("Settings").click();
+      await button("System").click();
+      await button("Editor").and(page.locator("dialog button")).click();
+      await button("Close settings").click();
       await page.setViewportSize({ width: 1110, height: 780 });
+      await button("Show locations").click();
+      await button("Location settings for other").click();
+      await fits(button("Disconnect other"));
+      await button("Close location settings").click();
+      await button("Hide locations").click();
+      assert.equal(await field.inputValue(), draft);
       await field.fill(draft + "\nPage text\n".repeat(80));
       await page.emulateMedia({ reducedMotion: "reduce" });
       const reopen = async () => {
         await button("File actions").click();
-        await button("Hide notes").click();
+        await button("Hide stickies").click();
         await button("File actions").click();
         await button("Show stickies").click();
       };

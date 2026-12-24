@@ -29,10 +29,9 @@ import {
 import { FileImageLoader } from "@beepky/ui/rich-editor";
 import { isCsv } from "@beepky/ui/csv";
 import { AskAgent } from "./AskAgent";
-import { NoteBoard } from "./NoteBoard";
 import { attachNotes } from "./Sticky";
-import { dateKey, type Tab } from "./Notes";
-import { blankCsv, DocumentEditor, isMdx, sourceEdit } from "./DocumentEditor";
+import { dateKey, type StickyScope } from "./Notes";
+import { blankCsv, DocumentEditor, isMdx } from "./DocumentEditor";
 import { SearchDialog, type SearchMode } from "./SearchDialog";
 import { GitDialog, type GitRequest } from "./GitDialog";
 import {
@@ -148,7 +147,7 @@ export function App() {
       setSmall(compact);
     });
   }
-  const [settings, setSettings] = useState(false);
+  const [settings, setSettings] = useState<"Editor" | "System">();
   const [version, setVersion] = useState("");
   const updater = useUpdater(version, workspace.updates, workspace.stream);
   const icon = updater.preview ? previewIcon : mainIcon;
@@ -257,10 +256,7 @@ export function App() {
   const [temporary, setTemporary] = useState(
     () => `draft:${crypto.randomUUID()}`,
   );
-  const [tab, showNotes] = useState<Tab>();
-  const [board, showBoard] = useState(false);
-  const [reference, setReference] = useState<Document & { draft: string }>();
-  const referenceDirty = !!reference && reference.draft !== reference.content;
+  const [stickies, showStickies] = useState<StickyScope>();
   const welcome = useWelcomeNote("desktop");
   const [template, setTemplate] = useState(welcome);
   const [draft, setDraft] = useState(template?.content ?? "");
@@ -606,14 +602,6 @@ export function App() {
     setGit(undefined);
     const next = csv ? blankCsv : undefined;
     if (!document) setTemporary(`draft:${crypto.randomUUID()}`);
-    if (tab === "Selection") showNotes("Document");
-    if (
-      document &&
-      reference &&
-      fullPath(document) === fullPath(reference) &&
-      !referenceDirty
-    )
-      setReference(undefined);
     setTemplate(next);
     setOrigin(undefined);
     setBrowsing(false);
@@ -634,8 +622,6 @@ export function App() {
     anchor?: string,
     reviewGit = false,
   ) {
-    if (referenceDirty && reference && fullPath(reference) === fullPath(target))
-      throw Error("Save or close the edited reference first.");
     if (!reload && current === fullPath(target)) {
       setGit(undefined);
       if (
@@ -708,8 +694,6 @@ export function App() {
 
   async function disconnect(root: Location) {
     const active = file?.root.id === root.id;
-    if (referenceDirty && reference?.root.id === root.id)
-      throw Error("Save or close the edited reference first.");
     if (
       !(await confirm(
         `Disconnect ${root.path}? Files will stay on disk.${active && dirty ? " Your unsaved changes will be discarded." : ""}${live?.id === root.id && reviewing ? " The assistant proposal will be discarded." : ""}`,
@@ -723,7 +707,6 @@ export function App() {
     )
       return;
     await invoke("disconnect_folder", { id: root.id });
-    if (reference?.root.id === root.id) setReference(undefined);
     if (git?.root?.id === root.id) setGit(undefined);
     setTeam(root.id, undefined);
     if (active) show();
@@ -764,8 +747,6 @@ export function App() {
     }
     if (!target) return;
     const { root, path } = target;
-    if (reference && fullPath(reference) === fullPath(target))
-      throw Error("Close the reference before saving to this file.");
     const { version } = await invoke<{ version: string }>("save_folder_file", {
       id: root.id,
       path,
@@ -839,8 +820,8 @@ export function App() {
       ? (locations.find((item) => item.id === origin?.beside.root.id) ??
         locations[0])
       : undefined);
-  function daily(date: string, root = noteRoot) {
-    if (!root || !/^\d{4}-\d\d-\d\d$/.test(date)) return;
+  function daily(root: Location) {
+    const date = dateKey(new Date());
     void run(async () => {
       const path = `${date}.md`;
       const listing = await desktopLibrary.list(root.id, "", false, false);
@@ -901,33 +882,6 @@ export function App() {
       setShared(`Saved ${path}`);
     });
   }
-  function beside(target: Target) {
-    void run(async () => {
-      if (fullPath(target) === current)
-        throw Error("Choose a different file for the reference.");
-      if (referenceDirty)
-        throw Error("Save or close the edited reference first.");
-      const data = await readFile(target);
-      setReference({ ...target, ...data, draft: data.content });
-      showNotes("References");
-    });
-  }
-  function saveReference() {
-    if (!reference || !referenceDirty) return;
-    void run(async () => {
-      const { root, path, version, draft: content } = reference;
-      const result = await invoke<{ version: string }>("save_folder_file", {
-        id: root.id,
-        path,
-        content,
-        version,
-      });
-      setReference({ ...reference, content, version: result.version });
-      setRevision((v) => v + 1);
-      const team = teams.find((t) => t.id === root.id);
-      if (team) refreshProject(team);
-    });
-  }
   function startDraft(csv: boolean, suggestedName?: string) {
     const beside = file ?? origin?.beside;
     show(undefined, csv);
@@ -984,7 +938,7 @@ export function App() {
       !pending.current &&
       !document.querySelector("dialog[open]")
     )
-      daily(dateKey(new Date()), root);
+      daily(root);
   });
   useEditorActions(
     workspaceElement,
@@ -1002,11 +956,6 @@ export function App() {
           })
           .catch((cause) => setError(String(cause)));
       }
-      if (
-        action === "save" &&
-        document.activeElement?.matches('[aria-label="Reference source"]')
-      )
-        return saveReference();
       if (action === "save" || action === "save-as")
         void run(() => save(action), true);
       if (action === "new" || action === "new-csv")
@@ -1014,7 +963,7 @@ export function App() {
       if (action === "open") pick();
       if (action === "add-location") void run(addLocation);
       if (action === "settings" || action === "check-updates")
-        setSettings(true);
+        setSettings(action === "check-updates" ? "System" : "Editor");
       if (action === "check-updates") void updater.perform("check");
       if (action === "small-window") toggleWindow();
       if (action === "sidebar") showSidebar(!sidebar);
@@ -1027,15 +976,6 @@ export function App() {
       if (action === "search" || action === "files") setSearch(action);
       if (action === "quit")
         void run(async () => {
-          if (
-            referenceDirty &&
-            !(await confirm("Discard unsaved reference edits?", {
-              kind: "warning",
-              okLabel: "Discard",
-              cancelLabel: "Keep editing",
-            }))
-          )
-            return;
           if (await canLeave()) await invoke("quit");
         });
     },
@@ -1057,11 +997,62 @@ export function App() {
       aria-label={updateLabel}
       title={`${updateLabel} · Beepky ${updater.offer.version}`}
       aria-haspopup="dialog"
-      onClick={() => setSettings(true)}
+      onClick={() => setSettings("System")}
     >
-      <ArrowDownCircle /> {(sidebar || viewport < 760) && updateLabel}
+      <ArrowDownCircle />{" "}
+      {(sidebar || viewport < 760) && <span>{updateLabel}</span>}
     </button>
   );
+  const narrow = viewport < 600;
+  const agentActions = mac && !small && (
+    <>
+      <button
+        className="md-ask-agent"
+        aria-label={agent ? "Restore windows" : "Ask agent"}
+        aria-haspopup={agent || rememberedAgent ? undefined : "dialog"}
+        title={
+          agent
+            ? `Restore Beepky and ${agent}`
+            : rememberedAgent
+              ? `Arrange Beepky and ${rememberedAgent.name}`
+              : "Ask agent"
+        }
+        onClick={() => void run(agent ? restoreWindows : askAgent)}
+      >
+        {agent ? <PanelsLeftRight /> : <MessageSquare />}
+        <span>{agent ? "Restore windows" : "Ask agent"}</span>
+      </button>
+      {!agent && rememberedAgent && (
+        <button
+          aria-label="Choose another agent"
+          title="Choose another agent"
+          aria-haspopup="dialog"
+          onClick={() => setAgentPicker({})}
+        >
+          <ChevronDown />
+          {narrow && <span>Choose another agent</span>}
+        </button>
+      )}
+    </>
+  );
+  const publish = repository &&
+    projectFile &&
+    gitNotice &&
+    !saving &&
+    !reviewing &&
+    !error && (
+      <button
+        className="md-publish-button"
+        aria-haspopup="dialog"
+        title={
+          showPublish ? "See what will be shared before publishing" : gitNotice
+        }
+        onClick={() => sync(projectFile.root)}
+      >
+        {narrow && !showPublish && <GitIcon />}
+        {gitNotice}
+      </button>
+    );
   return (
     <main
       className="md-app"
@@ -1188,86 +1179,10 @@ export function App() {
             notes={{
               document: current ?? temporary,
               workspace: noteRoot?.path,
-              tab,
-              show: showNotes,
-              board: () => showBoard(true),
-              daily,
-              automatic: !!noteRoot && workspace.dailyLocation === noteRoot.id,
-              setAutomatic: (enabled) =>
-                update({
-                  dailyLocation: enabled && noteRoot ? noteRoot.id : "",
-                }),
+              scope: stickies,
+              show: showStickies,
               export: exportNote,
-              reference: (
-                <>
-                  <button onClick={() => showBoard(true)}>
-                    Browse folders…
-                  </button>
-                  {reference && (
-                    <>
-                      <h3 title={fullPath(reference)}>
-                        {basename(reference.path)}
-                        {referenceDirty && " · Unsaved"}
-                      </h3>
-                      <textarea
-                        aria-label="Reference source"
-                        spellCheck={false}
-                        value={reference.draft}
-                        onChange={(event) =>
-                          setReference({
-                            ...reference,
-                            draft: sourceEdit(
-                              reference.draft,
-                              event.target.value,
-                            ),
-                          })
-                        }
-                      />
-                      <button
-                        disabled={!referenceDirty}
-                        onClick={saveReference}
-                      >
-                        Save reference
-                      </button>
-                      <button
-                        onClick={async () => {
-                          if (
-                            !referenceDirty ||
-                            (await confirm("Discard unsaved reference edits?", {
-                              kind: "warning",
-                              okLabel: "Discard",
-                              cancelLabel: "Keep editing",
-                            }))
-                          )
-                            setReference(undefined);
-                        }}
-                      >
-                        Close reference
-                      </button>
-                    </>
-                  )}
-                  <h3>Pinned & recent</h3>
-                  <div className="note-choices">
-                    {[...workspace.pins, ...recent]
-                      .filter(
-                        (target, i, list) =>
-                          fullPath(target) !== current &&
-                          list.findIndex(
-                            (t) => fullPath(t) === fullPath(target),
-                          ) === i,
-                      )
-                      .map((target) => (
-                        <button
-                          key={fullPath(target)}
-                          title={fullPath(target)}
-                          onClick={() => beside(target)}
-                        >
-                          {basename(target.path)}
-                        </button>
-                      ))}
-                  </div>
-                </>
-              ),
+              fail: setError,
             }}
             name={name}
             newCsv={newCsv}
@@ -1376,59 +1291,12 @@ export function App() {
                 onClick={() => setSearch("search")}
               >
                 <FileSearch />
+                {narrow && <span>Search locations</span>}
               </button>
             }
             saveActions={
               <>
-                {repository &&
-                  projectFile &&
-                  gitNotice &&
-                  !saving &&
-                  !reviewing &&
-                  !error && (
-                    <button
-                      className="md-publish-button"
-                      aria-haspopup="dialog"
-                      title={
-                        gitNotice === "Publish"
-                          ? "See what will be shared before publishing"
-                          : gitNotice
-                      }
-                      onClick={() => sync(projectFile.root)}
-                    >
-                      {gitNotice}
-                    </button>
-                  )}
-                {mac && !small && (
-                  <button
-                    className="md-ask-agent"
-                    aria-label={agent ? "Restore windows" : "Ask agent"}
-                    aria-haspopup={
-                      agent || rememberedAgent ? undefined : "dialog"
-                    }
-                    title={
-                      agent
-                        ? `Restore Beepky and ${agent}`
-                        : rememberedAgent
-                          ? `Arrange Beepky and ${rememberedAgent.name}`
-                          : "Ask agent"
-                    }
-                    onClick={() => void run(agent ? restoreWindows : askAgent)}
-                  >
-                    {agent ? <PanelsLeftRight /> : <MessageSquare />}
-                    <span>{agent ? "Restore windows" : "Ask agent"}</span>
-                  </button>
-                )}
-                {mac && !small && !agent && rememberedAgent && (
-                  <button
-                    aria-label="Choose another agent"
-                    title="Choose another agent"
-                    aria-haspopup="dialog"
-                    onClick={() => setAgentPicker({})}
-                  >
-                    <ChevronDown />
-                  </button>
-                )}
+                {!narrow && agentActions}
                 <span
                   className="md-save-status"
                   aria-live="polite"
@@ -1436,6 +1304,7 @@ export function App() {
                 >
                   {saving ? "" : dirty ? "Unsaved" : file ? "Saved" : ""}
                 </span>
+                {(!narrow || showPublish) && publish}
                 {!showPublish && (dirty || saving) && (
                   <button
                     className="md-save"
@@ -1452,7 +1321,19 @@ export function App() {
             actions={{
               newCsv: () => newDocument(true),
               saveAs: () => void run(() => save("save-as"), true),
-              settings: () => setSettings(true),
+              settings: () => setSettings("Editor"),
+              focus: workspace.writingFocus,
+              exitFocus: () => update({ writingFocus: "" }),
+              narrow,
+              save: dirty && showPublish && (
+                <button
+                  title="Save on this device (⌘S)"
+                  aria-keyshortcuts="Meta+S"
+                  onClick={() => void run(save, true)}
+                >
+                  <Save /> Save
+                </button>
+              ),
               pinned: file && isPinned(file),
               pin: file ? () => togglePin(file) : undefined,
               reload: file ? () => void run(() => open(file, true)) : undefined,
@@ -1460,21 +1341,7 @@ export function App() {
             }}
             fileActions={
               <>
-                <button onClick={() => showBoard(true)}>Note board…</button>
-                {referenceDirty && (
-                  <button onClick={() => showNotes("References")}>
-                    Unsaved reference
-                  </button>
-                )}
-                {dirty && showPublish && (
-                  <button
-                    title="Save on this device (⌘S)"
-                    aria-keyshortcuts="Meta+S"
-                    onClick={() => void run(save, true)}
-                  >
-                    <Save /> Save
-                  </button>
-                )}
+                {narrow && agentActions}
                 <button
                   onClick={toggleWindow}
                   title="Toggle small window (⇧⌘K)"
@@ -1482,6 +1349,7 @@ export function App() {
                   {small ? <Maximize2 /> : <Minimize2 />}
                   {small ? "Return to full window" : "Open in small window"}
                 </button>
+                {narrow && !showPublish && publish}
                 {repository && (
                   <button
                     title="Git versions and team activity"
@@ -1514,21 +1382,6 @@ export function App() {
           />
         </FileImageLoader.Provider>
       </div>
-      {board && (
-        <NoteBoard
-          locations={locations}
-          current={projectFile}
-          close={() => showBoard(false)}
-          open={(target) => {
-            showBoard(false);
-            void run(() => open(target));
-          }}
-          beside={(target) => {
-            showBoard(false);
-            beside(target);
-          }}
-        />
-      )}
       {search && (
         <SearchDialog
           locations={locations}
@@ -1648,6 +1501,8 @@ export function App() {
       )}
       {settings && (
         <Settings
+          section={settings}
+          onSection={setSettings}
           locationPath={location?.path}
           documentPath={
             current && !isCsv(name) && !isMdx(name) ? current : undefined
@@ -1655,13 +1510,11 @@ export function App() {
           icon={icon}
           version={version}
           updater={updater}
-          installLocked={
-            dirty || referenceDirty || reviewing || saving || busy || !!git
-          }
+          installLocked={dirty || reviewing || saving || busy || !!git}
           install={() => void run(() => updater.perform("install"))}
           workspace={workspace}
           update={update}
-          close={() => setSettings(false)}
+          close={() => setSettings(undefined)}
         />
       )}
     </main>
