@@ -70,13 +70,23 @@ test('the welcome document is readable before JS and keeps its place when editin
   const url = `http://127.0.0.1:${server.port}/`;
   const welcome = page.getByLabel('Welcome document');
   const heading = page.getByRole('heading', { name: 'Browse a folder like a book' });
-  for (const width of [1280, 390]) {
+  const background = el => getComputedStyle(el).backgroundColor;
+  for (const [width, colorScheme, expected] of [
+    [1280, 'dark', 'rgb(21, 21, 20)'],
+    [390, 'light', 'rgb(46, 52, 64)'],
+  ]) {
+    await page.emulateMedia({ colorScheme });
+    if (width === 390) await page.addInitScript(() => {
+      localStorage.setItem('workspace', JSON.stringify({ scheme: 'Dark', dark: 'nord' }));
+    });
     await page.setViewportSize({ width, height: 720 });
     const { promise, resolve } = Promise.withResolvers();
     await page.route('**/*.js', async route => { await promise; await route.continue(); });
     try {
       await page.goto(url, { waitUntil: 'commit' });
       await welcome.waitFor();
+      assert.equal(await page.locator('.md-page').evaluate(background), expected);
+      assert.equal(await page.locator('html').evaluate(background), expected);
       assert.equal(await welcome.getByRole('link', { name: 'What is Git?' }).getAttribute('href'), '/editor/use-cases/what-is-git/');
       assert.equal(await page.locator('[contenteditable=true]').count(), 0);
       await welcome.evaluate(async el => { await document.fonts.ready; el.scrollTop = 135; });
@@ -84,6 +94,7 @@ test('the welcome document is readable before JS and keeps its place when editin
       resolve();
       await page.getByLabel('Document text').getByRole('heading', { name: 'Beepky', exact: true }).waitFor();
       assert.equal(await welcome.count(), 0);
+      assert.equal(await page.locator('.md-page').evaluate(background), expected);
       assert.deepEqual(await heading.boundingBox(), before);
     } finally {
       resolve();
@@ -96,6 +107,7 @@ test('the welcome document is readable before JS and keeps its place when editin
     await page.goto(url + path);
     assert.equal(await welcome.isVisible(), false);
     assert.ok(await page.locator('.web-loading').isVisible());
+    assert.equal(await page.locator('html').evaluate(background), 'rgb(46, 52, 64)');
   }
 });
 

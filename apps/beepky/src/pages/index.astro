@@ -25,6 +25,20 @@ for (const { slug, title, icon, summary, body } of features) {
 }
 ---
 <Site description="Browse local folders by page title, search notes and edit Markdown and CSV files in Beepky. The desktop app adds Git history and support for Claude, Codex and Pi.">
+  <script slot="theme" is:inline>
+    // Match useWorkspace before the browser paints the static document.
+    {
+      let preferences;
+      try { preferences = JSON.parse(localStorage.getItem('workspace')); } catch {}
+      const { scheme = 'Auto', light = 'light', dark = 'dark' } = preferences ?? {};
+      const night = scheme === 'Dark' || (scheme === 'Auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+      const root = document.documentElement;
+      root.style.colorScheme = night ? 'dark' : 'light';
+      root.classList.toggle('dark', night);
+      const palette = night ? dark : light;
+      if (/^[a-z-]+$/.test(palette)) root.classList.add(`theme-${palette}`);
+    }
+  </script>
   <div id="editor" data-guides={JSON.stringify(guides)}>
     {welcome && <>
       <script is:inline>

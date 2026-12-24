@@ -20,6 +20,12 @@ const previewAlt = 'Beepky’s Markdown editor showing a travel journal, checkli
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <slot name="theme">
+      <script is:inline>
+        document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      </script>
+    </slot>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
@@ -60,9 +66,6 @@ const previewAlt = 'Beepky’s Markdown editor showing a travel journal, checkli
         downloadUrl: installers.map(({ url }) => url),
       },
     })} />}
-    <script is:inline>
-      document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    </script>
   </head>
   <body id="top">
     <slot />
