@@ -19,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { basename, type Location } from "./Workspace";
-import { publicationSummary } from "./Publish";
+import { publicationDiff, publicationSummary } from "./Publish";
 import {
   canCommitDocument,
   canGetLatest,
@@ -225,6 +225,8 @@ export function Changes({
           const replaces =
             result.indexVersion && (draft || result.status.endsWith("M"));
           const added = result.status.startsWith("A");
+          const before = result.previous ?? saved.content;
+          const after = draft ? current.draft : saved.content;
           next.set(path, {
             path,
             version: saved.version,
@@ -242,11 +244,10 @@ export function Changes({
                   path,
                   before:
                     result.stagedText ??
-                    (added && draft
-                      ? saved.content
-                      : (result.previous ?? saved.content)),
-                  after: draft ? current.draft : saved.content,
+                    (added && draft ? saved.content : before),
+                  after,
                 })}
+                {publicationDiff(before, after)}
               </>
             ),
           });

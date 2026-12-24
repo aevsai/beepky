@@ -40,6 +40,13 @@
 .md-app .md-locations .md-location-card [data-nav-item] span {
   font-weight: 600;
 }
+.md-change-count {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--selected);
+  font-variant-numeric: tabular-nums;
+}
 .md-sync-row,
 .md-location-parent {
   display: flex;
@@ -222,6 +229,19 @@
   margin-left: auto;
   color: var(--muted-foreground);
   font-weight: normal;
+}
+.md-publish-document .md-draft-diff {
+  margin: 6px 0;
+  padding: 8px 12px;
+  max-height: 9em;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-left: 2px solid var(--border);
+  font: var(--type-meta-size)/1.5 var(--font-mono);
+}
+.md-publish-document del + ins {
+  margin-inline-start: 0.25em;
 }
 .md-publish-summary {
   background: var(--surface-1);

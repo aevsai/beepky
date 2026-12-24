@@ -504,34 +504,69 @@ export function App() {
   useEffect(() => {
     offerTrust();
   }, [id, repository, trusted, git]);
-  const publishable =
+  const change = project?.changes.find((c) => c.path === documentPath);
+  const showPublish = !!(
     project?.supported &&
     !project.busy &&
-    (dirty ||
-      project.changes.some(canCommitDocument) ||
-      project.ahead ||
-      (project.head && !project.tip));
-  const gitNotice = project?.merge
-    ? "Resolve changes"
-    : project?.behind
-      ? !dirty && canGetLatest(project)
-        ? "Get latest"
-        : "Updates available"
-      : publishable
-        ? "Publish"
-        : activeTeam?.checkFailed
-          ? "Retry update"
-          : !project && justSaved === current
-            ? "Enable publishing"
-            : undefined;
-  const showPublish =
-    gitNotice === "Publish" && !saving && !reviewing && !error;
+    !project.behind &&
+    !saving &&
+    !reviewing &&
+    !error &&
+    (dirty || (change && canCommitDocument(change)))
+  );
+  const checked = activeTeam?.checked;
+  const synced =
+    !dirty &&
+    !activeTeam?.checkFailed &&
+    project?.tip &&
+    project.head === project.tip &&
+    checked?.branch === project.branch &&
+    checked.tip === project.tip &&
+    !project.busy &&
+    !change;
+  // Clean folder status omits ignored files. Verify the open version before
+  // calling it published, not every file in the sidebar or every keystroke.
+  const [published, setPublished] = useState<{
+    file: Document;
+    project: Project;
+  }>();
+  useEffect(() => {
+    setPublished(undefined);
+    if (!synced || !id || !documentPath || !file || !project) return;
+    let active = true;
+    void invoke<{ status: string }>("file_git", {
+      id,
+      path: documentPath,
+      version: file.version,
+      expected: gitRevision(project),
+    })
+      .then(({ status }) => {
+        if (active && status === "") setPublished({ file, project });
+      })
+      .catch((cause) => {
+        if (active) console.error("Couldn’t verify publication", cause);
+      });
+    return () => {
+      active = false;
+    };
+  }, [synced, id, documentPath, file, project]);
   const team = activeTeam ?? teams[0];
   const changedPath = dirty && team?.id === id ? documentPath : undefined;
   const tree = useMemo(
     () => team && teamTree(team, changedPath),
     [team, changedPath],
   );
+  const gitStatus =
+    synced && published?.file === file && published?.project === project
+      ? "Published"
+      : project &&
+          (change ||
+            !project.tip ||
+            justSaved === current ||
+            (documentPath &&
+              tree?.changed.get(documentPath) === "Not yet published"))
+        ? "Saved locally"
+        : undefined;
   function history(selection?: string) {
     if (!pending.current)
       setGit({
@@ -1035,24 +1070,6 @@ export function App() {
       )}
     </>
   );
-  const publish = repository &&
-    projectFile &&
-    gitNotice &&
-    !saving &&
-    !reviewing &&
-    !error && (
-      <button
-        className="md-publish-button"
-        aria-haspopup="dialog"
-        title={
-          showPublish ? "See what will be shared before publishing" : gitNotice
-        }
-        onClick={() => sync(projectFile.root)}
-      >
-        {narrow && !showPublish && <GitIcon />}
-        {gitNotice}
-      </button>
-    );
   return (
     <main
       className="md-app"
@@ -1301,10 +1318,26 @@ export function App() {
                   className="md-save-status"
                   aria-live="polite"
                   data-unsaved={dirty && !saving}
+                  data-git={!dirty && !saving ? gitStatus : undefined}
                 >
-                  {saving ? "" : dirty ? "Unsaved" : file ? "Saved" : ""}
+                  {saving
+                    ? ""
+                    : dirty
+                      ? "Unsaved"
+                      : file
+                        ? (gitStatus ?? "Saved")
+                        : ""}
                 </span>
-                {(!narrow || showPublish) && publish}
+                {showPublish && projectFile && (
+                  <button
+                    className="md-publish-button"
+                    aria-haspopup="dialog"
+                    title="See what will be shared before publishing"
+                    onClick={() => sync(projectFile.root)}
+                  >
+                    Publish
+                  </button>
+                )}
                 {!showPublish && (dirty || saving) && (
                   <button
                     className="md-save"
@@ -1349,7 +1382,6 @@ export function App() {
                   {small ? <Maximize2 /> : <Minimize2 />}
                   {small ? "Return to full window" : "Open in small window"}
                 </button>
-                {narrow && !showPublish && publish}
                 {repository && (
                   <button
                     title="Git versions and team activity"
@@ -1357,11 +1389,6 @@ export function App() {
                   >
                     <GitIcon />
                     Version history…
-                  </button>
-                )}
-                {project && projectFile && (
-                  <button onClick={() => sync(projectFile.root, true)}>
-                    <GitIcon /> Git tools…
                   </button>
                 )}
                 <button onClick={() => setMcp(true)}>

@@ -2706,7 +2706,7 @@ test("Git history is opt-in, compares versions, filters the tree and restores on
   fireEvent.click(sidebar.getByLabelText("Changed files only"));
   expect(sidebar.queryByText("Other.md")).toBeNull();
   fireEvent.click(screen.getByText("Save"));
-  await screen.findByText("Saved");
+  await screen.findByText("Saved locally");
   expect(invoke).toHaveBeenCalledWith("save_folder_file", {
     id: "film",
     path,
@@ -3076,6 +3076,7 @@ test("Git guides a draft through save, file commit and confirmed branch push", a
   expect(pushed).toBe(false);
   fireEvent.click(screen.getByText("Push changes"));
   await screen.findByText("All changes shared");
+  await screen.findByText("Published");
   expect(screen.getByLabelText("Git for Notes: Checked just now")).toBeTruthy();
   expect(screen.queryByLabelText("Git changes")).toBeNull();
   expect(confirm).toHaveBeenCalledTimes(3);
@@ -3144,7 +3145,11 @@ test("Publish summarizes an unsaved document, checks for updates and waits for o
   });
   render(<App />);
   fireEvent.click(await screen.findByText("Trust repository"));
-  await screen.findByLabelText("Git for Travel: Saved locally");
+  await screen.findByLabelText("Git for Travel: Publish");
+  const toolbar = within(
+    document.querySelector(".md-page header") as HTMLElement,
+  );
+  expect(toolbar.queryByText("Publish")).toBeNull();
   expect(actions).toEqual(["overview"]);
   fireEvent.click(screen.getByText("Source"));
   const input = await screen.findByLabelText("Markdown source");
@@ -3152,17 +3157,16 @@ test("Publish summarizes an unsaved document, checks for updates and waits for o
     target: { value: "# Oslo\n\nMeet at **seven**." },
   });
   const show = async () => {
-    fireEvent.click(
-      within(
-        document.querySelector(".md-page header") as HTMLElement,
-      ).getByText("Publish"),
-    );
+    fireEvent.click(toolbar.getByText("Publish"));
     const dialog = within(
       await screen.findByRole("dialog", { name: "Publish Oslo.md?" }),
     );
     expect(dialog.getByText("Changes “five” to “seven”")).toBeTruthy();
     expect(dialog.getByText("cover.png")).toBeTruthy();
-    expect(dialog.queryByText(/Commit message|More tools|\*\*/)).toBeNull();
+    expect(dialog.queryByText(/Commit message|More tools/)).toBeNull();
+    const diff = dialog.getByLabelText("Change preview");
+    expect(diff.querySelector("del")?.textContent).toBe("five");
+    expect(diff.querySelector("ins")?.textContent).toBe("seven");
     expect(actions).toContain("fetch");
     expect(saved || committed || published).toBe(false);
     return dialog;
@@ -3171,6 +3175,9 @@ test("Publish summarizes an unsaved document, checks for updates and waits for o
   expect((input as HTMLTextAreaElement).value).toContain("seven");
   fireEvent.click((await show()).getByText("Publish"));
   await screen.findByText("Published to Travel · main");
+  await toolbar.findByText("Published");
+  expect(toolbar.queryByText("Publish")).toBeNull();
+  expect(screen.queryByLabelText("1 changed document")).toBeNull();
   expect(actions.slice(actions.indexOf("save"))).toEqual([
     "save",
     "commit",
@@ -3229,7 +3236,9 @@ test.each(["saved", "unsaved", "unchanged", "excluded", "all", "AM", "MM"])(
       }
       if (cmd === "file_git") {
         const name = (args as { path: string }).path;
-        if (name === path && !saved)
+        if (name === path && state === "excluded" && saved)
+          return { status: "!!", previous: null, canCommit: false };
+        if ((name === path && !saved) || selected.includes(name))
           return { status: "", previous: null, canCommit: false };
         if (staged && name === path)
           return {
@@ -3294,7 +3303,12 @@ test.each(["saved", "unsaved", "unchanged", "excluded", "all", "AM", "MM"])(
     });
     render(<App />);
     fireEvent.click(await screen.findByText("Trust repository"));
-    await screen.findByLabelText("Git for Travel: Saved locally");
+    await screen.findByLabelText("Git for Travel: Publish");
+    expect(
+      screen.getByLabelText(
+        state === "excluded" ? "1 changed document" : "2 changed documents",
+      ),
+    ).toBeTruthy();
     fireEvent.click(screen.getByText("Source"));
     const input = await screen.findByLabelText("Markdown source");
     if (state !== "unchanged")
@@ -3303,16 +3317,28 @@ test.each(["saved", "unsaved", "unchanged", "excluded", "all", "AM", "MM"])(
       await act(async () => menu({ payload: "save" }));
       expect(saved).toBe(true);
     }
-    fireEvent.click(
-      within(
-        document.querySelector(".md-page header") as HTMLElement,
-      ).getByText("Publish"),
+    const toolbar = within(
+      document.querySelector(".md-page header") as HTMLElement,
     );
+    if (state === "unchanged" || state === "excluded") {
+      const folder = await screen.findByLabelText("Git for Travel: Publish");
+      expect(toolbar.queryByText("Publish")).toBeNull();
+      fireEvent.click(folder);
+    } else {
+      expect(screen.getByLabelText("3 changed documents").textContent).toBe(
+        "3",
+      );
+      expect(
+        toolbar.getByText(saved ? "Saved locally" : "Unsaved"),
+      ).toBeTruthy();
+      fireEvent.click(await toolbar.findByText("Publish"));
+    }
     if (state === "excluded") {
       const dialog = within(
         await screen.findByRole("dialog", { name: "Publish saved changes?" }),
       );
       expect(dialog.getByText(/Oslo.md was saved/)).toBeTruthy();
+      expect(toolbar.queryByText("Published")).toBeNull();
       expect(
         (dialog.getByLabelText(`Include ${readme}`) as HTMLInputElement)
           .checked,
@@ -3342,7 +3368,11 @@ test.each(["saved", "unsaved", "unchanged", "excluded", "all", "AM", "MM"])(
     fireEvent.click(dialog.getByText("Select all"));
     await dialog.findByText("Changes “south” to “north”");
     expect(dialog.getByText("Changes “south” to “east”")).toBeTruthy();
+    expect(dialog.getAllByLabelText("Change preview")).toHaveLength(
+      state === "unchanged" ? 2 : 3,
+    );
     fireEvent.click(dialog.getByText("Clear selection"));
+    expect(dialog.queryByLabelText("Change preview")).toBeNull();
     expect(publish.disabled).toBe(true);
     fireEvent.click(dialog.getByText("Select all"));
     await dialog.findByText("Clear selection");
@@ -3394,6 +3424,8 @@ test("opted-in updates refresh the open document but leave new drafts alone", as
       return (args as { read: boolean }).read
         ? { content: `# Version ${updates}`, version: `${updates}` }
         : { entries: [] };
+    if (cmd === "file_git")
+      return { status: "", previous: null, canCommit: false };
     if (cmd === "project_git") {
       const { kind } = (args as { action: { kind: string } }).action;
       if (kind === "fetch") {
@@ -3430,11 +3462,13 @@ test("opted-in updates refresh the open document but leave new drafts alone", as
   expect(checks).toBe(0);
   fireEvent.click(screen.getByText("Trust repository"));
   await screen.findByRole("heading", { name: "Version 1" });
+  await screen.findByText("Published");
   fireEvent.click(screen.getByText("Source"));
   const input = await screen.findByLabelText("Markdown source");
   fireEvent.change(input, { target: { value: "My draft" } });
   fireEvent.focus(window);
-  await screen.findByText("Updates available");
+  await screen.findByLabelText("Git for Travel: Updates available");
+  expect(screen.queryByText("Published")).toBeNull();
   expect(checks).toBe(2);
   expect(updates).toBe(1);
   expect((input as HTMLTextAreaElement).value).toBe("My draft");
@@ -3763,10 +3797,11 @@ test("location sync is opt-in, scoped to the repository and refreshes the open f
     id: other.id,
     action: expect.objectContaining({ kind: "publish" }),
   });
-  const newer = within(
+  const toolbar = within(
     document.querySelector(".md-page header") as HTMLElement,
-  ).getByText("Get latest");
-  fireEvent.click(newer);
+  );
+  expect(toolbar.queryByText("Get latest")).toBeNull();
+  fireEvent.click(sidebar.getByLabelText("Git for Film: Get latest"));
   const dialog = await screen.findByRole("dialog", {
     name: "A newer version is available",
   });

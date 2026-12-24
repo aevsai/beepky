@@ -44,7 +44,7 @@ Switch back to **Editor** and read the paragraph in context. Does the preceding 
 
 **Save** writes the file to disk. If the code change is still uncommitted, use your Git client to review and commit both files together. If the code is already committed, a separate docs commit on the same branch works just as well.
 
-To make that second commit in Beepky, choose **File actions → Git tools…** after saving. If you’re prompted and you know the repository, choose **Trust repository**. Check only the guide, compare the saved changes, enter a **Commit message** such as `Point the quickstart at port 4322`, then choose **Commit locally only**.
+To make that second commit in Beepky, choose **Location settings (⋯) → Git tools…** after saving. If you’re prompted and you know the repository, choose **Trust repository**. Check only the guide, compare the saved changes, enter a **Commit message** such as `Point the quickstart at port 4322`, then choose **Commit locally only**.
 
 Push the branch and open or update its pull request. Give the reviewer a concrete check: “Follow the README from the repository root. Does the link open the site you just started?” With a GitHub.com origin and an authenticated GitHub CLI, you can also open **Version history → More tools → GitHub → Load pull requests** to review the change in Beepky.
 

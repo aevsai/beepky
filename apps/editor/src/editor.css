@@ -322,10 +322,11 @@ textarea,
   }
 }
 .md-save-status {
+  white-space: nowrap;
   color: var(--muted-foreground);
   font: var(--type-meta-size)/var(--type-meta-line) var(--font-body);
 }
-.md-save-status:not([data-unsaved="true"]) {
+.md-save-status:not([data-unsaved="true"], [data-git]) {
   position: absolute;
   clip-path: inset(50%);
   width: 1px;

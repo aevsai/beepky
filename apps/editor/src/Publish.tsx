@@ -17,6 +17,33 @@ function excerpt(value: string) {
   return `“${value.length > 120 ? value.slice(0, 117) + "…" : value}”`;
 }
 
+// Keep only a small source excerpt per selection, even for Select all.
+export function publicationDiff(before: string, after: string) {
+  if (before === after) return <p>No text changes.</p>;
+  const parts = diffWordsWithSpace(before, after, {
+    timeout: 15,
+    maxEditLength: 500,
+  });
+  if (!parts) return <p>Large rewrite. Review the full diff in Git tools.</p>;
+  return (
+    <pre className="md-draft-diff" aria-label="Change preview" tabIndex={0}>
+      {parts.slice(0, 9).map(({ added, removed, value }, i) => {
+        if (added || removed) {
+          const text = value.length > 160 ? value.slice(0, 160) + "…" : value;
+          return added ? <ins key={i}>{text}</ins> : <del key={i}>{text}</del>;
+        }
+        if (value.length <= 80) return value;
+        return (
+          (i ? value.slice(0, 40) : "") +
+          "…" +
+          (i < parts.length - 1 ? value.slice(-40) : "")
+        );
+      })}
+      {parts.length > 9 && "…"}
+    </pre>
+  );
+}
+
 export function publicationSummary({
   path,
   before,

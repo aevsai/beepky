@@ -18,9 +18,9 @@ Not sure? Choose **Not now**. You can still edit and save your documents. Beepky
 
 **Save** (⌘S) writes the chapter to your computer. Nobody else receives your edits through Git.
 
-**Publish** checks for newer versions and lists changed documents in the folder. Your current edit is selected first. Choose individual documents or **Select all** to see a short summary of each. For example, if you changed a meeting time, you might see “Changes ‘5pm’ to ‘7pm’.” Check the destination and choose **Publish** to share, or **Cancel** to keep writing.
+**Publish** checks for newer versions and lists changed documents in the folder. Your current edit is selected first. Choose individual documents or **Select all** to see a summary and a short preview of the edits in each. If the open document hasn’t changed, use **Publish** in the sidebar. For example, if you changed a meeting time, you might see “Changes ‘5pm’ to ‘7pm’.” Check the destination and choose **Publish** to share, or **Cancel** to keep writing.
 
-Beepky saves the chapter, records a version (a **commit**) and sends it to the shared folder (a **push**). If you want to record a version without sharing it, use **File actions → Git tools… → Commit locally only**.
+Beepky saves the chapter, records a version (a **commit**) and sends it to the shared folder (a **push**). If you want to record a version without sharing it, use **Location settings (⋯) → Git tools… → Commit locally only**.
 
 ## What will other people receive?
 

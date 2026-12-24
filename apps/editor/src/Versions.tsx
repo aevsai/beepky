@@ -141,12 +141,28 @@ export function canGetLatest(data: GitStatus) {
   );
 }
 
-export function gitNextStep(data: GitStatus, checked?: string) {
+export function gitNextStep(
+  data: GitStatus,
+  {
+    checked,
+    unsaved,
+    publishInToolbar,
+    checkFailed,
+  }: {
+    checked?: string;
+    unsaved: boolean;
+    publishInToolbar: boolean;
+    checkFailed?: boolean;
+  },
+) {
   if (data.busy) return data.merge ? "Resolve changes" : "Git busy";
   if (!data.origin || !data.supported) return "Local only";
   if (data.behind)
-    return canGetLatest(data) ? "Get latest" : "Updates available";
+    return !unsaved && canGetLatest(data) ? "Get latest" : "Updates available";
+  if (checkFailed) return "Retry update";
+  if (publishInToolbar) return "Review changes";
   if (
+    unsaved ||
     data.changes.some(canCommitDocument) ||
     data.ahead ||
     (data.head && !data.tip)

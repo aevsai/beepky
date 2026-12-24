@@ -1406,15 +1406,12 @@ function LocationCard({
       : "Trust Git…"
     : status === null
       ? "Retry"
-      : publishInToolbar && !current.behind && !current.busy
-        ? unsaved
-          ? "Editing"
-          : "Saved locally"
-        : unsaved && current.supported && !current.busy && !current.behind
-          ? "Publish"
-          : team?.checkFailed
-            ? "Retry update"
-            : gitNextStep(current, checked);
+      : gitNextStep(current, {
+          checked,
+          unsaved,
+          publishInToolbar,
+          checkFailed: team?.checkFailed,
+        });
   const parentPath = parent(root.path);
   const beside = window.innerWidth >= 760;
   const conflicts = status?.changes.filter((change) => change.conflict).length;
@@ -1655,6 +1652,15 @@ function Branch({
           {!path && nav.readOnly?.(root) && <small> · Read only</small>}
         </span>
       </button>
+      {!path && !!changes && (
+        <small
+          className="md-change-count"
+          role="status"
+          aria-label={`${changes} changed ${changes === 1 ? "document" : "documents"}`}
+        >
+          {changes}
+        </small>
+      )}
       {nav.history && tree && path && (
         <button
           className="md-history-button"
