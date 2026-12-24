@@ -68,7 +68,7 @@ Change `title` to `Why we missed the last boat`. Leave the filename and `slug` a
 
 Use **Edit YAML** if you want to change the list of tags. Keep the field names your blog already uses. Choose **Apply** to update the draft, then **Save** to write the file.
 
-![Beepky’s Metadata panel shows the title, author, place and draft fields.](../../../public/screens/metadata.webp)
+![Beepky’s Metadata panel shows the post title, slug and publication date.](../../../public/screens/metadata.webp)
 
 ## What if your blog uses MDX?
 

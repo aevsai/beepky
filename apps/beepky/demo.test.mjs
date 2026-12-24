@@ -99,6 +99,21 @@ test("the homepage shows features, one editor screenshot, downloads and guides",
   }
   assert.equal(await page.locator('#demo, [contenteditable], a[href="#demo"]').count(), 0);
   assert.equal(await page.locator('#features li svg').count(), 8);
+  async function checkScreenshot(image) {
+    await image.scrollIntoViewIfNeeded();
+    const lights = await image.evaluate(async img => {
+      await img.decode();
+      if (getComputedStyle(img).boxShadow === 'none') return [];
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      // All captures use the same 2× Mac title bar, including the small window.
+      return [40, 80, 120].map(x => Array.from(ctx.getImageData(x, 46, 1, 1).data));
+    });
+    const [red, yellow, green] = lights;
+    assert.ok(red && red[0] > 200 && red[1] < 150);
+    assert.ok(yellow[0] > 200 && yellow[1] > 150 && yellow[2] < 100);
+    assert.ok(green[0] < 100 && green[1] > 150);
+  }
   const shot = page.locator('main img');
   await shot.evaluate(img => img.decode());
   assert.equal(await shot.getAttribute('src'), '/screens/folders.webp');
@@ -114,7 +129,7 @@ test("the homepage shows features, one editor screenshot, downloads and guides",
   const screens = ['folders', 'book', 'format', 'code', 'csv', 'history', 'small', 'mcp'];
   for (const [index, feature] of (await page.locator('#features button').all()).entries()) {
     await feature.click();
-    await shot.evaluate(img => img.decode());
+    await checkScreenshot(shot);
     assert.equal(await shot.getAttribute('src'), `/screens/${screens[index]}.webp`);
     assert.equal(await frame.getAttribute('href'), await shot.getAttribute('src'));
     assert.equal(await shot.getAttribute('alt'), await feature.getAttribute('data-alt'));
@@ -217,6 +232,7 @@ test("the homepage shows features, one editor screenshot, downloads and guides",
   await page.getByRole('link', { name: 'What is Git?' }).click();
   assert.equal(new URL(page.url()).pathname, '/use-cases/what-is-git/');
   assert.equal(await page.locator('h1').textContent(), 'What is Git?');
+  await checkScreenshot(page.locator('.guide img'));
   await page.getByRole('link', { name: 'All use cases' }).click();
   const guides = page.locator('main article a');
   assert.equal(await guides.count(), 4);
@@ -228,10 +244,7 @@ test("the homepage shows features, one editor screenshot, downloads and guides",
     assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'), `https://beepky.app${new URL(page.url()).pathname}`);
     const images = await page.locator('.guide img').all();
     assert.ok(images.length > 0);
-    for (const image of images) {
-      await image.scrollIntoViewIfNeeded();
-      await image.evaluate(img => img.decode());
-    }
+    for (const image of images) await checkScreenshot(image);
     assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
     await page.getByRole('link', { name: 'All use cases' }).click();
   }
