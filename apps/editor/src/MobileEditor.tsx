@@ -22,11 +22,7 @@ import {
 import appIcon from "../src-tauri/icons/icon.png";
 import {
   BookOpen,
-  Check,
-  ChevronLeft,
   ChevronRight,
-  ChevronUp,
-  Ellipsis,
   FileSearch,
   FileSpreadsheet,
   FileText,
@@ -34,15 +30,21 @@ import {
   FolderOpen,
   FolderPlus,
   GitBranch,
-  GitCommitHorizontal,
   History,
-  RefreshCw,
-  Library,
   PanelLeft,
   PanelLeftClose,
+  RefreshCw,
+  SquarePen,
+} from "@beepky/ui/icons";
+import {
+  Check,
+  ChevronLeft,
+  ChevronUp,
+  Ellipsis,
+  GitCommitHorizontal,
+  Library,
   Save,
   Share,
-  SquarePen,
   X,
 } from "lucide-react";
 import { blankCsv, DocumentEditor, isMdx } from "./DocumentEditor";

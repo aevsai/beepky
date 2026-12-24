@@ -47,16 +47,13 @@ import {
   FolderOpen,
   FolderPlus,
   GitBranch,
-  ImagePlus,
   Laptop,
   ListFilter,
   History,
   ListTree,
   Plus,
-  Plug,
-  Unplug,
-  X,
-} from "lucide-react";
+} from "@beepky/ui/icons";
+import { ImagePlus, Plug, Unplug, X } from "lucide-react";
 
 const platform = import.meta.env.TAURI_ENV_PLATFORM ?? "darwin";
 export const mac = platform === "darwin";
@@ -710,7 +707,7 @@ export function locationIcon(
       (book?.root.id === root.id && !book.path) ||
       books.some((b) => b.id === root.id && !b.path)
     )
-      return <BookOpen />;
+      return <BookOpen className="md-book-icon" />;
     if (root.branch) return <GitBranch />;
     if (inCloudStorage(root.path)) return <Cloud />;
   }
@@ -1643,7 +1640,7 @@ function Branch({
       >
         {!icon &&
           (book || saved ? (
-            <BookOpen />
+            <BookOpen className="md-book-icon" />
           ) : (
             !nav.docs && (expanded ? <FolderOpen /> : <Folder />)
           ))}

@@ -13,7 +13,7 @@ import {
   ListOrdered,
   Quote,
   Strikethrough,
-} from "lucide-react";
+} from "./icons";
 import { cn } from "./cn";
 import { editorHtmlToMarkdown } from "./lib/editor-markdown";
 

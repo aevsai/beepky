@@ -5284,7 +5284,8 @@ test("sidebar disclosures survive navigation, hiding, parent collapse and restar
   fireEvent.click(guides);
   const page = await tree().findByTitle("/one/guides/a.md");
   expect(row.getByLabelText("Collapse guides")).toBe(chevron);
-  expect(guides.querySelector(".lucide-chevron-right")).toBeNull();
+  expect(chevron.querySelector("svg")).toBeTruthy();
+  expect(guides.querySelectorAll("svg")).toHaveLength(1);
   fireEvent.click(page);
   await screen.findByText("Reading guides/a.md");
   fireEvent.click(tree().getByTitle("/one/guides"));
@@ -5540,7 +5541,7 @@ test("four Markdown siblings select the book and show titled navigation beside t
   expect(
     tree.getByLabelText("Expand chapters").getAttribute("aria-expanded"),
   ).toBe("false");
-  expect(folder.querySelector(".lucide-book-open")).toBeTruthy();
+  expect(folder.querySelector(".md-book-icon")).toBeTruthy();
   expect(tree.getByTitle("/project").getAttribute("aria-expanded")).toBe(
     "true",
   );
@@ -5692,13 +5693,13 @@ test("books survive navigation and restart, resume a subsection and fall back wh
   fireEvent.click(await tree.findByTitle("/project/other.md"));
   await screen.findByText("Reading other.md");
   expect(
-    tree.getByTitle("/project/manual").querySelector(".lucide-book-open"),
+    tree.getByTitle("/project/manual").querySelector(".md-book-icon"),
   ).toBeTruthy();
   view.unmount();
   pages = ["02.md", "index.md"];
   render(<App />);
   const manual = await screen.findByTitle("/project/manual");
-  expect(manual.querySelector(".lucide-book-open")).toBeTruthy();
+  expect(manual.querySelector(".md-book-icon")).toBeTruthy();
   expect(screen.getByText("Untitled")).toBeTruthy();
   fireEvent.click(screen.getByText("Source"));
   const draft = screen.getByLabelText("Markdown source") as HTMLTextAreaElement;
@@ -5772,7 +5773,7 @@ test("search uses the full parent folder for book order, not the matching subset
   expect(
     screen
       .getByLabelText("Change icon for project")
-      .querySelector(".lucide-book-open"),
+      .querySelector(".md-book-icon"),
   ).toBeTruthy();
   expect(
     within(screen.getByLabelText("Locations"))

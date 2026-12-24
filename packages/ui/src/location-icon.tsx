@@ -1,4 +1,4 @@
-import { Folder } from "lucide-react";
+import { Folder } from "./icons";
 
 export function locationEmoji(input: string) {
   return new Intl.Segmenter().segment(input.trim()).containing(0)?.segment;
@@ -26,7 +26,7 @@ export async function locationLogo(file: File) {
 }
 
 export function LocationIcon({ icon }: { icon?: string }) {
-  if (!icon) return <Folder className="size-4 shrink-0" strokeWidth={1.75} />;
+  if (!icon) return <Folder className="size-4 shrink-0" />;
   if (icon.startsWith("data:image/png;base64,")) {
     return (
       <img

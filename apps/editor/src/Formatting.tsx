@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { NotebookPen, UserRoundSearch } from "lucide-react";
+import { NotebookPen, UserRoundSearch } from "@beepky/ui/icons";
 import { DocumentOutline } from "@beepky/ui/document-outline";
 import { TableMenu } from "@beepky/ui/table-menu";
 import {

@@ -13,18 +13,20 @@ import previewIcon from "../src-tauri/icons/preview/icon.png";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import {
   ArrowDownCircle,
+  FolderOpen,
+  PanelLeft,
+  SquarePen,
+} from "@beepky/ui/icons";
+import {
   ChevronDown,
   FileSearch,
   Plug,
-  FolderOpen,
   Maximize2,
   MessageSquare,
   Minimize2,
   PanelsLeftRight,
-  PanelLeft,
   Share,
   Save,
-  SquarePen,
 } from "lucide-react";
 import { FileImageLoader } from "@beepky/ui/rich-editor";
 import { isCsv } from "@beepky/ui/csv";
