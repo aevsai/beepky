@@ -9,6 +9,10 @@
   Open a folder, write offline, and save directly to disk. No import or account required.
 </p>
 
+
+
+
+
 <p align="center">
   <a href="https://beepky.app/#features"><strong>Features</strong></a> ·
   <a href="docs/editor.md">Editor guide</a> ·
