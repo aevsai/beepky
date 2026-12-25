@@ -189,10 +189,27 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         await page
           .locator(width < 600 ? "dialog.md-library" : "aside.md-library")
           .waitFor({ state: "attached" });
-      if (width === 382) {
-        await button("Show library").click();
-        await page.getByRole("dialog", { name: "Library" }).waitFor();
-        await button("Close library").click();
+      if (width === 382 || width === 600) {
+        if (width === 382) await button("Show library").click();
+        const tools = page.locator(".md-library-tools");
+        await tools.waitFor();
+        assert.ok(
+          await tools.evaluate(
+            (bar) =>
+              bar.scrollWidth <= bar.clientWidth &&
+              [...bar.querySelectorAll("button")].every((item) => {
+                const surface = item.closest(".md-bubble");
+                return (
+                  item.offsetWidth >= 44 &&
+                  item.offsetHeight >= 44 &&
+                  surface &&
+                  getComputedStyle(surface).backdropFilter !== "none"
+                );
+              }),
+          ),
+          label,
+        );
+        if (width === 382) await button("Close library").click();
       }
       const layout = await field.evaluate(async (source) => {
         await document.fonts.ready;

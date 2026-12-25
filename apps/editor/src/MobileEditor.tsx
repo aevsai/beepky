@@ -778,20 +778,24 @@ export function MobileEditor() {
   const library = (
     <>
       <div className="md-library-tools">
+        <strong>Library</strong>
+        <div className="md-bubble">
+          {searchButton}
+          {open}
+          <button
+            aria-label="Refresh locations"
+            onClick={() => setRevision((value) => value + 1)}
+          >
+            <RefreshCw />
+          </button>
+        </div>
         <button
+          className="md-bubble"
           aria-label="Close library"
           aria-keyshortcuts="Meta+E"
           onClick={() => (wide ? setCollapsed(true) : drawer.current?.close())}
         >
-          <PanelLeftClose />
-        </button>
-        {searchButton}
-        {open}
-        <button
-          aria-label="Refresh locations"
-          onClick={() => setRevision((value) => value + 1)}
-        >
-          <RefreshCw />
+          {wide ? <PanelLeftClose /> : <X />}
         </button>
       </div>
       {book && (

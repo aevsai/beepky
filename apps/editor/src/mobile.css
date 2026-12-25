@@ -55,7 +55,7 @@ body:has(.md-mobile) :is(button, summary) {
   border: none;
   padding: 0 calc(12px + var(--right)) calc(16px + var(--bottom))
     calc(12px + var(--left));
-  scroll-padding-top: calc(52px + var(--top));
+  scroll-padding-top: calc(68px + var(--top));
 }
 .md-library-tools {
   position: sticky;
@@ -63,18 +63,32 @@ body:has(.md-mobile) :is(button, summary) {
   z-index: 2;
   display: flex;
   align-items: center;
-  padding-block: 4px;
-  background: var(--sidebar);
+  gap: 6px;
+  padding-block: 12px;
+  background: linear-gradient(var(--sidebar) calc(100% - 44px), transparent);
+  container-type: inline-size;
 }
 dialog.md-library .md-library-tools {
-  padding-top: calc(4px + var(--top));
+  padding-top: calc(12px + var(--top));
+}
+.md-library-tools strong {
+  padding-left: 8px;
+  font-size: 17px;
+}
+@container (width < 268px) {
+  .md-library-tools strong {
+    display: none;
+  }
+}
+.md-library-tools > div {
+  display: flex;
+  margin-left: auto;
 }
 .md-mobile .md-library-tools button[aria-label] {
   flex: 0 0 44px;
+  min-width: 44px;
   height: 44px;
-}
-.md-library-tools button:last-child {
-  margin-left: auto;
+  border-radius: 50%;
 }
 .md-library-tools span,
 .md-library .md-group button span {
