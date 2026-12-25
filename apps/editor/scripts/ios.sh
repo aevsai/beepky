@@ -23,8 +23,19 @@ sed -e 's/viewBox="-6 -6 140 140"/viewBox="5 5 118 118"/' \
 pnpm tauri icon src-tauri/gen/icon-ios.svg -o src-tauri/gen/app-icons
 icons="$apple/Assets.xcassets/AppIcon.appiconset"
 cp src-tauri/gen/app-icons/ios/*.png "$icons/"
-# App Store Connect rejects an alpha channel even when every pixel is opaque.
-xcrun pngcrush -q -force -c 2 src-tauri/gen/app-icons/ios/AppIcon-512@2x.png "$icons/AppIcon-512@2x.png"
+# App Store Connect needs RGB. Xcode 27's pngcrush -c 2 leaves RGBA bytes in RGB rows.
+xcrun swift - "$icons/AppIcon-512@2x.png" <<'SWIFT'
+import AppKit
+let url = URL(fileURLWithPath: CommandLine.arguments[1])
+let image = try NSBitmapImageRep(data: Data(contentsOf: url))!.cgImage!
+precondition(image.width == 1024 && image.height == 1024)
+let context = CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+context.draw(image, in: CGRect(x: 0, y: 0, width: 1024, height: 1024))
+let png = NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!
+precondition(png[25] == 2, "Expected an RGB PNG without alpha")
+try png.write(to: url, options: .atomic)
+SWIFT
 # Tauri moves the simulator .app out of the archive without replacing it.
 if [[ $1 == build && "$*" == *aarch64-sim* ]]; then
   rm -rf "$apple/build/arm64-sim/Beepky.app"
