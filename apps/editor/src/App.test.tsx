@@ -44,6 +44,9 @@ vi.mock("@tauri-apps/api/core", () => ({
   Channel: class {
     constructor(public onmessage: (message: unknown) => void) {}
   },
+  Resource: class {
+    async close() {}
+  },
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({
@@ -5986,6 +5989,65 @@ test("outline follows rich and source headings, excluding metadata and code", as
   expect(change).not.toHaveBeenCalled();
 });
 
+test("location changes refresh the tree and clean file, but protect edits made during a read", async () => {
+  const root = { id: "local", path: "/docs" };
+  let notify!: (id: string) => void;
+  let disk = { content: "# Original", version: "1" };
+  let finish: ((data: typeof disk) => void) | undefined;
+  let files = ["draft.md"];
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "watch_locations") {
+      const { ids, channel } = args as {
+        ids: string[];
+        channel: { onmessage: typeof notify };
+      };
+      expect(ids).toEqual([root.id]);
+      notify = channel.onmessage;
+      return [42, ids];
+    }
+    if (cmd === "incoming_files" || cmd === "git_repositories") return [];
+    if (cmd === "open_folder") return root;
+    if (cmd === "folder_files") {
+      if (!(args as { read: boolean }).read)
+        return { entries: files.map((path) => ({ path, directory: false })) };
+      if (!files.includes("draft.md")) throw Error("Missing file");
+      if (disk.version === "3")
+        return new Promise<typeof disk>((resolve) => {
+          finish = resolve;
+        });
+      return disk;
+    }
+  });
+  render(<App />);
+  addLocation();
+  fireEvent.click(await screen.findByText("draft.md"));
+  await screen.findByText("Original");
+  files = ["new.csv"];
+  act(() => notify(root.id));
+  await screen.findByText(/Missing file/);
+  expect(screen.getByText("Original")).toBeTruthy();
+  disk = { content: "# From agent", version: "2" };
+  files.push("draft.md");
+  act(() => notify(root.id));
+  await screen.findByText("From agent");
+  expect(screen.queryByRole("alert")).toBeNull();
+  await screen.findByText("new.csv");
+  fireEvent.click(screen.getByText("Source"));
+  const source = screen.getByLabelText("Markdown source");
+  files = ["draft.md", "renamed.csv"];
+  await act(async () => notify(root.id));
+  await screen.findByText("renamed.csv");
+  expect(screen.queryByText("new.csv")).toBeNull();
+  expect(screen.getByLabelText("Markdown source")).toBe(source);
+  disk = { content: "# Another edit", version: "3" };
+  act(() => notify(root.id));
+  await waitFor(() => expect(finish).toBeDefined());
+  fireEvent.change(source, { target: { value: "My draft" } });
+  await act(async () => finish!(disk));
+  await screen.findByText(/This file changed on disk/);
+  expect(screen.getByDisplayValue("My draft")).toBe(source);
+});
+
 test("typing during save stays dirty and the next save uses the new version", async () => {
   const user = userEvent.setup();
   const path = "draft.md";
@@ -5994,6 +6056,7 @@ test("typing during save stays dirty and the next save uses the new version", as
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce({ id: "local", path: "/docs" })
     .mockResolvedValueOnce({ entries: [{ path, directory: false }] })
+    .mockResolvedValueOnce([42, ["local"]]) // watch_locations
     .mockResolvedValueOnce([]) // git_repositories
     .mockResolvedValueOnce(null) // file_icon_header
     .mockResolvedValueOnce({

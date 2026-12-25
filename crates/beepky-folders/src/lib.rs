@@ -5,6 +5,23 @@ pub use platform::{
     FolderStore, absolute_path, open_absolute, page_title, search_snippet, update_text_file,
 };
 
+pub fn is_ignored_name(name: &str) -> bool {
+    name.starts_with('.')
+        || matches!(
+            name.to_ascii_lowercase().as_str(),
+            "node_modules"
+                | "target"
+                | "dist"
+                | "build"
+                | "vendor"
+                | "coverage"
+                | "__pycache__"
+                | "venv"
+                | "out"
+                | "deriveddata"
+        )
+}
+
 pub fn is_editor_file(path: &str) -> bool {
     is_assistant_file(path)
         || path

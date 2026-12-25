@@ -1,4 +1,5 @@
 pub mod mcp;
+pub mod watch;
 
 use beepky_folders::FolderStore;
 use serde_json::{Value, json};

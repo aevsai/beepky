@@ -394,23 +394,10 @@ impl Folder {
     }
     fn allowed(&self, name: &str, directory: bool) -> bool {
         if name.is_empty()
-            || name.starts_with('.')
+            || crate::is_ignored_name(name)
             || name.contains(['/', '\\'])
             || name.chars().any(char::is_control)
             || (cfg!(windows) && (name.contains(':') || name.ends_with(['.', ' '])))
-            || matches!(
-                name.to_ascii_lowercase().as_str(),
-                "node_modules"
-                    | "target"
-                    | "dist"
-                    | "build"
-                    | "vendor"
-                    | "coverage"
-                    | "__pycache__"
-                    | "venv"
-                    | "out"
-                    | "deriveddata"
-            )
         {
             return false;
         }

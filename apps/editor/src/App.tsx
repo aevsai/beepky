@@ -6,7 +6,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { Channel, invoke, isTauri, Resource } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import mainIcon from "../src-tauri/icons/icon.png";
 import previewIcon from "../src-tauri/icons/preview/icon.png";
@@ -263,7 +263,13 @@ export function App() {
   const welcome = useWelcomeNote("desktop");
   const [template, setTemplate] = useState(welcome);
   const [draft, setDraft] = useState(template?.content ?? "");
-  const [error, setError] = useState("");
+  const [actionError, setError] = useState("");
+  const [diskNotice, setDiskNotice] = useState("");
+  const error = actionError || diskNotice;
+  function clearErrors() {
+    setError("");
+    setDiskNotice("");
+  }
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const incoming = useRef<IncomingItem[]>([]);
@@ -288,35 +294,6 @@ export function App() {
       setError(`Couldn’t change the quick capture shortcut. ${String(cause)}`);
     });
   }, [workspace.captureShortcut]);
-
-  // Refresh listings, but never replace a draft or its undo history on focus.
-  const [cloudRevision, setCloudRevision] = useState(0);
-  const cloudFolders = locations.some((root) => inCloudStorage(root.path));
-  useEffect(() => {
-    const cloudFile = file && inCloudStorage(fullPath(file)) ? file : undefined;
-    if (!cloudFile && !cloudFolders) return;
-    let active = true;
-    const check = async () => {
-      if (pending.current) return;
-      if (cloudFolders) setCloudRevision((value) => value + 1);
-      if (!cloudFile) return;
-      let notice: string;
-      try {
-        const { version } = await readFile(cloudFile);
-        if (version === cloudFile.version) return;
-        notice =
-          "This file changed on disk. Reload to see the changes or use Save as to keep your draft.";
-      } catch (cause) {
-        notice = `Couldn’t check for changes on disk. ${String(cause)}`;
-      }
-      if (active && !pending.current) setError((message) => message || notice);
-    };
-    window.addEventListener("focus", check);
-    return () => {
-      active = false;
-      window.removeEventListener("focus", check);
-    };
-  }, [file, cloudFolders]);
 
   // Finder and Save As issue file-only grants. Use an existing location for
   // navigation, never the loose file's parent or a similarly named sibling.
@@ -348,6 +325,87 @@ export function App() {
   const { live } = sharing;
   const reviewText = live?.preview?.text ?? live?.proposal;
   const reviewing = reviewText !== undefined;
+  const [locationRevisions, setLocationRevisions] = useState(
+    new Map<string, number>(),
+  );
+  const [diskCheck, setDiskCheck] = useState<{
+    path: string;
+    reload: boolean;
+  }>();
+  const changed = useEffectEvent((rootId: string) => {
+    setLocationRevisions((old) =>
+      new Map(old).set(rootId, (old.get(rootId) ?? 0) + 1),
+    );
+    if (current && rootId === id) setDiskCheck({ path: current, reload: true });
+  });
+  // Fall back to focus checks for unavailable watches and cloud providers that miss events.
+  const checkOnFocus = useEffectEvent((watching: Set<string>) => {
+    for (const root of locations)
+      if (!watching.has(root.id) || inCloudStorage(root.path)) changed(root.id);
+    if (current && !id && inCloudStorage(current))
+      setDiskCheck({ path: current, reload: false });
+  });
+  useEffect(() => {
+    let active = true;
+    const watching = new Set<string>();
+    const focus = () => checkOnFocus(watching);
+    window.addEventListener("focus", focus);
+    const watch =
+      locations.length && isTauri()
+        ? invoke<[number, string[]]>("watch_locations", {
+            ids: locations.map((root) => root.id),
+            channel: new Channel<string>((rootId) => {
+              if (active) changed(rootId);
+            }),
+          })
+            .then(([rid, ids]) => {
+              for (const id of ids) watching.add(id);
+              return new Resource(rid);
+            })
+            .catch(() => undefined)
+        : undefined;
+    return () => {
+      active = false;
+      window.removeEventListener("focus", focus);
+      void watch?.then((resource) => resource?.close()).catch(console.error);
+    };
+  }, [locations]);
+  // Recheck the live draft after I/O: typing or an assistant proposal can arrive during the read.
+  const checkedDisk = useEffectEvent((data?: FileData, cause?: unknown) => {
+    if (pending.current) return;
+    setDiskCheck(undefined);
+    if (!file || !diskCheck || diskCheck.path !== current) return;
+    if (!data)
+      return setDiskNotice(
+        `Couldn’t check for changes on disk. ${String(cause)}`,
+      );
+    if (data.version === file.version) return setDiskNotice("");
+    if (!diskCheck.reload || dirty || reviewing || git)
+      return setDiskNotice(
+        "This file changed on disk. Reload to see the changes or use Save as to keep your draft.",
+      );
+    setDiskNotice("");
+    replaceFromDisk(file, data);
+  });
+  useEffect(() => {
+    if (!diskCheck || busy || saving) return;
+    if (!file || diskCheck.path !== current) {
+      setDiskCheck(undefined);
+      return;
+    }
+    let active = true;
+    void readFile(file).then(
+      (data) => {
+        if (active) checkedDisk(data);
+      },
+      (cause) => {
+        if (active) checkedDisk(undefined, cause);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [diskCheck, file, current, busy, saving]);
   const outlineKey = id && `${encodeURIComponent(id)}/page-outline`;
   const repository = !!id && repositories.has(id);
   const trusted = !!id && repositories.get(id);
@@ -583,9 +641,7 @@ export function App() {
   const { book, rememberListing, resumeBook } = useBook(
     projectFile,
     workspace,
-    location && inCloudStorage(location.path)
-      ? revision + cloudRevision
-      : revision,
+    revision + (id ? (locationRevisions.get(id) ?? 0) : 0),
     update,
   );
   // Reserve writing space on both sides of the window center, not the pane center.
@@ -605,7 +661,7 @@ export function App() {
     setFindRequest(undefined);
     setBusy(!writing);
     setSaving(writing);
-    setError("");
+    clearErrors();
     try {
       await action();
     } catch (cause) {
@@ -819,18 +875,20 @@ export function App() {
     }
   }
 
+  function replaceFromDisk(target: Document, data: FileData) {
+    sharing.reset();
+    setFile({ ...target, ...data });
+    setDraft(data.content);
+    setSession((value) => value + 1);
+  }
+
   async function refreshOpenFile(rootId: string) {
     setRevision((value) => value + 1);
     const root = locations.find((location) => location.id === rootId);
     if (!file || !root || !fullPath(file).startsWith(`${root.path}/`)) return;
     try {
       const data = await readFile(file);
-      if (data.version !== file.version) {
-        sharing.reset();
-        setFile({ ...file, ...data });
-        setDraft(data.content);
-        setSession((value) => value + 1);
-      }
+      if (data.version !== file.version) replaceFromDisk(file, data);
     } catch (cause) {
       throw Error(
         `The folder changed. The previous text is still open; use Save as to keep a copy. ${String(cause)}`,
@@ -1147,7 +1205,7 @@ export function App() {
           <Sidebar
             activeLocation={id}
             appUpdate={updateButton}
-            cloudRevision={cloudRevision}
+            locationRevisions={locationRevisions}
             teams={teams}
             sync={sync}
             gitTools={(root) => sync(root, true)}
@@ -1298,7 +1356,7 @@ export function App() {
                         Reload from disk…
                       </button>
                     )}
-                    <button onClick={() => setError("")}>Dismiss</button>
+                    <button onClick={clearErrors}>Dismiss</button>
                   </div>
                 )}
               </>

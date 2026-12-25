@@ -2549,7 +2549,7 @@ export function Sidebar({
   locationStyleKey,
   activeLocation,
   appUpdate,
-  cloudRevision = 0,
+  locationRevisions,
   teams = [],
   sync,
   gitTools,
@@ -2570,7 +2570,7 @@ export function Sidebar({
   locationStyleKey?: (location: Location) => string;
   activeLocation?: string;
   appUpdate?: ReactNode;
-  cloudRevision?: number;
+  locationRevisions?: Map<string, number>;
   teams?: Team[];
   sync?: (root: Location) => void;
   gitTools?: (root: Location) => void;
@@ -2588,7 +2588,9 @@ export function Sidebar({
   actions?: ReactNode;
 }) {
   const [editing, setEditing] = useState<Workspace["locations"][number]>();
-  const cloudNav = { ...nav, revision: nav.revision + cloudRevision };
+  function revision(id: string) {
+    return nav.revision + (locationRevisions?.get(id) ?? 0);
+  }
   const empty =
     !workspace.locations.length &&
     !workspace.pins.length &&
@@ -2614,7 +2616,7 @@ export function Sidebar({
             edit={() => setEditing(root)}
           />
         }
-        nav={inCloudStorage(root.path) ? cloudNav : nav}
+        nav={{ ...nav, revision: revision(root.id) }}
         settings={() => setEditing(root)}
         card={
           (sync || builtIn || nav.mobileRoot) && {
@@ -2669,7 +2671,7 @@ export function Sidebar({
                 {nav.docs && !isCsv(file.path) ? (
                   <SavedPageTitle
                     file={file}
-                    revision={nav.revision}
+                    revision={revision(file.root.id)}
                     source={source}
                   />
                 ) : (

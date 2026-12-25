@@ -27,6 +27,7 @@ tempfile = "3"
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 dirs = "6"
+notify = "9.0.1"
 tauri-plugin-global-shortcut = "2.3.2"
 rmcp = { version = "=3.9.0", default-features = false, features = ["server", "transport-io"] }
 serde.workspace = true

@@ -166,6 +166,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             commands::save_destination,
             commands::disconnect_folder,
             commands::folder_files,
+            commands::watch::watch_locations,
             commands::file_title,
             commands::file_icon_header,
             commands::find_files,
