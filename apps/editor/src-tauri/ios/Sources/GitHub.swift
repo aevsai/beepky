@@ -155,7 +155,7 @@ enum GitHub {
     }
 
     private static func send(_ request: URLRequest) async throws -> Data {
-        let (data, response) = try await session.data(for: request, delegate: NoRedirect())
+        let (data, response) = try await session.githubData(for: request, retryDisconnect: request.httpMethod == "GET")
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200, 201: return data
         case 401: throw LocationError("GitHub rejected this sign-in. Reconnect the repository and sign in again.")
@@ -516,7 +516,9 @@ struct GitHubPicker: View {
             .task(id: device?.userCode) {
                 guard let device, let oauth = GitHubOAuth.configured else { return }
                 do {
-                    let value = try await oauth.authorize(device)
+                    let value = try await oauth.authorize(device) {
+                        UIApplication.shared.applicationState == .active
+                    }
                     try Task.checkCancellation()
                     try await signIn(value)
                 } catch {

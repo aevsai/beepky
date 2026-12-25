@@ -11,6 +11,18 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
+extension URLSession {
+    // Retry a dropped connection once for reads and new device codes, never for writes or token rotation.
+    func githubData(for request: URLRequest, retryDisconnect: Bool) async throws -> (Data, URLResponse) {
+        do {
+            return try await data(for: request, delegate: NoRedirect())
+        } catch URLError.networkConnectionLost where retryDisconnect {
+            try await Task.sleep(for: .seconds(1))
+            return try await data(for: request, delegate: NoRedirect())
+        }
+    }
+}
+
 struct GitHubOAuth {
     static let configured: Self? = {
         guard let id = Bundle.main.object(forInfoDictionaryKey: "GitHubOAuthClientID") as? String,
@@ -72,7 +84,7 @@ struct GitHubOAuth {
         form.queryItems = [URLQueryItem(name: "client_id", value: clientID)]
             + fields.map { URLQueryItem(name: $0.key, value: $0.value) }
         request.httpBody = form.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
-        let (data, response) = try await session.data(for: request, delegate: NoRedirect())
+        let (data, response) = try await session.githubData(for: request, retryDisconnect: path == "device/code")
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         guard (response as? HTTPURLResponse)?.statusCode == 200,
@@ -90,14 +102,22 @@ struct GitHubOAuth {
         return device
     }
 
-    func authorize(_ device: Device) async throws -> Credential {
+    func authorize(_ device: Device, isActive: @MainActor () -> Bool = { true }) async throws -> Credential {
         var interval = device.interval
         polling: while device.deadline.timeIntervalSinceNow > TimeInterval(interval) {
             try await Task.sleep(for: .seconds(interval))
             guard Date() < device.deadline else { break }
-            let response: Response = try await post("oauth/access_token", [
-                "device_code": device.deviceCode, "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
-            ])
+            // iOS can suspend networking while the user is approving the code in another app.
+            guard await isActive() else { continue }
+            let response: Response
+            do {
+                response = try await post("oauth/access_token", [
+                    "device_code": device.deviceCode, "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+                ])
+            } catch URLError.networkConnectionLost, URLError.notConnectedToInternet, URLError.timedOut {
+                // Keep the same code and GitHub's polling interval until it expires or the user cancels.
+                continue
+            }
             switch response.error {
             case "authorization_pending": continue
             case "slow_down": interval = max(interval + 5, response.interval ?? 0)

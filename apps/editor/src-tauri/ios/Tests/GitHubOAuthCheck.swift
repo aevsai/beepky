@@ -3,7 +3,9 @@ import Foundation
 import os
 
 private final class GitHubStub: URLProtocol {
+    private static let starts = OSAllocatedUnfairLock(initialState: 0)
     private static let polls = OSAllocatedUnfairLock(initialState: 0)
+    static let refreshAttempts = OSAllocatedUnfairLock(initialState: 0)
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
@@ -22,9 +24,18 @@ private final class GitHubStub: URLProtocol {
         let json: String
         switch url.path {
         case "/login/device/code":
+            if Self.starts.withLock({ $0 += 1; return $0 }) == 1 {
+                client!.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+                return
+            }
             let scope = fields["scope"]!
             json = #"{"device_code":"\#(scope)","user_code":"ABCD-EFGH","expires_in":60,"interval":1}"#
         case "/login/oauth/access_token" where fields["grant_type"] == "refresh_token":
+            Self.refreshAttempts.withLock { $0 += 1 }
+            if fields["refresh_token"] == "lost" {
+                client!.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+                return
+            }
             precondition(fields["refresh_token"] == "one+&=")
             json = #"{"access_token":"second","refresh_token":"two","expires_in":28800}"#
         case "/login/oauth/access_token":
@@ -32,6 +43,10 @@ private final class GitHubStub: URLProtocol {
             switch fields["device_code"] {
             case "public_repo":
                 let attempt = Self.polls.withLock { $0 += 1; return $0 }
+                if attempt == 2 {
+                    client!.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+                    return
+                }
                 json = attempt == 1 ? #"{"error":"authorization_pending"}"#
                     : #"{"access_token":"first","refresh_token":"one+&=","expires_in":28800}"#
             case "limited": json = #"{"error":"slow_down","interval":10}"#
@@ -54,11 +69,21 @@ private final class GitHubStub: URLProtocol {
         let oauth = GitHubOAuth(clientID: "test", session: URLSession(configuration: config))
         let device = try await oauth.start(includePrivate: false)
         precondition(device.userCode == "ABCD-EFGH" && device.deviceCode == "public_repo")
-        let first = try await oauth.authorize(device)
+        var checks = 0
+        let first = try await oauth.authorize(device) {
+            checks += 1
+            return checks > 1
+        }
+        precondition(checks == 4, "Expected background, pending, dropped connection, then approval")
         let saved = try GitHubOAuth.Credential.stored(JSONEncoder().encode(first))
         precondition(saved.accessToken == "first" && saved.expiresAt! > Date())
         let second = try await oauth.refresh(saved.refreshToken!)
         precondition(second.accessToken == "second" && second.refreshToken == "two")
+        do {
+            _ = try await oauth.refresh("lost")
+            fatalError("Unexpected refresh success")
+        } catch URLError.networkConnectionLost {}
+        precondition(GitHubStub.refreshAttempts.withLock { $0 } == 2, "Replayed a single-use refresh token")
         let legacy = try GitHubOAuth.Credential.stored(Data("github_pat_existing".utf8))
         precondition(legacy.accessToken == "github_pat_existing" && legacy.expiresAt == nil)
         let privateDevice = try await oauth.start(includePrivate: true)
