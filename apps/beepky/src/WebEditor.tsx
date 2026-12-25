@@ -107,12 +107,13 @@ function GitHubSticky({
       <button className="note-options" aria-label="Dismiss GitHub sticky" onClick={dismiss}>
         <X />
       </button>
-      This sticky sits beside the page. You won’t find it in the Markdown.
+      ⭐ Enjoying Beepky?
       <br />
       <br />
-      <a href="https://github.com/aevsai/beepky/blob/main/apps/beepky/src/README.md" target="_blank" rel="noopener noreferrer">
-        View the file on GitHub
-      </a>
+      <a href="https://github.com/aevsai/beepky" target="_blank" rel="noopener noreferrer">
+        Star Beepky on GitHub
+      </a>{" "}
+      to help others find it.
     </aside>
   );
   if (!position) return sheet;

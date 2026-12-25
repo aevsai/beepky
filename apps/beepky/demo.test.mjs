@@ -228,10 +228,10 @@ test("the homepage edits local documents, protects external changes and shares o
   assert.equal(page.url(), url);
   const readme = page.locator('.md-prose');
   await readme.getByRole('heading', { name: 'Features' }).waitFor();
-  const repo = 'https://github.com/aevsai/beepky/blob/main/apps/beepky/src/README.md';
+  const repo = 'https://github.com/aevsai/beepky';
   await page.context().route(repo, route => route.fulfill({ body: 'GitHub' }));
   const popup = page.waitForEvent('popup');
-  await sticky.getByRole('link', { name: 'View the file on GitHub' }).click();
+  await sticky.getByRole('link', { name: 'Star Beepky on GitHub' }).click();
   const github = await popup;
   assert.equal(github.url(), repo);
   await github.close();
