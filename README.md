@@ -91,6 +91,8 @@ pnpm build:editor:ios --debug --target aarch64-sim # Apple silicon simulator
 pnpm build:editor:ios                             # unsigned device build
 ```
 
+**Sign in with GitHub** uses Beepky’s OAuth App by default. To use your own, [register a GitHub OAuth App](https://github.com/settings/applications/new), enable **Device Flow**, and export `BEEPKY_GITHUB_CLIENT_ID` before building. Use the public client ID only, never the client secret. Set `BEEPKY_GITHUB_CLIENT_ID=''` to use fine-grained tokens instead. To run the offline OAuth check on macOS, see `apps/editor/src-tauri/ios/Tests/GitHubOAuthCheck.swift`.
+
 Under `apps/editor/src-tauri/gen/apple/build/`, the simulator build produces `arm64-sim/Beepky.app` and the device build produces `arm64/Beepky.ipa`. Installing on a device requires signing: set `APPLE_DEVELOPMENT_TEAM` and run `bash apps/editor/scripts/ios.sh build --export-method debugging`.
 
 **iPhone Duo** uses the same target. Build with [Xcode 27.1 or later](https://developer.apple.com/iphone-duo/prepare/) for edge-to-edge support and the Duo simulator. The outline switches between a scrollable row and a sidebar as the window resizes. Fold-specific positioning is an enhancement when WebKit exposes viewport segments.
@@ -113,7 +115,9 @@ Use the chevron to expand a folder without leaving the draft. Tap its name to op
 
 **Documentation view** shows frontmatter or heading titles, falling back to cleaned filenames. Mobile requests just the first 4 KiB for visible labels. **Hide folders without Markdown, MDX or CSV files** also compacts single-child folders. This filter starts off on mobile: extra scans can cost provider requests. Each filtered listing probes up to 64 Files folders or 8 GitHub folders. Unchecked branches stay visible with a partial-results notice. Use **Refresh locations** to update listings and titles.
 
-**Library → Add GitHub repository…** connects a GitHub.com branch. Enter `owner/repo` for public read-only access, or use a fine-grained token limited to selected repositories with Contents read access. Contents write access allows publishing and creating a branch. In the signed-in picker, **New branch** creates a remote branch from the displayed commit only after confirmation; it never includes unsaved drafts. The native picker stores the token in this device’s Keychain on connection. Disconnect to remove it. Files and GitHub access do not use the assistant relay.
+**Library → Add GitHub repository…** connects a GitHub.com branch. Enter `owner/repo` for public read-only access, or choose **Sign in with GitHub → Copy code and open GitHub**. Enter the code at `github.com/login/device`, approve Beepky, then return to select a repository and branch. OAuth requests `public_repo` by default. **Include private repositories** requests `repo`, which grants broad access across repositories, not just the selected branch.
+
+**New branch** creates a remote branch from the displayed commit only after confirmation; it never includes unsaved drafts. The native picker stores credentials in this device’s Keychain when you connect a branch. Disconnecting removes that branch’s local credentials; revoke the OAuth grant separately in **GitHub → Settings → Applications → Authorized OAuth Apps**. Existing fine-grained tokens still work. Files and GitHub access do not use the assistant relay.
 
 For a GitHub file, **⋯ → Version history…** lists up to 80 commits at that path on the connected branch. Choose a version to compare, preview or view its source. **Restore as draft** keeps a differing unsaved draft open as a separate copy. It doesn’t write to GitHub or change the original version used to detect conflicts.
 

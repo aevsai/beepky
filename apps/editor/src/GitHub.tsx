@@ -145,7 +145,7 @@ export function GitHub({
           <p>
             {writable
               ? `Signed in as @${project.account}. Posting requires Pull requests write access. Unsaved drafts are not included.`
-              : "Read only. Connect with a token to post reviews or create pull requests."}
+              : "Read only. Reconnect and sign in to post reviews or create pull requests."}
           </p>
         ) : (
           <p>
@@ -443,7 +443,7 @@ export function GitHub({
           </footer>
         </>
       ) : (
-        <p>Read only. Connect with a token to respond.</p>
+        <p>Read only. Reconnect and sign in to respond.</p>
       )}
     </>
   );

@@ -17,4 +17,8 @@ cp src-tauri/gen/app-icons/ios/*.png "$apple/Assets.xcassets/AppIcon.appiconset/
 if [[ $1 == build && "$*" == *aarch64-sim* ]]; then
   rm -rf "$apple/build/arm64-sim/Beepky.app"
 fi
-exec pnpm tauri ios "$@"
+# Only the public OAuth App ID belongs in the iOS bundle, never a client secret.
+plist=src-tauri/gen/github.plist
+plutil -create xml1 "$plist"
+plutil -insert GitHubOAuthClientID -string "${BEEPKY_GITHUB_CLIENT_ID-Ov23livjBSUUtVt0YAw1}" "$plist"
+exec pnpm tauri ios "$1" --config '{"bundle":{"iOS":{"infoPlist":"gen/github.plist"}}}' "${@:2}"

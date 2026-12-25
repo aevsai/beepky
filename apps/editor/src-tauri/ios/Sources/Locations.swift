@@ -211,7 +211,7 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
             }, added: added)
     }
 
-    private func addRepository(_ root: Location, token: String, call: Invoke) {
+    private func addRepository(_ root: Location, credential: GitHubOAuth.Credential, call: Invoke) {
         queue.async {
             do {
                 let roots = try self.saved()
@@ -222,7 +222,7 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
                 else {
                     throw LocationError("This branch is already connected. Disconnect it first to change access.")
                 }
-                if root.account != nil { try GitHub.remember(token, id: root.id) }
+                if root.account != nil { try GitHub.remember(credential, id: root.id) }
                 do { call.resolve(try self.store(roots + [root], added: root.id)) } catch {
                     if root.account != nil { try GitHub.forget(root.id) }
                     throw error
@@ -325,12 +325,12 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
                 self.pickerCall = call
                 if request.action == .github {
                     let picker = UIHostingController(
-                        rootView: GitHubPicker { [weak controller] root, token in
+                        rootView: GitHubPicker { [weak controller] root, credential in
                             guard self.pickerCall === call else { return }
                             self.pickerCall = nil
                             controller?.dismiss(animated: true) {
                                 guard let root else { return call.resolve(Reply()) }
-                                self.addRepository(root, token: token, call: call)
+                                self.addRepository(root, credential: credential, call: call)
                             }
                         })
                     picker.isModalInPresentation = true

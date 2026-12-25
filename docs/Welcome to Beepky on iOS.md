@@ -59,7 +59,9 @@ Tap a chevron to browse without switching pages. Tap a folder name to open its R
 
 Tap the **icon next to a location** to set an emoji or choose a logo. Choose **⋯ → Settings** for colors, text size and page width. Beepky remembers pins and recent paths for linked files, but not unsaved edits.
 
-For GitHub, choose **Library → Add GitHub repository…** and select a branch. Public repositories can be read without signing in. The signed-in branch picker can also create a new branch. To publish an edit, connect with a fine-grained token that allows Contents read and write, then choose **⋯ → Review and push…**. Check the branch, diff and message before tapping **Commit and push**. **Save copy** never publishes.
+Choose **Library → Add GitHub repository…**. You can read public repositories without signing in. To publish edits, choose **Sign in with GitHub → Copy code and open GitHub**. Paste the code only at `github.com/login/device`, approve Beepky and return to choose or create a branch. Turn on **Include private repositories** before signing in only if needed: it requests access to all repositories you can access, not just the one you choose.
+
+If your build asks for a fine-grained token instead, grant Contents read and write for the repositories you choose. To publish an edit, choose **⋯ → Review and push…**. Check the branch, diff and message before tapping **Commit and push**. **Save copy** never publishes.
 
 When several people have worked on a GitHub branch recently, the Library shows who last edited each page. Photos appear automatically, with initials when a photo is unavailable. If you’re the only author, the badges stay hidden.
 

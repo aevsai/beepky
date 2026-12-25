@@ -2,17 +2,6 @@ import Foundation
 import Security
 import SwiftUI
 
-// Keep credentials native. Never follow a redirect with a token or a draft.
-private final class NoRedirect: NSObject, URLSessionTaskDelegate {
-    func urlSession(
-        _ session: URLSession, task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
-    }
-}
-
 enum GitHub {
     private static let session = URLSession(configuration: .ephemeral)
     private static func key(_ id: String) -> [String: Any] {
@@ -22,9 +11,9 @@ enum GitHub {
         ]
     }
 
-    static func remember(_ token: String, id: String) throws {
+    static func remember(_ credential: GitHubOAuth.Credential, id: String) throws {
         var entry = key(id)
-        entry[kSecValueData as String] = Data(token.utf8)
+        entry[kSecValueData as String] = try JSONEncoder().encode(credential)
         entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         guard SecItemAdd(entry as CFDictionary, nil) == errSecSuccess else {
             throw LocationError("Could not save your GitHub token in Keychain.")
@@ -38,17 +27,39 @@ enum GitHub {
         }
     }
 
-    private static func credential(_ id: String) throws -> String {
-        var query = key(id)
-        query[kSecReturnData as String] = true
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-            let data = item as? Data, let value = String(data: data, encoding: .utf8)
-        else {
-            throw LocationError("GitHub token unavailable. Unlock the device or reconnect this repository.")
+    // A refresh token is single-use. Concurrent previews must share the same rotation.
+    private actor Credentials {
+        private var refreshing: [String: Task<String, Error>] = [:]
+
+        func token(_ id: String) async throws -> String {
+            if let task = refreshing[id] { return try await task.value }
+            var query = key(id)
+            query[kSecReturnData as String] = true
+            var item: CFTypeRef?
+            guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+                let data = item as? Data, let value = try? GitHubOAuth.Credential.stored(data)
+            else {
+                throw LocationError("Unlock the device or reconnect this GitHub repository.")
+            }
+            guard let expiry = value.expiresAt, expiry.timeIntervalSinceNow < 60 else { return value.accessToken }
+            guard let oauth = GitHubOAuth.configured, let refresh = value.refreshToken else {
+                throw LocationError("GitHub sign-in expired. Reconnect this repository.")
+            }
+            let task = Task {
+                let next = try await oauth.refresh(refresh)
+                let update = [kSecValueData as String: try JSONEncoder().encode(next)]
+                // Never recreate a credential if the branch was disconnected during refresh.
+                guard SecItemUpdate(key(id) as CFDictionary, update as CFDictionary) == errSecSuccess else {
+                    throw LocationError("Could not update GitHub access. Reconnect this repository.")
+                }
+                return next.accessToken
+            }
+            refreshing[id] = task
+            defer { refreshing[id] = nil }
+            return try await task.value
         }
-        return value
     }
+    private static let credentials = Credentials()
 
     struct Account: Decodable { let login: String }
     struct Repo: Decodable {
@@ -147,7 +158,7 @@ enum GitHub {
         let (data, response) = try await session.data(for: request, delegate: NoRedirect())
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200, 201: return data
-        case 401: throw LocationError("GitHub rejected the token. Check its expiration and permissions.")
+        case 401: throw LocationError("GitHub rejected this sign-in. Reconnect the repository and sign in again.")
         case 403, 429:
             if let http = response as? HTTPURLResponse,
                 http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0",
@@ -166,7 +177,7 @@ enum GitHub {
             throw LocationError(
                 "GitHub rejected this change. Pull the latest version and review your draft before retrying.")
         case 404:
-            throw LocationError("GitHub couldn't find this item. Check the repository, branch and token access.")
+            throw LocationError("GitHub couldn't find this item. Check the repository, branch and access permissions.")
         default: throw LocationError("GitHub couldn't complete the request. Check the repository before retrying.")
         }
     }
@@ -178,7 +189,7 @@ enum GitHub {
             parts.path == base || parts.path.hasPrefix(base + "/"),
             !parts.path.split(separator: "/").contains(".."), parts.scheme == nil, parts.host == nil
         else { throw LocationError("Reconnect this GitHub branch.") }
-        let token = root.account == nil ? "" : try credential(root.id)
+        let token = root.account == nil ? "" : try await credentials.token(root.id)
         var request = makeRequest(parts.path, token: token, path: [], ref: nil)
         if let items = parts.queryItems { request.url?.append(queryItems: items) }
         if let body = operation.body {
@@ -196,7 +207,7 @@ enum GitHub {
 
     static func access(_ root: Location, path: [String], request: Request) async throws -> Reply {
         guard let branch = root.branch else { throw LocationError("Choose a GitHub branch.") }
-        let token = root.account == nil ? "" : try credential(root.id)
+        let token = root.account == nil ? "" : try await credentials.token(root.id)
         let endpoint = "repos/\(root.name)/contents"
         if request.action == .history {
             let file = path.joined(separator: "/")
@@ -286,8 +297,13 @@ enum GitHub {
 }
 
 struct GitHubPicker: View {
-    let finish: (Location?, String) -> Void
-    @State private var token = ""
+    let finish: (Location?, GitHubOAuth.Credential) -> Void
+    @Environment(\.openURL) private var openURL
+    @State private var credential = GitHubOAuth.Credential(accessToken: "")
+    @State private var personalToken = ""
+    @State private var includePrivate = false
+    @State private var device: GitHubOAuth.Device?
+    private var token: String { credential.accessToken }
     @State private var account: String?
     @State private var address = ""
     @State private var repos: [GitHub.Repo] = []
@@ -307,6 +323,16 @@ struct GitHubPicker: View {
             defer { loading = false }
             do { try await operation() } catch { self.error = error.localizedDescription }
         }
+    }
+
+    private func signIn(_ value: GitHubOAuth.Credential) async throws {
+        let user = try await GitHub.api(GitHub.Account.self, "user", token: value.accessToken)
+        let list = try await GitHub.api([GitHub.Repo].self, "user/repos", token: value.accessToken, page: 1)
+        try Task.checkCancellation()
+        credential = value
+        personalToken = ""
+        repos = list
+        account = user.login
     }
 
     private func choose(_ repo: GitHub.Repo) async throws {
@@ -330,7 +356,21 @@ struct GitHubPicker: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let repo = selected {
+                if let device {
+                    Section {
+                        Text(device.userCode).font(.title.monospaced()).textSelection(.enabled)
+                        Button("Copy code and open GitHub") {
+                            UIPasteboard.general.setItems(
+                                [["public.utf8-plain-text": device.userCode]],
+                                options: [.localOnly: true, .expirationDate: device.deadline])
+                            openURL(URL(string: "https://github.com/login/device")!)
+                        }
+                        ProgressView("Waiting for GitHub…")
+                        Button("Cancel sign-in") { self.device = nil }
+                    } footer: {
+                        Text("Enter this code only at github.com/login/device. Approve Beepky, then return here.")
+                    }
+                } else if let repo = selected {
                     if account != nil, let base = branches.first(where: { $0.name == from }) {
                         Section {
                             DisclosureGroup("New branch") {
@@ -353,7 +393,7 @@ struct GitHubPicker: View {
                                                     name, from: base, repo: repo, token: token)
                                                 finish(
                                                     Location(name: repo.fullName, branch: name, account: account),
-                                                    token)
+                                                    credential)
                                             }
                                         }
                                     } message: {
@@ -366,7 +406,7 @@ struct GitHubPicker: View {
                         ForEach(branches, id: \.name) { branch in
                             Button {
                                 finish(
-                                    Location(name: repo.fullName, branch: branch.name, account: account), token)
+                                    Location(name: repo.fullName, branch: branch.name, account: account), credential)
                             } label: {
                                 HStack {
                                     Text(branch.name)
@@ -390,12 +430,23 @@ struct GitHubPicker: View {
                         }
                     }
                 } else {
-                    if account == nil {
+                    if account == nil, let oauth = GitHubOAuth.configured {
                         Section {
-                            SecureField("Fine-grained access token", text: $token)
+                            Toggle("Include private repositories", isOn: $includePrivate)
+                            Button("Sign in with GitHub") {
+                                load { device = try await oauth.start(includePrivate: includePrivate) }
+                            }
+                        } footer: {
+                            Text(includePrivate
+                                ? "GitHub grants broad read and write access to public and private repositories, not just the branch you choose."
+                                : "GitHub grants read and write access to public repositories. To browse without signing in, enter a repository below.")
+                        }
+                    } else if account == nil {
+                        Section {
+                            SecureField("Fine-grained access token", text: $personalToken)
                             Button("Sign in with token") {
                                 load {
-                                    token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    let token = personalToken.trimmingCharacters(in: .whitespacesAndNewlines)
                                     guard token.hasPrefix("github_pat_"),
                                         token.allSatisfy({
                                             $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_")
@@ -404,12 +455,9 @@ struct GitHubPicker: View {
                                         throw LocationError(
                                             "Use a fine-grained GitHub token starting with github_pat_.")
                                     }
-                                    let user = try await GitHub.api(GitHub.Account.self, "user", token: token)
-                                    repos = try await GitHub.api(
-                                        [GitHub.Repo].self, "user/repos", token: token, page: 1)
-                                    account = user.login
+                                    try await signIn(.init(accessToken: token))
                                 }
-                            }.disabled(token.isEmpty)
+                            }.disabled(personalToken.isEmpty)
                             Link(
                                 "Create a token on GitHub ↗",
                                 destination: URL(
@@ -422,7 +470,7 @@ struct GitHubPicker: View {
                             )
                         }
                     }
-                    if token.isEmpty || account != nil {
+                    if personalToken.isEmpty {
                         Section(account == nil ? "Public repository · read only" : "Open by name") {
                             TextField("owner/repository or GitHub URL", text: $address)
                             Button("Choose branch") {
@@ -465,6 +513,18 @@ struct GitHubPicker: View {
                     }
                 }
             }
+            .task(id: device?.userCode) {
+                guard let device, let oauth = GitHubOAuth.configured else { return }
+                do {
+                    let value = try await oauth.authorize(device)
+                    try Task.checkCancellation()
+                    try await signIn(value)
+                } catch {
+                    if Task.isCancelled { return }
+                    self.error = error.localizedDescription
+                }
+                self.device = nil
+            }
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .disabled(loading)
@@ -473,7 +533,7 @@ struct GitHubPicker: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(selected == nil ? "Cancel" : "Back") {
-                        if selected == nil { finish(nil, "") } else { selected = nil }
+                        if selected == nil { finish(nil, credential) } else { selected = nil }
                     }.disabled(loading)
                 }
                 if loading { ToolbarItem(placement: .primaryAction) { ProgressView() } }
