@@ -464,7 +464,7 @@ impl Folder {
         let (editor, titles, hide_empty) = match scan.kind {
             Listing::All => (false, false, false),
             Listing::FileNames { titles } => (true, titles, false),
-            Listing::Wiki { .. } => (true, false, false),
+            Listing::Wiki { .. } | Listing::Images => (true, false, false),
             Listing::Editor { titles, hide_empty } => (true, titles, hide_empty),
             Listing::Assistant { .. } => (true, true, scan.query.is_empty()),
         };
@@ -475,6 +475,14 @@ impl Folder {
                 | Listing::Assistant { filenames: true }
         );
         let allowed_file = match scan.kind {
+            Listing::Images => |name: &str| {
+                matches!(
+                    name.rsplit_once('.')
+                        .map(|(_, ext)| ext.to_ascii_lowercase())
+                        .as_deref(),
+                    Some("png" | "jpg" | "jpeg" | "webp")
+                )
+            },
             Listing::Assistant { .. } => crate::is_assistant_file,
             _ => crate::is_editor_file,
         };
@@ -798,6 +806,7 @@ fn wiki_name(name: &str, query: &str) -> bool {
 #[derive(PartialEq)]
 enum Listing {
     All,
+    Images,
     FileNames { titles: bool },
     Assistant { filenames: bool },
     Wiki { from: PathBuf },
@@ -886,6 +895,10 @@ impl FolderStore {
         }
         let store = self.clone();
         run(move || store.folder(&id, Some(&path))?.read(&path)).await
+    }
+
+    pub async fn folder_images(&self, id: String, path: String) -> io::Result<Value> {
+        self.entries(id, path, None, Listing::Images).await
     }
 
     /// Image previews require a folder grant, never a loose document grant.

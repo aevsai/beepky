@@ -41,7 +41,7 @@ body:has(.md-mobile) :is(button, summary) {
   width: var(--library);
   color: inherit;
   background: var(--sidebar);
-  padding: 0 12px 16px;
+  padding: 0 8px 16px;
   border: 0;
   border-right: 1px solid var(--border);
   overflow: auto;
@@ -50,20 +50,35 @@ body:has(.md-mobile) :is(button, summary) {
   margin: 0;
   max-height: none;
   height: 100dvh;
-  width: min(86vw, 320px);
-  padding: var(--top) 12px calc(16px + var(--bottom)) calc(12px + var(--left));
+  width: 100%;
+  max-width: none;
+  border: none;
+  padding: 0 calc(12px + var(--right)) calc(16px + var(--bottom))
+    calc(12px + var(--left));
+  scroll-padding-top: calc(52px + var(--top));
 }
-.md-library::backdrop {
-  background: rgb(0 0 0 / 28%);
-}
-.md-library > div:first-child {
+.md-library-tools {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  min-height: 68px;
-  font-size: 17px;
-  padding-left: 8px;
-  gap: 8px;
+  padding-block: 4px;
+  background: var(--sidebar);
+}
+dialog.md-library .md-library-tools {
+  padding-top: calc(4px + var(--top));
+}
+.md-mobile .md-library-tools button[aria-label] {
+  flex: 0 0 44px;
+  height: 44px;
+}
+.md-library-tools button:last-child {
+  margin-left: auto;
+}
+.md-library-tools span,
+.md-library .md-group button span {
+  display: none;
 }
 .md-library h2 {
   font: 500 13px/1.5 var(--font-body);
@@ -81,9 +96,6 @@ body:has(.md-mobile) :is(button, summary) {
   padding: 0 8px;
   border-radius: 9px;
 }
-.md-library > div:first-child strong {
-  margin-right: auto;
-}
 .md-mobile .md-library .md-locations > .md-sidebar-scroll > button {
   white-space: normal;
   text-align: left;
@@ -91,7 +103,7 @@ body:has(.md-mobile) :is(button, summary) {
 }
 .md-mobile .md-library .md-locations .md-folder button[data-nav-item] {
   height: auto;
-  padding-inline: 3px;
+  padding-inline: 8px;
 }
 .md-mobile .md-library .md-folder > button[data-nav-item] > span,
 .md-library .md-folder-error {
@@ -100,7 +112,7 @@ body:has(.md-mobile) :is(button, summary) {
 }
 .md-library .md-locations {
   display: block;
-  container-type: normal;
+  container-type: inline-size;
   margin: 0;
   padding: 0;
   border: none;
@@ -122,12 +134,25 @@ body:has(.md-mobile) :is(button, summary) {
 }
 .md-mobile .md-library .md-locations .md-group button {
   width: 44px;
+  margin: 0;
 }
-.md-library .md-branch {
-  margin-left: 10px;
+.md-mobile .md-library .md-locations .md-group {
+  height: auto;
+  flex-wrap: wrap;
+  gap: 0;
 }
-.md-library .md-branch .md-branch {
-  margin-left: 6px;
+@container (width < 254px) {
+  .md-mobile .md-library .md-locations .md-group > span {
+    flex-basis: 100%;
+  }
+  .md-mobile .md-library .md-locations .md-group {
+    padding-inline: 0;
+  }
+}
+.md-mobile .md-library .md-location-card .md-location-icon :is(svg, img, span) {
+  width: 20px;
+  height: 20px;
+  font-size: 18px;
 }
 .md-library .md-docs {
   position: static;

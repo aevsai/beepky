@@ -198,6 +198,16 @@ async fn loose_file_never_authorizes_its_parent_or_siblings() -> io::Result<()> 
         docs.join("images")
     );
     fs::write(docs.join("images/photo.PNG"), [0, 255, 1])?;
+    fs::write(docs.join("images/notes.md"), "not an icon")?;
+    let images = store.folder_images(folder.clone(), "images".into()).await?;
+    assert_eq!(images["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(images["entries"][0]["path"], "images/photo.PNG");
+    assert!(
+        store
+            .folder_images(id.clone(), String::new())
+            .await
+            .is_err()
+    );
     fs::write(docs.join(".gitignore"), "ignored.png\n")?;
     fs::write(docs.join("ignored.png"), "private")?;
     #[cfg(unix)]

@@ -30,7 +30,7 @@ struct Location: Codable {
 
 struct Request: Decodable {
     enum Action: String, Decodable {
-        case locations, add, github, remove, list, title, read, save, match, image, create, version, history,
+        case locations, add, github, remove, list, images, title, read, save, match, image, create, version, history,
             snapshot, share
     }
     let action: Action
@@ -41,18 +41,27 @@ struct Request: Decodable {
     let message: String?
     let latestOnly: Bool?
 
+    var listing: Bool { action == .list || action == .images }
+
+    func includes(_ name: String) -> Bool {
+        if action == .images {
+            return ["png", "jpg", "jpeg", "webp"].contains((name as NSString).pathExtension.lowercased())
+        }
+        return isDocument(name)
+    }
+
     func validatedPath() throws -> [String] {
         if action == .history, path == [] { return [] }
         guard let path, path.count <= 100,
             path.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") && !$0.contains("/") && !$0.contains("\0") }),
-            action == .list || !path.isEmpty
+            listing || !path.isEmpty
         else { throw LocationError("Invalid document or folder.") }
         if action == .image {
             let ext = ((path.last ?? "") as NSString).pathExtension.lowercased()
             guard ["png", "jpg", "jpeg", "gif", "webp", "avif", "svg"].contains(ext) else {
                 throw LocationError("Unsupported image type.")
             }
-        } else if action != .list && !(path.last.map(isDocument) ?? false) {
+        } else if !listing && !(path.last.map(isDocument) ?? false) {
             throw LocationError("Choose a Markdown, MDX or CSV file.")
         }
         if action == .save || action == .create {
@@ -105,7 +114,7 @@ private func checkedURL(_ root: URL, _ components: [String], directory: Bool) th
 }
 
 private func accessFolder(_ root: URL, path: [String], request: Request) throws -> Reply {
-    let listing = request.action == .list
+    let listing = request.listing
     let creating = request.action == .create
     func checkedTarget() throws -> URL {
         if creating, let name = path.last {
@@ -145,7 +154,7 @@ private func accessFolder(_ root: URL, path: [String], request: Request) throws 
                     guard values.isSymbolicLink != true, values.isPackage != true else { return nil }
                     let name = child.lastPathComponent
                     if values.isDirectory == true { return Entry(name: name, directory: true) }
-                    return values.isRegularFile == true && isDocument(name) ? Entry(name: name) : nil
+                    return values.isRegularFile == true && request.includes(name) ? Entry(name: name) : nil
                 }
                 return Reply(entries: entries)
             }
@@ -358,7 +367,7 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
                 let path = try request.validatedPath()
                 let root = roots[index]
                 if root.branch != nil {
-                    guard [.list, .read, .title, .image, .save, .history, .snapshot].contains(request.action)
+                    guard [.list, .images, .read, .title, .image, .save, .history, .snapshot].contains(request.action)
                     else {
                         throw LocationError("This operation requires a Files location.")
                     }

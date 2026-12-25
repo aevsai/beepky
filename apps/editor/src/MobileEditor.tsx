@@ -709,6 +709,7 @@ export function MobileEditor() {
   }
   const searchButton = (
     <button
+      aria-label="Search locations…"
       aria-haspopup="dialog"
       aria-keyshortcuts="Meta+P"
       onClick={() => {
@@ -716,7 +717,7 @@ export function MobileEditor() {
         setSearch("files");
       }}
     >
-      <FileSearch /> Search locations…
+      <FileSearch /> <span>Search locations…</span>
     </button>
   );
   function icon(file: string) {
@@ -758,7 +759,12 @@ export function MobileEditor() {
       aria-keyshortcuts="Meta+O"
       onClick={() => run("open")}
     >
-      <FolderOpen /> Open files…
+      <FolderOpen /> <span>Open files…</span>
+    </button>
+  );
+  const githubButton = (
+    <button aria-label="Add GitHub repository…" onClick={() => run("github")}>
+      <GitBranch /> <span>Add GitHub repository…</span>
     </button>
   );
   const add = (
@@ -766,29 +772,26 @@ export function MobileEditor() {
       <button aria-keyshortcuts="Shift+Meta+O" onClick={() => run("add")}>
         <FolderPlus /> Add location…
       </button>
-      <button onClick={() => run("github")}>
-        <GitBranch /> Add GitHub repository…
-      </button>
+      {githubButton}
     </>
   );
   const library = (
     <>
-      <div>
-        <strong>Library</strong>
+      <div className="md-library-tools">
         <button
-          className="md-bubble"
-          aria-label="Refresh locations"
-          onClick={() => setRevision((value) => value + 1)}
-        >
-          <RefreshCw />
-        </button>
-        <button
-          className="md-bubble"
           aria-label="Close library"
           aria-keyshortcuts="Meta+E"
           onClick={() => (wide ? setCollapsed(true) : drawer.current?.close())}
         >
           <PanelLeftClose />
+        </button>
+        {searchButton}
+        {open}
+        <button
+          aria-label="Refresh locations"
+          onClick={() => setRevision((value) => value + 1)}
+        >
+          <RefreshCw />
         </button>
       </div>
       {book && (
@@ -802,13 +805,9 @@ export function MobileEditor() {
           recent: workspace.recent.filter(connected),
         }}
         update={preferences}
-        actions={
-          <>
-            {searchButton}
-            {open}
-            {add}
-          </>
-        }
+        activeLocation={linked?.root.id}
+        actions={githubButton}
+        add={() => void run("add")}
         remove={({ id }) => void run({ action: "remove", id })}
         nav={{
           source,
@@ -823,8 +822,7 @@ export function MobileEditor() {
           hideEmpty: workspace.hideEmpty,
           savedIcon: rootIcon,
           fileIcon: icon,
-          readOnly: ({ id, branch }) =>
-            !!branch && !roots.find((root) => root.id === id)?.account,
+          mobileRoot: (id) => roots.find((root) => root.id === id),
           open: openTarget,
           resume: (root, bookmark) =>
             void run({
@@ -1076,14 +1074,6 @@ export function MobileEditor() {
             onClose={() => setDrawerOpen(false)}
             className="md-library"
             aria-label="Library"
-            onClick={(event) => {
-              if (
-                event.target === event.currentTarget &&
-                event.clientX >
-                  event.currentTarget.getBoundingClientRect().right
-              )
-                drawer.current?.close();
-            }}
           >
             {drawerOpen && library}
           </dialog>

@@ -169,6 +169,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             commands::file_title,
             commands::file_icon_header,
             commands::find_files,
+            commands::folder_images,
             commands::read_image,
             commands::mcp::mcp_config,
             commands::mcp::install_mcp,

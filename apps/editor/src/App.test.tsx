@@ -275,7 +275,7 @@ test("mobile locations preserve drafts, check versions and disconnect without de
       fireEvent.click(await library.findByRole("button", { name: label }));
     });
   await library.findByText("Archive");
-  await tap("Add location…");
+  await tap("Add location");
   await tap("Plans");
   await tap(file.name);
   expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
@@ -284,6 +284,9 @@ test("mobile locations preserve drafts, check versions and disconnect without de
   fireEvent.click(screen.getByText("Source"));
   const field = await screen.findByLabelText("Markdown source");
   fireEvent.change(field, { target: { value: "Edited" } });
+  expect(library.queryByText("Archive")).toBeNull();
+  fireEvent.click(library.getByText("Other locations"));
+  expect(await library.findByText("Archive")).toBeTruthy();
   const calls = vi.mocked(invoke).mock.calls.length;
   await act(async () => fireEvent.click(library.getAllByText(file.name)[0]));
   expect(invoke).toHaveBeenCalledTimes(calls);
@@ -369,6 +372,57 @@ test("mobile reuses location icons, writing settings and Markdown actions withou
   expect((await icon()).textContent).toBe("");
   fireEvent.click(await screen.findByText("Insert table"));
   expect(await screen.findByRole("table")).toBeTruthy();
+});
+
+test("phone location cards browse only the selected repository for an icon", async () => {
+  vi.stubGlobal("innerWidth", 390);
+  const root = { id: "repo", name: "org/docs", branch: "main" };
+  vi.mocked(invoke)
+    .mockResolvedValueOnce({ entries: [root] })
+    .mockResolvedValueOnce(noIncoming)
+    .mockResolvedValueOnce({ entries: [{ name: "assets", directory: true }] })
+    .mockResolvedValueOnce({
+      entries: [{ name: "logo.PNG", directory: false }],
+    })
+    .mockResolvedValueOnce({ content: "AA==" });
+  vi.stubGlobal("atob", () => "\0");
+  vi.stubGlobal("createImageBitmap", async () => ({
+    width: 20,
+    height: 20,
+    close() {},
+  }));
+  const png = "data:image/png;base64,AA==";
+  const canvas = vi
+    .spyOn(HTMLCanvasElement.prototype, "getContext")
+    .mockReturnValue({ drawImage() {} } as unknown as CanvasRenderingContext2D);
+  const encode = vi
+    .spyOn(HTMLCanvasElement.prototype, "toDataURL")
+    .mockReturnValue(png);
+  try {
+    render(<MobileEditor />);
+    fireEvent.click(screen.getByLabelText("Show library"));
+    const card = await screen.findByRole("group", { name: "org/docs · main" });
+    expect(within(card).getByText("main · Read only")).toBeTruthy();
+    fireEvent.click(
+      within(card).getByLabelText("Location settings for org/docs · main"),
+    );
+    fireEvent.click(screen.getByText("Choose from location…"));
+    fireEvent.click(await screen.findByText("assets"));
+    expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
+      request: { action: "images", id: "repo", path: ["assets"] },
+    });
+    fireEvent.click(await screen.findByText("logo.PNG"));
+    expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
+      request: { action: "image", id: "repo", path: ["assets", "logo.PNG"] },
+    });
+    fireEvent.click(await screen.findByText("Use as location icon"));
+    expect(
+      card.querySelector(".md-location-icon img")?.getAttribute("src"),
+    ).toBe(png);
+  } finally {
+    canvas.mockRestore();
+    encode.mockRestore();
+  }
 });
 
 test("mobile GitHub review publishes only on confirmation and keeps conflicting work on pull", async () => {
@@ -898,7 +952,7 @@ test("mobile searches saved text and paths, resolves scoped wiki links and loads
   });
   render(<MobileEditor />);
   await screen.findByText("Save as new file…");
-  fireEvent.click(screen.getByText("Search locations…"));
+  fireEvent.click(screen.getByLabelText("Search locations…"));
   const input = screen.getByRole("searchbox");
   fireEvent.change(input, { target: { value: "start" } });
   expect(await screen.findByTitle("team/repo · main/start.md")).toBeTruthy();

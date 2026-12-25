@@ -249,7 +249,7 @@ enum GitHub {
             }
             return Reply(content: String(decoding: data, as: UTF8.self))
         }
-        if request.action == .list {
+        if request.listing {
             let items = try await api([Item].self, endpoint, token: token, path: path, ref: branch)
             guard items.count < 1000 else {
                 throw LocationError("This folder exceeds GitHub’s directory listing limit.")
@@ -257,7 +257,7 @@ enum GitHub {
             return Reply(
                 entries: items.compactMap { item in
                     guard !item.name.hasPrefix("."),
-                        item.type == "dir" || (item.type == "file" && isDocument(item.name))
+                        item.type == "dir" || (item.type == "file" && request.includes(item.name))
                     else { return nil }
                     return Entry(name: item.name, directory: item.type == "dir")
                 })

@@ -351,6 +351,18 @@ pub async fn folder_files(
 }
 
 #[tauri::command]
+pub async fn folder_images(
+    store: State<'_, FolderStore>,
+    id: String,
+    path: String,
+) -> Result<Value, String> {
+    store
+        .folder_images(id, path)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn read_image(
     store: State<'_, FolderStore>,
     id: String,

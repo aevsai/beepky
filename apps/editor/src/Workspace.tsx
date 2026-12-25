@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { LocationIcon } from "@beepky/ui/location-icon";
+import { LocationIcon, locationLogo } from "@beepky/ui/location-icon";
 import { IconOptions, PageIcon } from "./PageIcon";
 import { readPageIcon } from "./Metadata";
 import { invoke } from "@tauri-apps/api/core";
@@ -51,7 +51,7 @@ import {
   ListTree,
   Plus,
 } from "@beepky/ui/icons";
-import { Plug, Unplug, X } from "lucide-react";
+import { ImageIcon, Plug, Unplug, X } from "lucide-react";
 
 const platform = import.meta.env.TAURI_ENV_PLATFORM ?? "darwin";
 export const mac = platform === "darwin";
@@ -891,6 +891,7 @@ export type LibrarySource = {
     signal?: AbortSignal;
   }) => Promise<Listing>;
   image: (id: string, path: string) => Promise<ArrayBuffer>;
+  images: (id: string, path: string) => Promise<Listing>;
   list: (
     id: string,
     path: string,
@@ -931,6 +932,7 @@ export const desktopLibrary: LibrarySource = {
           hideEmpty: false,
         }),
   expandRoots: true,
+  images: (id, path) => invoke<Listing>("folder_images", { id, path }),
   list: (id, path, titles, hideEmpty) =>
     invoke<Listing>("folder_files", {
       id,
@@ -1245,7 +1247,7 @@ type Navigation = {
   source?: LibrarySource;
   savedIcon?: (id: string) => ReactNode;
   fileIcon?: (path: string) => ReactNode;
-  readOnly?: (root: Location) => boolean;
+  mobileRoot?: (id: string) => { name: string; account?: string } | undefined;
   disclosure: ReturnType<typeof useWorkspace>["disclosure"];
   clearReveal?: () => void;
   reconnect?: (root: Location) => void;
@@ -1398,6 +1400,7 @@ function Directory({
 }
 
 type LocationControls = {
+  mobile?: { name: string; account?: string };
   builtIn?: boolean;
   trusted?: boolean;
   team?: Team;
@@ -1408,6 +1411,7 @@ type LocationControls = {
 
 function LocationCard({
   root,
+  mobile,
   builtIn,
   trusted,
   team,
@@ -1433,7 +1437,7 @@ function LocationCard({
     setAnchor(undefined);
   }, []);
   useEffect(() => {
-    if (!active) return;
+    if (!active || mobile) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
       setAnchor(card.current?.getBoundingClientRect());
@@ -1458,7 +1462,7 @@ function LocationCard({
       panel?.removeEventListener("scroll", dismiss);
       window.removeEventListener("resize", dismiss);
     };
-  }, [active, project, root.id, dismiss]);
+  }, [active, mobile, project, root.id, dismiss]);
 
   const step = !current
     ? trusted
@@ -1496,7 +1500,13 @@ function LocationCard({
       <div className="md-sync-row">
         {!current && (
           <span className="md-location-parent">
-            {builtIn ? (
+            {mobile ? (
+              root.branch ? (
+                <GitBranch />
+              ) : (
+                <Files />
+              )
+            ) : builtIn ? (
               <BookOpen />
             ) : inCloudStorage(root.path) ? (
               <Cloud />
@@ -1504,7 +1514,12 @@ function LocationCard({
               <Laptop />
             )}
             <span>
-              {builtIn ? "Built in" : basename(parentPath) || "Local folder"}
+              {mobile
+                ? (root.branch ?? "Files")
+                : builtIn
+                  ? "Built in"
+                  : basename(parentPath) || "Local folder"}
+              {mobile && root.branch && !mobile.account && " · Read only"}
             </span>
           </span>
         )}
@@ -1724,8 +1739,7 @@ function Branch({
             folderIcon
           ))}
         <span>
-          {path && nav.docs ? pageLabel(label) : label}
-          {!path && nav.readOnly?.(root) && <small> · Read only</small>}
+          {card?.mobile?.name ?? (path && nav.docs ? pageLabel(label) : label)}
         </span>
       </button>
       {!path && !!changes && (
@@ -2130,8 +2144,94 @@ export function LocationIconButton({
   );
 }
 
+function LocationImages({
+  id,
+  source,
+  save,
+}: {
+  id: string;
+  source: LibrarySource;
+  save: (icon: string) => void;
+}) {
+  const [folder, setFolder] = useState("");
+  const [listing, setListing] = useState<Listing>();
+  const [preview, setPreview] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function browse(path: string, directory = true) {
+    setBusy(true);
+    setError("");
+    setPreview(undefined);
+    try {
+      if (directory) {
+        setListing(await source.images(id, path));
+        setFolder(path);
+        return;
+      }
+      const ext = path.split(".").pop()!.toLowerCase();
+      const type = `image/${ext === "jpg" ? "jpeg" : ext}`;
+      setPreview(
+        await locationLogo(
+          new File([await source.image(id, path)], basename(path), { type }),
+        ),
+      );
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="md-location-images">
+      <button
+        aria-expanded={!!listing}
+        disabled={busy}
+        onClick={() => {
+          if (!listing) return void browse("");
+          setListing(undefined);
+          setError("");
+        }}
+      >
+        <FolderOpen /> Choose from location…
+      </button>
+      {listing && (
+        <>
+          {folder && (
+            <button disabled={busy} onClick={() => browse(parent(folder))}>
+              ↑ {folder}
+            </button>
+          )}
+          <div className="md-image-list" key={folder}>
+            {orderedEntries(listing, false).map(({ path, directory }) => (
+              <button
+                key={path}
+                disabled={busy}
+                onClick={() => browse(path, directory)}
+              >
+                {directory ? <Folder /> : <ImageIcon />} {basename(path)}
+              </button>
+            ))}
+            {!listing.entries.length && (
+              <p>No PNG, JPEG or WebP images here.</p>
+            )}
+            {listing.truncated && <p>Partial results</p>}
+          </div>
+          {preview && (
+            <button onClick={() => save(preview)}>
+              <img alt="" src={preview} /> Use as location icon
+            </button>
+          )}
+        </>
+      )}
+      {busy && <p role="status">Loading…</p>}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+
 export function LocationSettings({
   location,
+  source = desktopLibrary,
   name = basename(location.path),
   icon,
   writing,
@@ -2145,6 +2245,7 @@ export function LocationSettings({
   close,
 }: {
   location: Workspace["locations"][number];
+  source?: LibrarySource;
   name?: string;
   icon?: ReactNode;
   writing?: ReactNode;
@@ -2188,6 +2289,7 @@ export function LocationSettings({
         )}
         <h3>Location icon</h3>
         <IconOptions icon={location.icon} save={save} autoFocus={mcpEnabled} />
+        <LocationImages id={location.id} source={source} save={save} />
         {writing && (
           <>
             <h3>Writing</h3>
@@ -2515,7 +2617,8 @@ export function Sidebar({
         nav={inCloudStorage(root.path) ? cloudNav : nav}
         settings={() => setEditing(root)}
         card={
-          (sync || builtIn) && {
+          (sync || builtIn || nav.mobileRoot) && {
+            mobile: nav.mobileRoot?.(root.id),
             builtIn: builtIn?.id === root.id,
             team,
             unsaved: unsaved === root.id,
@@ -2587,6 +2690,7 @@ export function Sidebar({
       {editing && (
         <LocationSettings
           location={editing}
+          source={source}
           name={rootName(editing)}
           icon={icon(editing)}
           writing={
@@ -2646,7 +2750,6 @@ export function Sidebar({
         data-docs={workspace.docs}
       >
         <div className="md-sidebar-scroll">
-          {actions}
           {pick && empty && (
             <button onClick={pick} aria-keyshortcuts="Meta+O">
               <FolderOpen />
@@ -2694,6 +2797,7 @@ export function Sidebar({
                 <BookOpen />
               </button>
             )}
+            {actions}
             {add && workspace.locations.length > 0 && (
               <button
                 aria-label="Add location"

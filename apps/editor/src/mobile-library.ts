@@ -42,9 +42,9 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
   }
   return {
     ...folderLibrary(roots, {
-      async entries(id, path) {
+      async entries(id, path, images) {
         const result = await location<{ entries: Entry[] }>({
-          action: "list",
+          action: images ? "images" : "list",
           id,
           path: path ? path.split("/") : [],
         });
@@ -96,7 +96,7 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
 export function folderLibrary(
   roots: MobileRoot[],
   files: {
-    entries: (id: string, path: string) => Promise<Entry[]>;
+    entries: (id: string, path: string, images?: boolean) => Promise<Entry[]>;
     title: LibrarySource["title"];
     match: (
       id: string,
@@ -217,6 +217,16 @@ export function folderLibrary(
       });
       titles.set(key, result);
       return result;
+    },
+    async images(id, path) {
+      const children = await files.entries(id, path, true);
+      return {
+        entries: children.slice(0, 1000).map(({ name, directory }) => ({
+          path: path ? `${path}/${name}` : name,
+          directory,
+        })),
+        truncated: children.length > 1000,
+      };
     },
     async list(id, path, _titles, hideEmpty) {
       const children = await directory(id, path);

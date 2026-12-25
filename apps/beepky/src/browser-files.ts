@@ -103,11 +103,15 @@ export function browserLibrary(roots: BrowserRoot[]): LibrarySource {
       return readPageIcon(await prefix(id, path));
     },
     ...folderLibrary(roots, {
-      async entries(id, path) {
+      async entries(id, path, images) {
         const folder = await findEntry(root(id), path);
         if (!("list" in folder)) throw Error("Expected a folder.");
         return (await folder.list())
-          .filter((item) => "list" in item || documentName(item.name))
+          .filter(
+            (item) =>
+              "list" in item ||
+              (images ? /\.(?:png|jpe?g|webp)$/i.test(item.name) : documentName(item.name)),
+          )
           .map((item) => ({ name: item.name, directory: "list" in item }));
       },
       async title(id, path) {

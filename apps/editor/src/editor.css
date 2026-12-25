@@ -1288,6 +1288,25 @@ textarea,
   flex-wrap: wrap;
   padding-bottom: 8px;
 }
+.md-app .md-location-images button {
+  width: 100%;
+  height: auto;
+  min-height: var(--menu-row, 32px);
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.md-location-images img {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+}
+.md-image-list {
+  max-height: 30dvh;
+  overflow: auto;
+  border-block: 1px solid var(--border);
+}
 .md-location-actions {
   display: grid;
   padding-block: 4px;
