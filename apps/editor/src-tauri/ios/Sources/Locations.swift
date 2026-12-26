@@ -31,7 +31,7 @@ struct Location: Codable {
 struct Request: Decodable {
     enum Action: String, Decodable {
         case locations, add, github, remove, list, images, title, read, save, match, image, create, version, history,
-            snapshot, share
+            snapshot, share, tree, changes, blame, publish, merge, icon
     }
     let action: Action
     let id: String?
@@ -40,8 +40,12 @@ struct Request: Decodable {
     let content: String?
     let message: String?
     let latestOnly: Bool?
+    var documents: [GitHub.Document]?
+    var pull: Int?
+    var base: String?
 
     var listing: Bool { action == .list || action == .images }
+    var prefixBytes: Int { action == .icon ? 32 * 1024 : 4096 }
 
     func includes(_ name: String) -> Bool {
         if action == .images {
@@ -51,7 +55,7 @@ struct Request: Decodable {
     }
 
     func validatedPath() throws -> [String] {
-        if action == .history, path == [] { return [] }
+        if [.history, .tree, .changes, .publish, .merge].contains(action), path == [] { return [] }
         guard let path, path.count <= 100,
             path.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") && !$0.contains("/") && !$0.contains("\0") }),
             listing || !path.isEmpty
@@ -91,6 +95,10 @@ struct Reply: Encodable {
     var version: String?
     var added: String?
     var history: [GitHub.Version]?
+    var truncated: Bool?
+    var changes: [GitHub.Patch]?
+    var ranges: [GitHub.Attribution]?
+    var versions: [String: String]?
 }
 
 private func revision(_ data: Data) -> String {
@@ -169,8 +177,8 @@ private func accessFolder(_ root: URL, path: [String], request: Request) throws 
                 return Reply(content: data.base64EncodedString())
             }
             guard size <= maxBytes else { throw LocationError("This file exceeds 512 KB.") }
-            if request.action == .title {
-                let prefix = try handle.read(upToCount: 4096) ?? Data()
+            if request.action == .title || request.action == .icon {
+                let prefix = try handle.read(upToCount: request.prefixBytes) ?? Data()
                 return Reply(content: String(decoding: prefix, as: UTF8.self))
             }
             let data = try handle.read(upToCount: maxBytes + 1) ?? Data()
@@ -367,7 +375,8 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
                 let path = try request.validatedPath()
                 let root = roots[index]
                 if root.branch != nil {
-                    guard [.list, .images, .read, .title, .image, .save, .history, .snapshot].contains(request.action)
+                    guard [.list, .images, .read, .title, .image, .save, .history, .snapshot, .match, .icon,
+                           .tree, .changes, .blame, .publish, .merge].contains(request.action)
                     else {
                         throw LocationError("This operation requires a Files location.")
                     }
@@ -378,7 +387,7 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
                     }
                     return
                 }
-                guard request.action != .history && request.action != .snapshot else {
+                guard ![.history, .snapshot, .tree, .changes, .blame, .publish, .merge].contains(request.action) else {
                     throw LocationError("Select a GitHub file.")
                 }
                 var stale = false

@@ -68,6 +68,36 @@ export function SearchDialog({
   const initialScope = files && !wiki ? "" : (current ?? "");
   const [scope, setScope] = useState(initialScope);
   const [results, setResults] = useState<Results>();
+  const [loadingMore, setLoadingMore] = useState(false);
+  async function more(listing: Listing) {
+    if (!listing.more || loadingMore) return;
+    setLoadingMore(true);
+    let page = listing;
+    let error: string | undefined;
+    try {
+      const next = await listing.more();
+      page = {
+        ...next,
+        entries: [...listing.entries, ...next.entries],
+        truncated: listing.truncated || next.truncated,
+      };
+    } catch (cause) {
+      error = String(cause);
+    }
+    setLoadingMore(false);
+    // Don't append results to a different search after the query changes.
+    setResults(
+      (old) =>
+        old && {
+          ...old,
+          groups: old.groups.map((group) =>
+            group.listing === listing
+              ? { ...group, listing: page, error }
+              : group,
+          ),
+        },
+    );
+  }
   const [index, setIndex] = useState(0);
   const query = text.trim();
   useLayoutEffect(() => {
@@ -329,7 +359,12 @@ export function SearchDialog({
             <p>Searching…</p>
           ) : null}
           {groups.map(({ root, listing, error }) => {
-            if (listing && !listing.entries.length && !listing.truncated)
+            if (
+              listing &&
+              !listing.entries.length &&
+              !listing.truncated &&
+              !listing.more
+            )
               return null;
             return (
               <section key={root.id} role="group" aria-label={root.path}>
@@ -392,12 +427,23 @@ export function SearchDialog({
                   );
                 })}
                 {listing?.truncated && <p>Partial results</p>}
+                {listing?.more && (
+                  <button
+                    disabled={pending || loadingMore}
+                    onClick={() => void more(listing)}
+                  >
+                    {files ? "More files" : "Search next files"}
+                  </button>
+                )}
               </section>
             );
           })}
           {!!locations.length && query && !pending && !count && (
             <p>
-              {groups.some(({ error, listing }) => error || listing?.truncated)
+              {groups.some(
+                ({ error, listing }) =>
+                  error || listing?.truncated || listing?.more,
+              )
                 ? "Search incomplete"
                 : "No matches"}{" "}
               {scope && (

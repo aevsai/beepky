@@ -819,6 +819,7 @@ export function documentLabel(path: string, title?: string | null) {
 }
 
 export type Listing = {
+  more?: () => Promise<Listing>;
   entries: {
     path: string;
     directory: boolean;

@@ -69,6 +69,7 @@ export function GitHub({
         branch: string;
         account?: string;
         request: <T>(request: Record<string, unknown>) => Promise<T>;
+        merge?: (number: number, base: string, head: string) => Promise<void>;
       };
   photos?: boolean;
   togglePhotos: () => void;
@@ -396,6 +397,30 @@ export function GitHub({
       ))}
       {writable ? (
         <>
+          {remote && project.merge && branch === pr.base.ref && (
+            <button
+              disabled={partial}
+              onClick={() =>
+                void run(async () => {
+                  if (
+                    !(await confirm(
+                      `Merge ${list.repo} #${number} (${revision.slice(0, 7)}) into ${branch} as @${project.account}? This publishes the pull request on GitHub.`,
+                      { okLabel: "Merge pull request", cancelLabel: "Cancel" },
+                    ))
+                  )
+                    return;
+                  await project.merge!(number, pr.base.sha, revision);
+                  notify(
+                    "Merged on GitHub. Pull the latest version of open files.",
+                  );
+                  setDetail(undefined);
+                  setList(undefined);
+                })
+              }
+            >
+              Merge pull request…
+            </button>
+          )}
           <SelectField
             label="Response"
             value={event}

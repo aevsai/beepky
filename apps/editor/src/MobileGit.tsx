@@ -11,6 +11,19 @@ import {
 } from "./Versions";
 import { location, type MobileRoot } from "./mobile-library";
 
+type Changes = {
+  changes: { filename: string; status: string; patch?: string }[];
+  truncated: boolean;
+};
+type Blame = {
+  content: string;
+  ranges: {
+    startingLine: number;
+    endingLine: number;
+    commit: { oid: string; author?: { name: string }; messageHeadline: string };
+  }[];
+};
+
 export function MobileGit({
   root,
   sharedAuthors,
@@ -30,7 +43,12 @@ export function MobileGit({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const started = useRef(false);
-  const [pulls, setPulls] = useState(false);
+  const [tab, setTab] = useState("Versions");
+  const pulls = tab === "Pull requests";
+  const [activity, setActivity] = useState<Commit[]>();
+  const [patch, setPatch] = useState<Changes & { hash: string }>();
+  const [blame, setBlame] = useState<Blame>();
+  const lines = blame?.content.split(/\r?\n/);
   const [photos, setPhotos] = useState(true);
   const [shared, setShared] = useState(false);
   const [history, setHistory] = useState<Commit[]>();
@@ -54,8 +72,25 @@ export function MobileGit({
   if (showAuthors && photos)
     for (const entry of history ?? [])
       if (entry.profile) profiles[entry.hash] = entry.profile;
-  function load() {
+  function load(view = tab) {
     void run(async () => {
+      if (view === "Activity") {
+        setPatch(undefined);
+        setActivity(
+          (
+            await location<{ history: Commit[] }>({
+              action: "history",
+              id,
+              path: [],
+            })
+          ).history,
+        );
+        return;
+      }
+      if (view === "Authors") {
+        setBlame(await location<Blame>({ action: "blame", id, path }));
+        return;
+      }
       const result = await location<{ history: Commit[] }>({
         action: "history",
         id,
@@ -101,7 +136,7 @@ export function MobileGit({
             <button
               aria-label="Refresh versions"
               disabled={busy}
-              onClick={load}
+              onClick={() => load()}
             >
               <RefreshCw />
             </button>
@@ -119,19 +154,25 @@ export function MobileGit({
         {root.name} · {branch}
       </small>
       <div className="md-version-actions md-version-tabs">
-        {["Versions", "Pull requests"].map((tab, i) => (
+        {[
+          "Versions",
+          "Activity",
+          ...(account ? ["Authors"] : []),
+          "Pull requests",
+        ].map((view) => (
           <button
-            key={tab}
+            key={view}
             disabled={busy}
-            aria-pressed={pulls === !!i}
+            aria-pressed={tab === view}
             onClick={() => {
-              setPulls(!!i);
+              setTab(view);
               setStatus("");
               setError("");
+              if (view === "Activity" || view === "Authors") load(view);
               dialog.current?.querySelector("fieldset")?.scrollTo?.(0, 0);
             }}
           >
-            {tab}
+            {view}
           </button>
         ))}
       </div>
@@ -146,6 +187,15 @@ export function MobileGit({
               branch: branch!,
               account,
               request: (request) => invoke("mobile_github", { id, request }),
+              merge: (pull, base, version) =>
+                location({
+                  action: "merge",
+                  id,
+                  path: [],
+                  pull,
+                  base,
+                  version,
+                }),
             }}
             photos={photos}
             togglePhotos={() => setPhotos(!photos)}
@@ -153,7 +203,78 @@ export function MobileGit({
             notify={setStatus}
           />
         </div>
-        {!pulls &&
+        {tab === "Activity" && (
+          <>
+            <h3>Latest branch commits</h3>
+            {activity?.map((commit) => (
+              <div key={commit.hash}>
+                <button
+                  className="md-version-row"
+                  aria-expanded={patch?.hash === commit.hash}
+                  onClick={() => {
+                    if (patch?.hash === commit.hash) return setPatch(undefined);
+                    void run(async () =>
+                      setPatch({
+                        ...(await location<Changes>({
+                          action: "changes",
+                          id,
+                          path: [],
+                          version: commit.hash,
+                        })),
+                        hash: commit.hash,
+                      }),
+                    );
+                  }}
+                >
+                  <span>
+                    <strong>{commit.subject}</strong>
+                    <small>
+                      {commit.author} ·{" "}
+                      {new Date(
+                        Number(commit.time) * 1000,
+                      ).toLocaleDateString()}
+                    </small>
+                  </span>
+                  <code>{commit.hash.slice(0, 7)}</code>
+                </button>
+                {patch?.hash === commit.hash && (
+                  <>
+                    {patch.changes.map((item) => (
+                      <details key={item.filename}>
+                        <summary>
+                          {item.filename} · {item.status}
+                        </summary>
+                        <pre className="md-draft-diff">
+                          {item.patch ?? "Patch unavailable"}
+                        </pre>
+                      </details>
+                    ))}
+                    {patch.truncated && <p>Showing the first 100 files.</p>}
+                  </>
+                )}
+              </div>
+            ))}
+            {activity?.length === 0 && <p>No commits found.</p>}
+          </>
+        )}
+        {tab === "Authors" && blame && (
+          <>
+            <h3>Line authors · latest published version</h3>
+            {blame.ranges.map(({ startingLine, endingLine, commit }) => (
+              <details key={startingLine}>
+                <summary>
+                  {startingLine}–{endingLine} ·{" "}
+                  {commit.author?.name || "Unknown"} · {commit.oid.slice(0, 7)}
+                </summary>
+                <p>{commit.messageHeadline}</p>
+                <pre className="md-draft-diff">
+                  {lines?.slice(startingLine - 1, endingLine).join("\n")}
+                </pre>
+              </details>
+            ))}
+          </>
+        )}
+        {tab === "Versions" &&
           (version ? (
             <>
               <p>

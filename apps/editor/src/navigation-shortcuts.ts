@@ -38,6 +38,9 @@ export function useEditorActions(
 // A shortcut clicks the actual control so it keeps the same draft and grant checks.
 function navigationRows(workspace: HTMLElement) {
   const rows: HTMLButtonElement[] = [];
+  const libraryTop = workspace
+    .querySelector(".md-library > header")
+    ?.getBoundingClientRect().bottom;
   for (const button of workspace.querySelectorAll<HTMLButtonElement>(
     "button[data-nav-item], .md-outline nav button",
   )) {
@@ -53,8 +56,10 @@ function navigationRows(workspace: HTMLElement) {
     const row = button.getBoundingClientRect();
     const bounds = panel.getBoundingClientRect();
     const center = row.top + row.height / 2;
-    if (row.width < 32 || center < bounds.top || center >= bounds.bottom)
-      continue;
+    const top = panel.matches(".md-library")
+      ? (libraryTop ?? bounds.top)
+      : bounds.top;
+    if (row.width < 32 || center < top || center >= bounds.bottom) continue;
     rows.push(button);
     if (rows.length === 9) break;
   }

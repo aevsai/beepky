@@ -37,6 +37,8 @@ import {
   SquarePen,
 } from "@beepky/ui/icons";
 import {
+  CalendarDays,
+  StickyNote,
   Check,
   ChevronLeft,
   ChevronUp,
@@ -65,10 +67,16 @@ import {
   useBook,
   useWorkspace,
   withoutLocation,
+  writingStyle,
   type Bookmark,
   type OpenTarget,
   type Target,
 } from "./Workspace";
+import { usePageIcon } from "./Metadata";
+import { writingAttributes } from "./Writing";
+import { dateKey } from "./Notes";
+import { MobileStickies } from "./MobileStickies";
+import { edited, recoveredDrafts, useRecovery } from "./mobile-drafts";
 import { useWelcomeNote } from "./welcome";
 import { useEditorActions } from "./navigation-shortcuts";
 import "./mobile.css";
@@ -86,6 +94,7 @@ const targetOf = ({ root, path }: FolderPath): Target => ({
   path: path.join("/"),
 });
 type Browse =
+  | { action: "daily"; id: string }
   | { action: "remove"; id: string }
   | { action: "link"; href: string; wiki?: string }
   | { action: "create"; id: string; path: string }
@@ -101,6 +110,9 @@ type Page = {
   name: string;
   saved: string;
   draft: string;
+  recovered?: boolean;
+  stale?: string;
+  reload?: number;
   pinned?: boolean;
   placeholder?: boolean;
   notes?: Note[];
@@ -130,7 +142,10 @@ export function MobileEditor() {
   const [search, setSearch] = useState<SearchMode>();
   const [creating, setCreating] = useState(false);
   const [history, setHistory] = useState(false);
+  const [stickies, setStickies] = useState<{ quote?: string; add?: boolean }>();
+  const [daily, setDaily] = useState(false);
   const [incoming, setIncoming] = useState<Incoming[]>([]);
+  const [launchLocation, setLaunchLocation] = useState<string>();
   const destination = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     if (creating) destination.current?.showModal();
@@ -138,27 +153,35 @@ export function MobileEditor() {
   const [jump, setJump] = useState<{ anchor: string }>();
   const [review, setReview] = useState<"commit" | Snapshot>();
   const [message, setMessage] = useState("");
+  const [staged, setStaged] = useState<number[]>([]);
+  const [merge, setMerge] = useState<string>();
   const comparison = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     if (review) comparison.current?.showModal();
   }, [review]);
-  const [pages, setPages] = useState<Page[]>(() => [
-    welcome
-      ? {
-          id: 0,
-          name: welcome.name,
-          saved: welcome.content,
-          draft: welcome.content,
-        }
-      : blank,
-  ]);
+  const [pages, setPages] = useState<Page[]>(() => {
+    const recovered = recoveredDrafts();
+    if (recovered.length) return recovered;
+    const id = Date.now();
+    return [
+      welcome
+        ? {
+            id,
+            name: welcome.name,
+            saved: welcome.content,
+            draft: welcome.content,
+          }
+        : { ...blank, id },
+    ];
+  });
+  const recoveryFailed = useRecovery(pages);
   const [index, setIndex] = useState(0);
   const [roots, setRoots] = useState<Location[]>([]);
   const [reveal, setReveal] = useState<Target>();
   const [revision, setRevision] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const source = useMemo(() => mobileLibrary(roots), [roots, revision]);
-  const nextId = useRef(1);
+  const nextId = useRef(Math.max(Date.now(), pages.at(-1)!.id) + 1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [icons, setIcons] = useState<(typeof iconModes)[number]>("Line icons");
@@ -175,9 +198,23 @@ export function MobileEditor() {
   const rail = Math.max(min, Math.min(max, Math.round(width * ratio)));
   const current = pages[index];
   const { name, draft, saved, file } = current;
-  const dirty = saved !== draft;
+  const dirty = edited(current);
   const linked = file && targetOf(file);
+  const documentPath = linked && pageKey(linked);
+  const documentKey = documentPath ?? `draft:${current.id}`;
+  const pageIcon = usePageIcon(isCsv(name) ? "" : draft);
+  const writing = writingStyle(workspace, file?.root.id, documentPath);
   const github = file?.root.branch;
+  const changes =
+    github && review === "commit"
+      ? pages.filter(
+          (page) =>
+            page.id !== current.id &&
+            page.file?.root.id === file.root.id &&
+            edited(page),
+        )
+      : [];
+  const selected = changes.filter((page) => staged.includes(page.id));
   const { book, rememberListing, resumeBook } = useBook(
     linked && { ...linked, bookPath: file?.bookPath },
     workspace,
@@ -195,37 +232,6 @@ export function MobileEditor() {
     [roots, workspace.locations],
   );
   const destinations = roots.filter((root) => !root.branch);
-  useEffect(() => {
-    if (!file || file.root.branch || busy) return;
-    let active = true;
-    const check = async () => {
-      if (document.hidden) return;
-      try {
-        const { version } = await location<{ version: string }>({
-          action: "version",
-          id: file.root.id,
-          path: file.path,
-        });
-        if (active && version !== file.version)
-          setError(
-            (message) =>
-              message ||
-              "This file changed in Files. Reload to compare it with your draft.",
-          );
-      } catch (cause) {
-        if (active)
-          setError(
-            (message) =>
-              message || `Couldn’t check for changes. ${String(cause)}`,
-          );
-      }
-    };
-    document.addEventListener("visibilitychange", check);
-    return () => {
-      active = false;
-      document.removeEventListener("visibilitychange", check);
-    };
-  }, [file, busy]);
   function rootIcon(id: string) {
     const root = locations.find((item) => item.id === id);
     return root ? locationIcon(root, workspace.books, book) : <Folder />;
@@ -323,7 +329,7 @@ export function MobileEditor() {
   }
   const sharing = useMobileShare(
     current,
-    busy || !!review || creating || !!search || history,
+    busy || !!review || creating || !!search || history || !!stickies || daily,
     (text, newName) => {
       if (!newName) return update({ draft: text, placeholder: false });
       sharing.switched();
@@ -393,6 +399,7 @@ export function MobileEditor() {
           id: file.root.id,
           path: file.path,
         });
+        setMerge(undefined);
         setReview(latest);
         return;
       }
@@ -404,15 +411,52 @@ export function MobileEditor() {
         )
           return;
         const { root, path, version } = file;
-        const result = await location<{ version: string }>({
-          action: "save",
-          ...(github && { message: message.trim() }),
-          id: root.id,
-          path,
-          version,
-          content: draft,
-        });
-        update({ saved: draft, file: { ...file, version: result.version } });
+        if (action === "commit" && selected.length) {
+          const batch = [current, ...selected];
+          const { versions } = await location<{
+            versions: Record<string, string>;
+          }>({
+            action: "publish",
+            id: root.id,
+            path: [],
+            message: message.trim(),
+            documents: batch.map((page) => ({
+              path: page.file!.path,
+              version: page.file!.version,
+              content: page.draft,
+            })),
+          });
+          if (batch.some((page) => !versions?.[page.file!.path.join("/")]))
+            throw Error("Missing commit result. Check GitHub before retrying.");
+          setPages((all) =>
+            all.map((page) => {
+              const published = batch.find((item) => item.id === page.id);
+              if (!published || !page.file) return page;
+              return {
+                ...page,
+                saved: published.draft,
+                file: {
+                  ...page.file,
+                  version: versions[page.file.path.join("/")],
+                },
+              };
+            }),
+          );
+        } else {
+          const result = await location<{ version: string }>({
+            action: "save",
+            ...(github && { message: message.trim() }),
+            id: root.id,
+            path,
+            version,
+            content: draft,
+          });
+          update({
+            saved: draft,
+            stale: undefined,
+            file: { ...file, version: result.version },
+          });
+        }
         if (github || workspace.docs || book) setRevision((value) => value + 1);
         setReview(undefined);
         setMessage("");
@@ -441,6 +485,45 @@ export function MobileEditor() {
         const id = action.action === "read" ? action.target.root.id : action.id;
         const root = roots.find((item) => item.id === id);
         if (!root) throw Error("Add this location again.");
+        if (action.action === "daily") {
+          if (root.branch) throw Error("Choose a Files location.");
+          const date = dateKey(new Date());
+          const name = `${date}.md`;
+          const open = pages.findIndex(
+            (page) =>
+              page.file?.root.id === id && page.file.path.join("/") === name,
+          );
+          if (open !== -1) return select(open);
+          const listing = await location<{ entries: { name: string }[] }>({
+            action: "list",
+            id,
+            path: [],
+          });
+          if (!listing.entries.some((item) => item.name === name)) {
+            const content = `# ${date}\n\n`;
+            const { version } = await location<Snapshot>({
+              action: "create",
+              id,
+              path: [name],
+              content,
+            });
+            setRevision((value) => value + 1);
+            openPages([
+              {
+                id: nextId.current++,
+                name,
+                draft: content,
+                saved: content,
+                file: { root, path: [name], version },
+              },
+            ]);
+            return;
+          }
+          action = {
+            action: "read",
+            target: { root: reference(root), path: name },
+          };
+        }
         if (action.action === "create") {
           if (root.branch || !creating) return;
           const path = action.path.trim().split("/");
@@ -499,7 +582,7 @@ export function MobileEditor() {
           setPages((all) =>
             all.map((page) =>
               page.file?.root.id === root.id
-                ? { ...page, file: undefined }
+                ? { ...page, file: undefined, stale: undefined }
                 : page,
             ),
           );
@@ -558,7 +641,7 @@ export function MobileEditor() {
           })) &&
           !file
         )
-          update({ saved: draft });
+          update({ saved: draft, recovered: false });
         return;
       }
       if (action === "close") {
@@ -612,6 +695,13 @@ export function MobileEditor() {
       if (action === "incoming") {
         void invoke<Incoming>("incoming_documents")
           .then((batch) => {
+            setLaunchLocation(
+              (previous) =>
+                previous ??
+                (batch.files.length || batch.errors.length
+                  ? ""
+                  : workspace.dailyLocation),
+            );
             if (batch.files.length || batch.errors.length)
               setIncoming((all) => [...all, batch]);
           })
@@ -636,6 +726,17 @@ export function MobileEditor() {
     if (errors.length) setError([...new Set(errors)].join(" "));
     setIncoming([]);
   });
+  useEffect(() => {
+    if (!launchLocation || !roots.length) return;
+    setLaunchLocation("");
+    if (
+      current.placeholder &&
+      !dirty &&
+      !incoming.length &&
+      roots.some((root) => root.id === launchLocation && !root.branch)
+    )
+      void run({ action: "daily", id: launchLocation });
+  }, [roots, launchLocation]);
   const blocked =
     busy ||
     !!sharing.review ||
@@ -643,7 +744,91 @@ export function MobileEditor() {
     creating ||
     !!search ||
     settings ||
+    !!stickies ||
+    daily ||
     history;
+  // One scan at a time; a changed file object means Save, Disconnect or Reload won the race.
+  const checking = useRef(false);
+  const canReload = useEffectEvent(
+    () =>
+      !blocked &&
+      !sharing.connected &&
+      !document.hidden &&
+      !document.querySelector("dialog[open]:not(.md-library), :popover-open"),
+  );
+  const checkFiles = useEffectEvent(async (only?: number) => {
+    if (checking.current || blocked || document.hidden) return;
+    checking.current = true;
+    try {
+      for (const page of pages) {
+        const original = page.file;
+        if (
+          !original ||
+          original.root.branch ||
+          (only !== undefined && page.id !== only)
+        )
+          continue;
+        if (document.hidden) break;
+        const target = { id: original.root.id, path: original.path };
+        let latest: Snapshot | undefined;
+        let stale: string | undefined;
+        try {
+          const { version } = await location<{ version: string }>({
+            action: "version",
+            ...target,
+          });
+          if (version !== original.version) {
+            stale =
+              "This file changed in Files. Reload to compare it with your draft.";
+            if (!edited(page) && canReload())
+              latest = await location<Snapshot>({ action: "read", ...target });
+          }
+        } catch (cause) {
+          stale = `Couldn’t check for changes. ${String(cause)}`;
+        }
+        if (!latest && stale === page.stale) continue;
+        const safe = canReload();
+        setPages((all) =>
+          all.map((item) => {
+            if (item.file !== original) return item;
+            if (!safe || !latest || edited(item)) return { ...item, stale };
+            return {
+              ...item,
+              stale: undefined,
+              saved: latest.content,
+              draft: latest.content,
+              file: { ...original, version: latest.version },
+              reload: (item.reload ?? 0) + 1,
+            };
+          }),
+        );
+        if (latest) setRevision((value) => value + 1);
+      }
+      if (
+        only === undefined &&
+        (sidebar || drawerOpen) &&
+        (await source.foldersChanged())
+      )
+        setRevision((value) => value + 1);
+    } finally {
+      checking.current = false;
+    }
+  });
+  useEffect(() => {
+    const check = () => void checkFiles();
+    const timer = window.setInterval(check, 15000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
+  const visited = useRef(new WeakSet<FolderPath>());
+  useEffect(() => {
+    if (!file || file.root.branch) return;
+    if (visited.current.has(file)) void checkFiles(current.id);
+    visited.current.add(file);
+  }, [current.id, file]);
   useEffect(() => {
     if (!incoming.length || blocked) return;
     const drain = () => {
@@ -698,7 +883,13 @@ export function MobileEditor() {
     };
     const keep = dirty && draft !== text;
     const all = [...pages];
-    if (keep) all.splice(index, 1, { ...current, file: undefined }, next);
+    if (keep)
+      all.splice(
+        index,
+        1,
+        { ...current, file: undefined, stale: undefined },
+        next,
+      );
     else all[index] = next;
     setPages(all);
     setIndex(index + Number(keep));
@@ -745,7 +936,11 @@ export function MobileEditor() {
             page.name
           )}
         </span>
-        {page.saved !== page.draft && <small>Edited</small>}
+        {page.stale ? (
+          <small>Check file</small>
+        ) : (
+          edited(page) && <small>Edited</small>
+        )}
       </button>
     );
   }
@@ -753,6 +948,11 @@ export function MobileEditor() {
     void run({ action: "read", target });
   const connected = (item: Target) =>
     roots.some((root) => root.id === item.root.id);
+  const newDocument = (
+    <button aria-keyshortcuts="Meta+N" onClick={() => run("new")}>
+      <SquarePen /> New document
+    </button>
+  );
   const open = (
     <button
       aria-label="Open file"
@@ -777,29 +977,57 @@ export function MobileEditor() {
   );
   const library = (
     <>
-      <div className="md-library-tools">
-        <strong>Library</strong>
-        <div className="md-bubble">
-          {searchButton}
-          {open}
+      <header>
+        <div className="md-library-tools">
+          <strong>Library</strong>
+          <div className="md-bubble">
+            {searchButton}
+            {open}
+            <button
+              aria-label="Refresh locations"
+              onClick={() => setRevision((value) => value + 1)}
+            >
+              <RefreshCw />
+            </button>
+          </div>
           <button
-            aria-label="Refresh locations"
-            onClick={() => setRevision((value) => value + 1)}
+            className="md-bubble"
+            aria-label="Close library"
+            aria-keyshortcuts="Meta+E"
+            onClick={() =>
+              wide ? setCollapsed(true) : drawer.current?.close()
+            }
           >
-            <RefreshCw />
+            {wide ? <PanelLeftClose /> : <X />}
           </button>
         </div>
+        {newDocument}
+      </header>
+      <button
+        onClick={() => {
+          drawer.current?.close();
+          setStickies({ add: true });
+        }}
+      >
+        <StickyNote /> Quick capture
+      </button>
+      {destinations.length > 0 && (
         <button
-          className="md-bubble"
-          aria-label="Close library"
-          aria-keyshortcuts="Meta+E"
-          onClick={() => (wide ? setCollapsed(true) : drawer.current?.close())}
+          onClick={() => {
+            drawer.current?.close();
+            setDaily(true);
+          }}
         >
-          {wide ? <PanelLeftClose /> : <X />}
+          <CalendarDays /> Daily file…
         </button>
-      </div>
+      )}
       {book && (
-        <PageNavigation book={book} disclosure={disclosure} open={openTarget} />
+        <PageNavigation
+          book={book}
+          currentIcon={pageIcon}
+          disclosure={disclosure}
+          open={openTarget}
+        />
       )}
       <Sidebar
         workspace={{
@@ -809,6 +1037,7 @@ export function MobileEditor() {
           recent: workspace.recent.filter(connected),
         }}
         update={preferences}
+        locationStyleKey={(root) => root.id}
         activeLocation={linked?.root.id}
         actions={githubButton}
         add={() => void run("add")}
@@ -816,7 +1045,8 @@ export function MobileEditor() {
         nav={{
           source,
           disclosure,
-          current: linked && pageKey(linked),
+          current: documentPath,
+          currentIcon: pageIcon,
           revision,
           reveal,
           clearReveal: () => setReveal(undefined),
@@ -864,12 +1094,88 @@ export function MobileEditor() {
       className="md-app md-mobile"
       data-size={workspace.size}
       data-width={workspace.width}
+      {...writingAttributes(writing, pageIcon)}
       inert={busy}
       aria-busy={busy}
     >
+      {stickies && (
+        <MobileStickies
+          {...stickies}
+          target={documentKey}
+          location={file?.root.id}
+          close={() => setStickies(undefined)}
+          insert={
+            isCsv(name) || isMdx(name)
+              ? undefined
+              : (text) => {
+                  sharing.edited();
+                  update({
+                    draft: draft + (draft ? "\n\n" : "") + text,
+                    placeholder: false,
+                    reload: (current.reload ?? 0) + 1,
+                  });
+                  setStickies(undefined);
+                }
+          }
+        />
+      )}
+      {daily && (
+        <dialog
+          ref={(node) => {
+            if (node && !node.open) node.showModal();
+          }}
+          className="md-pair"
+          aria-label="Daily file"
+          onCancel={() => setDaily(false)}
+        >
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              const id = String(data.get("location"));
+              preferences({ dailyLocation: data.has("launch") ? id : "" });
+              setDaily(false);
+              void run({ action: "daily", id });
+            }}
+          >
+            <h2>Daily file</h2>
+            <p>Open {dateKey(new Date())}.md or create it if missing.</p>
+            <label>
+              Files location
+              <select
+                name="location"
+                defaultValue={workspace.dailyLocation || file?.root.id}
+              >
+                {destinations.map((root, i) => (
+                  <option key={root.id} value={root.id}>
+                    {root.name} · {i + 1}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                name="launch"
+                defaultChecked={!!workspace.dailyLocation}
+              />{" "}
+              Open at launch
+            </label>
+            <footer>
+              <button type="button" onClick={() => setDaily(false)}>
+                Cancel
+              </button>
+              <button>Open today</button>
+            </footer>
+          </form>
+        </dialog>
+      )}
       {settings && (
         <Settings
           icon={appIcon}
+          writingEnabled
+          documentPath={documentPath}
+          locationPath={file?.root.id}
           workspace={workspace}
           update={preferences}
           close={() => setSettings(false)}
@@ -1009,6 +1315,30 @@ export function MobileEditor() {
           {review === "commit" ? (
             <>
               <Comparison before={saved} after={draft} />
+              {changes.length > 0 && (
+                <h3>Include other edits on this branch</h3>
+              )}
+              {changes.map((page) => (
+                <div key={page.id}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={staged.includes(page.id)}
+                      onChange={(event) =>
+                        setStaged(
+                          event.target.checked
+                            ? [...staged, page.id]
+                            : staged.filter((id) => id !== page.id),
+                        )
+                      }
+                    />{" "}
+                    {page.file!.path.join("/")}
+                  </label>
+                  {staged.includes(page.id) && (
+                    <Comparison before={page.saved} after={page.draft} />
+                  )}
+                </div>
+              ))}
               <label>
                 Commit message
                 <input
@@ -1018,14 +1348,35 @@ export function MobileEditor() {
                 />
               </label>
               <p>
-                Publish this file directly to {github} as @{file.root.account}.
+                Publish{" "}
+                {selected.length ? `${selected.length + 1} files` : "this file"}{" "}
+                directly to {github} as @{file.root.account}.
               </p>
             </>
           ) : (
             <>
               <Comparison before={draft} after={review.content} />
               {dirty && draft !== review.content && (
-                <p>Your edited draft will stay open as a separate copy.</p>
+                <>
+                  <p>
+                    Opening the latest version keeps your edits as a separate
+                    copy.
+                  </p>
+                  {merge === undefined ? (
+                    <button onClick={() => setMerge(draft)}>
+                      Merge edits…
+                    </button>
+                  ) : (
+                    <label>
+                      Merge into the latest version
+                      <textarea
+                        rows={8}
+                        value={merge}
+                        onChange={(event) => setMerge(event.target.value)}
+                      />
+                    </label>
+                  )}
+                </>
               )}
             </>
           )}
@@ -1042,8 +1393,10 @@ export function MobileEditor() {
                 Commit and push
               </button>
             ) : (
-              <button onClick={() => replaceDraft(review.content, review)}>
-                Open latest
+              <button
+                onClick={() => replaceDraft(merge ?? review.content, review)}
+              >
+                {merge === undefined ? "Open latest" : "Use merged draft"}
               </button>
             )}
           </footer>
@@ -1084,7 +1437,10 @@ export function MobileEditor() {
         )}
         <FileImageLoader.Provider value={loadImage}>
           <DocumentEditor
-            key={`${current.id}:${sharing.generation}`}
+            key={`${current.id}:${sharing.generation}:${current.reload ?? 0}`}
+            pageIcon={pageIcon}
+            photoKey={documentKey}
+            onSticky={(quote) => setStickies({ add: true, quote })}
             position={linked && readingPosition(linked)}
             compact
             review={sharing.review}
@@ -1100,6 +1456,22 @@ export function MobileEditor() {
             notice={
               <>
                 {sharing.notice}
+                {recoveryFailed && (
+                  <div role="alert">
+                    Recovery storage unavailable. Save a copy before leaving.
+                  </div>
+                )}
+                {current.recovered && (
+                  <div role="status" className="md-sharing">
+                    Recovered draft · Save a copy to keep it.
+                  </div>
+                )}
+                {current.stale && (
+                  <div role="alert">
+                    {current.stale}
+                    <button onClick={() => run("reload")}>Compare…</button>
+                  </div>
+                )}
                 {error && !review && !creating && (
                   <div role="alert">
                     {error}
@@ -1238,6 +1610,8 @@ export function MobileEditor() {
               </>
             }
             actions={{
+              focus: workspace.writingFocus,
+              exitFocus: () => preferences({ writingFocus: "" }),
               newCsv: () => run("csv"),
               saveAs: () => run("export"),
               saveAsDefault: !file || !!github,
@@ -1262,6 +1636,7 @@ export function MobileEditor() {
                     disabled={!dirty || !file.root.account}
                     onClick={() => {
                       setError("");
+                      setStaged([]);
                       setMessage(`Update ${name}`);
                       setReview("commit");
                     }}
@@ -1288,6 +1663,12 @@ export function MobileEditor() {
                   </button>
                 )}
                 {searchButton}
+                <button onClick={() => setStickies({ add: true })}>
+                  <StickyNote /> Add sticky
+                </button>
+                <button onClick={() => setStickies({})}>
+                  <StickyNote /> Saved stickies…
+                </button>
                 {destinations.length > 0 && (
                   <button
                     onClick={() => {
@@ -1304,9 +1685,7 @@ export function MobileEditor() {
                   <Share /> Share a copy…
                 </button>
                 {!isMdx(name) && sharing.action}
-                <button aria-keyshortcuts="Meta+N" onClick={() => run("new")}>
-                  <SquarePen /> New document
-                </button>
+                {newDocument}
               </>
             }
           />

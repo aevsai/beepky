@@ -279,6 +279,7 @@ export function useMobileShare(
     }
   }
   return {
+    connected: !!session,
     generation,
     edited,
     switched,

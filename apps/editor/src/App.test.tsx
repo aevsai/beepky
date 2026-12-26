@@ -214,8 +214,13 @@ test("mobile Command keys use the same search, Library, save and discard actions
   key("e");
   const drawer = screen.getByRole("dialog", { name: "Library" });
   const row = within(drawer).getByText("Keys.md").closest("button")!;
-  drawer.getBoundingClientRect = row.getBoundingClientRect = () =>
-    new DOMRect(0, 0, 180, 44);
+  drawer.getBoundingClientRect = () => new DOMRect(0, 0, 390, 600);
+  drawer.querySelector("header")!.getBoundingClientRect = () =>
+    new DOMRect(0, 0, 390, 112);
+  row.getBoundingClientRect = () => new DOMRect(0, 68, 390, 44);
+  key("1");
+  expect(drawer.hasAttribute("open")).toBe(true);
+  row.getBoundingClientRect = () => new DOMRect(0, 112, 390, 44);
   key("Meta");
   await waitFor(() =>
     expect(row.getAttribute("aria-keyshortcuts")).toBe("Meta+1"),
@@ -242,7 +247,9 @@ test("mobile Command keys use the same search, Library, save and discard actions
   key("n", { isComposing: true });
   key("n", { altKey: true });
   expect(screen.queryByLabelText("Previous page")).toBeNull();
+  key("e");
   await act(async () => key("n"));
+  expect(drawer.hasAttribute("open")).toBe(false);
   fireEvent.click(screen.getByText("Source"));
   fireEvent.change(screen.getByLabelText("Markdown source"), {
     target: { value: "Unsaved via keyboard" },
@@ -258,6 +265,155 @@ test("mobile Command keys use the same search, Library, save and discard actions
   expect(screen.getByDisplayValue("Unsaved via keyboard")).toBeTruthy();
 });
 
+test("mobile recovers multiple edits as unlinked copies and forgets saved and discarded drafts", async () => {
+  vi.mocked(invoke).mockImplementation(async (cmd) =>
+    cmd === "mobile_location"
+      ? { entries: [] }
+      : cmd === "incoming_documents"
+        ? noIncoming
+        : true,
+  );
+  const view = render(<MobileEditor />);
+  for (const text of ["First recovery", "Second recovery"]) {
+    fireEvent.click(screen.getByText("Source"));
+    fireEvent.change(screen.getByLabelText("Markdown source"), {
+      target: { value: text },
+    });
+    if (text.startsWith("First"))
+      await act(async () =>
+        fireEvent.click(
+          within(
+            screen.getByLabelText("Library", { selector: "aside" }),
+          ).getByText("New document"),
+        ),
+      );
+  }
+  view.unmount();
+  const reopened = render(<MobileEditor />);
+  await screen.findByText("First recovery");
+  expect(screen.getByText(/Recovered draft/)).toBeTruthy();
+  expect(screen.queryByText("Save")).toBeNull();
+  await act(async () => fireEvent.click(screen.getByText("Save copy")));
+  fireEvent.click(screen.getByLabelText("Next page"));
+  await screen.findByText("Second recovery");
+  vi.mocked(confirm).mockResolvedValueOnce(true);
+  await act(async () => fireEvent.click(screen.getByText("Close page")));
+  reopened.unmount();
+  render(<MobileEditor />);
+  expect(screen.queryByText(/Recovered draft/)).toBeNull();
+  expect(
+    Object.keys(localStorage).filter((key) =>
+      key.startsWith("beepky.recovery."),
+    ),
+  ).toEqual([]);
+});
+
+test("mobile keeps the last recovery copy and warns if storage fills", async () => {
+  const view = render(<MobileEditor />);
+  fireEvent.click(screen.getByText("Source"));
+  const source = screen.getByLabelText("Markdown source");
+  fireEvent.change(source, { target: { value: "Backed up" } });
+  const write = vi
+    .spyOn(Storage.prototype, "setItem")
+    .mockImplementation(() => {
+      throw Error("Quota exceeded");
+    });
+  try {
+    fireEvent.change(source, { target: { value: "Still editing" } });
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Recovery storage unavailable",
+    );
+    expect(screen.getByDisplayValue("Still editing")).toBeTruthy();
+  } finally {
+    write.mockRestore();
+  }
+  view.unmount();
+  render(<MobileEditor />);
+  await screen.findByText("Backed up");
+});
+
+test("mobile quick capture persists separately and inserts only on demand", async () => {
+  const view = render(<MobileEditor />);
+  fireEvent.click(screen.getByText("Quick capture"));
+  fireEvent.change(await screen.findByLabelText("Sticky text"), {
+    target: { value: "Remember this" },
+  });
+  expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
+  view.unmount();
+  render(<MobileEditor />);
+  fireEvent.click(screen.getByText("Saved stickies…"));
+  fireEvent.change(screen.getByLabelText("Show stickies"), {
+    target: { value: "All" },
+  });
+  expect(screen.getByDisplayValue("Remember this")).toBeTruthy();
+  fireEvent.click(screen.getByText("Insert into document"));
+  await screen.findByText("Remember this");
+  expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
+});
+
+test("mobile daily files are created once, rechecked on launch and refreshed without overwriting edits", async () => {
+  let content = "";
+  let version = "1";
+  let created = 0;
+  let filename = "";
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_documents") return noIncoming;
+    const request = (
+      args as { request: { action: string; content: string; path: string[] } }
+    ).request;
+    switch (request.action) {
+      case "locations":
+        return { entries: [{ id: "local", name: "Local" }] };
+      case "list":
+        return {
+          entries: filename ? [{ name: filename, directory: false }] : [],
+        };
+      case "create":
+        created++;
+        filename = request.path[0];
+        content = request.content;
+        return { version };
+      case "version":
+        return { version };
+      case "icon":
+      case "read":
+        return { content, version };
+      default:
+        throw Error(request.action);
+    }
+  });
+  const view = render(<MobileEditor />);
+  fireEvent.click(await screen.findByText("Daily file…"));
+  fireEvent.click(screen.getByLabelText("Open at launch"));
+  await act(async () => fireEvent.click(screen.getByText("Open today")));
+  expect(filename).toMatch(/^\d{4}-\d{2}-\d{2}\.md$/);
+  view.unmount();
+  render(<MobileEditor />);
+  await screen.findByRole("region", { name: filename });
+  expect(created).toBe(1);
+  version = "2";
+  content = "External edit";
+  fireEvent(document, new Event("visibilitychange"));
+  await screen.findByText(content);
+  expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "My edit" },
+  });
+  version = "3";
+  content = "Remote edit";
+  fireEvent(document, new Event("visibilitychange"));
+  fireEvent.click(await screen.findByText("Compare…"));
+  fireEvent.click(await screen.findByText("Merge edits…"));
+  fireEvent.change(screen.getByLabelText("Merge into the latest version"), {
+    target: { value: "Merged edit" },
+  });
+  fireEvent.click(screen.getByText("Use merged draft"));
+  await screen.findByText("Merged edit");
+  fireEvent.click(screen.getByLabelText("Previous page"));
+  await screen.findByText("My edit");
+});
+
 test("mobile locations preserve drafts, check versions and disconnect without deleting files", async () => {
   const root = { id: "files", name: "Notes" };
   const previous = { id: "other", name: "Archive" };
@@ -268,6 +424,7 @@ test("mobile locations preserve drafts, check versions and disconnect without de
     .mockResolvedValueOnce({ entries: [previous, root], added: root.id })
     .mockResolvedValueOnce({ entries: [{ name: "Plans", directory: true }] })
     .mockResolvedValueOnce({ entries: [file] })
+    .mockResolvedValueOnce({ content: "Before" }) // icon prefix
     .mockResolvedValueOnce({ content: "Before", version: "one" });
   render(<MobileEditor />);
   const library = within(
@@ -360,7 +517,11 @@ test("mobile reuses location icons, writing settings and Markdown actions withou
   fireEvent.click(screen.getByRole("button", { name: "Dark" }));
   choose("Page width", "Wide");
   choose("Text size", "Large");
+  choose("Writing style", "Handwritten");
+  choose("Writing focus", "Dim others");
   fireEvent.click(screen.getByLabelText("Close settings"));
+  expect(screen.getByRole("main").dataset.typeface).toBe("Shantell Sans");
+  fireEvent.click(screen.getByText("Exit focus"));
   expect(invoke).toHaveBeenCalledTimes(2);
   view.unmount();
   render(<MobileEditor />);
@@ -373,6 +534,10 @@ test("mobile reuses location icons, writing settings and Markdown actions withou
   fireEvent.click(await icon());
   fireEvent.click(screen.getByText("Reset icon"));
   expect((await icon()).textContent).toBe("");
+  fireEvent.click(screen.getByText("Page icon…"));
+  fireEvent.change(screen.getByLabelText("Emoji"), { target: { value: "🍏" } });
+  fireEvent.click(screen.getByText("Set emoji"));
+  expect(screen.getByLabelText("Change page icon").textContent).toContain("🍏");
   fireEvent.click(await screen.findByText("Insert table"));
   expect(await screen.findByRole("table")).toBeTruthy();
 });
@@ -428,6 +593,104 @@ test("phone location cards browse only the selected repository for an icon", asy
   }
 });
 
+test("mobile reviews multiple branch edits together and inspects published activity and authors", async () => {
+  const root = {
+    id: "repo",
+    name: "org/docs",
+    branch: "topic",
+    account: "writer",
+  };
+  const commit = {
+    hash: "a".repeat(40),
+    subject: "Refresh both",
+    time: "1",
+    author: "Kit",
+    paths: [],
+    total: 2,
+  };
+  const pushes: unknown[] = [];
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_documents") return noIncoming;
+    const request = (args as { request: { action: string; path: string[] } })
+      .request;
+    switch (request.action) {
+      case "locations":
+        return { entries: [root] };
+      case "list":
+        return {
+          entries: ["A.md", "B.md"].map((name) => ({ name, directory: false })),
+        };
+      case "icon":
+        return { content: "" };
+      case "read":
+        return { content: "Before", version: request.path[0] };
+      case "history":
+        return { history: request.path.length ? [] : [commit] };
+      case "publish":
+        pushes.push(request);
+        return { versions: { "A.md": "changed-a", "B.md": "changed-b" } };
+      case "changes":
+        return {
+          changes: [{ filename: "B.md", status: "modified", patch: "+edited" }],
+        };
+      case "blame":
+        return {
+          content: "Branch text",
+          ranges: [
+            {
+              startingLine: 1,
+              endingLine: 1,
+              commit: { oid: commit.hash, author: { name: "Kit" } },
+            },
+          ],
+        };
+      default:
+        throw Error(request.action);
+    }
+  });
+  render(<MobileEditor />);
+  fireEvent.click(await screen.findByLabelText("Expand org/docs · topic"));
+  for (const name of ["A.md", "B.md"]) {
+    fireEvent.click(
+      await within(
+        screen.getByRole("navigation", { name: "Locations" }),
+      ).findByText(name),
+    );
+    await screen.findByText("Before");
+    fireEvent.click(screen.getByText("Source"));
+    fireEvent.change(screen.getByLabelText("Markdown source"), {
+      target: { value: `Edited ${name}` },
+    });
+  }
+  fireEvent.click(screen.getByText("Review and push…"));
+  const dialog = within(screen.getByRole("dialog", { name: "Review changes" }));
+  fireEvent.click(dialog.getByLabelText("A.md"));
+  expect(dialog.getAllByLabelText("Version comparison")).toHaveLength(2);
+  expect(pushes).toEqual([]);
+  await act(async () => fireEvent.click(dialog.getByText("Commit and push")));
+  expect(pushes).toEqual([
+    expect.objectContaining({
+      id: root.id,
+      documents: ["B.md", "A.md"].map((name) => ({
+        path: [name],
+        content: `Edited ${name}`,
+        version: name,
+      })),
+    }),
+  ]);
+  expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
+  fireEvent.click(screen.getByText("Version history…"));
+  await screen.findByText("No versions here yet.");
+  fireEvent.click(screen.getByText("Activity"));
+  fireEvent.click(await screen.findByText("Refresh both"));
+  await screen.findByText("+edited");
+  fireEvent.click(screen.getByText("Authors"));
+  await screen.findByText("Branch text");
+  fireEvent.click(screen.getByLabelText("Close version history"));
+  fireEvent.click(screen.getByLabelText("Previous page"));
+  expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
+});
+
 test("mobile GitHub review publishes only on confirmation and keeps conflicting work on pull", async () => {
   const root = {
     id: "repo",
@@ -445,7 +708,8 @@ test("mobile GitHub review publishes only on confirmation and keeps conflicting 
     .mockResolvedValueOnce({ entries: [root], added: root.id })
     .mockResolvedValueOnce({ entries: [{ name: "notes", directory: true }] })
     .mockResolvedValueOnce({ entries: [entry] })
-    .mockResolvedValueOnce({ history: [] })
+    .mockResolvedValueOnce({ history: [], content: "Original" })
+    .mockResolvedValueOnce({ history: [], content: "Original" })
     .mockResolvedValueOnce({ content: "Original", version: "one" });
   const view = render(<MobileEditor />);
   const library = within(
@@ -741,6 +1005,10 @@ test("mobile uses the shared pull request review with explicit confirmation and 
       if (request.action === "read")
         return { content: "# Current guide", version: "sha" };
       if (request.action === "history") return { history: [] };
+      if (request.action === "merge") {
+        posts.push(request);
+        return {};
+      }
     }
     if (cmd !== "mobile_github") throw Error(cmd);
     if (request.kind === "list")
@@ -861,6 +1129,29 @@ test("mobile uses the shared pull request review with explicit confirmation and 
       .getAttribute("aria-disabled"),
   ).toBe("true");
   expect(posts).toHaveLength(4);
+  fireEvent.keyDown(response, { key: "Escape" });
+  pr.base.ref = root.branch;
+  await act(async () => fireEvent.click(dialog.getByText("Refresh review")));
+  expect(
+    (dialog.getByText("Merge pull request…") as HTMLButtonElement).disabled,
+  ).toBe(true);
+  changes = 2;
+  await act(async () => fireEvent.click(dialog.getByText("Refresh review")));
+  vi.mocked(confirm).mockResolvedValueOnce(false);
+  await act(async () =>
+    fireEvent.click(dialog.getByText("Merge pull request…")),
+  );
+  expect(posts).toHaveLength(4);
+  await act(async () =>
+    fireEvent.click(dialog.getByText("Merge pull request…")),
+  );
+  expect(posts[4]).toMatchObject({
+    action: "merge",
+    id: root.id,
+    pull: 3,
+    version: pr.head.sha,
+    base: pr.base.sha,
+  });
 });
 
 test("mobile follows relative links only within the linked location", async () => {
@@ -871,6 +1162,7 @@ test("mobile follows relative links only within the linked location", async () =
     .mockResolvedValueOnce({
       entries: [{ name: "start.md", directory: false }],
     })
+    .mockResolvedValueOnce({ content: "" }) // icon prefix
     .mockResolvedValueOnce({
       content: "[Outside](../no.md) [Next](folder/next.md#section)",
       version: "1",
@@ -884,7 +1176,7 @@ test("mobile follows relative links only within the linked location", async () =
   fireEvent.click(await screen.findByText("start.md"));
   fireEvent.click(await screen.findByText("Outside"));
   expect((await screen.findByRole("alert")).textContent).toContain("outside");
-  expect(invoke).toHaveBeenCalledTimes(4);
+  expect(invoke).toHaveBeenCalledTimes(5);
   fireEvent.click(screen.getByText("Next"));
   await screen.findByRole("heading", { name: "Section" });
   expect(invoke).toHaveBeenCalledWith("mobile_location", {
@@ -928,6 +1220,12 @@ test("mobile searches saved text and paths, resolves scoped wiki links and loads
     ).request;
     if (action === "locations") return { entries: roots };
     const key = path.join("/");
+    if (action === "tree")
+      return {
+        entries: [{ name: "start.md" }],
+        version: "tip",
+        truncated: false,
+      };
     if (action === "list")
       return {
         entries: (id === "repo" ? ["start.md"] : tree[key]).map((name) => ({
@@ -940,7 +1238,9 @@ test("mobile searches saved text and paths, resolves scoped wiki links and loads
       return { content: "AQI=" };
     }
     if (action === "match")
-      return key === "guide/start.md" ? { snippet: "the little fox" } : {};
+      return key === "guide/start.md" || id === "repo"
+        ? { snippet: "the little fox" }
+        : {};
     if (action === "read") {
       reads.push(`${id}/${key}`);
       return {
@@ -963,11 +1263,18 @@ test("mobile searches saved text and paths, resolves scoped wiki links and loads
   expect(reads).toEqual([]);
   fireEvent.click(screen.getByLabelText("Search locations"));
   fireEvent.change(input, { target: { value: "fox" } });
-  await screen.findByText(/GitHub supports file/);
-  expect(invoke).not.toHaveBeenCalledWith("mobile_location", {
-    request: expect.objectContaining({ action: "match", id: "repo" }),
-  });
-  fireEvent.click(screen.getByRole("option"));
+  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("mobile_location", {
+      request: expect.objectContaining({
+        action: "match",
+        id: "repo",
+        version: "tip",
+        query: "fox",
+      }),
+    }),
+  );
+  fireEvent.click(screen.getByTitle("Notes/guide/start.md"));
   await waitFor(() =>
     expect(
       document.querySelector(".editor-search-match-active")?.textContent,
@@ -999,6 +1306,35 @@ test("mobile searches saved text and paths, resolves scoped wiki links and loads
     "docs/guide/local.md",
     "docs/reference/other.markdown",
   ]);
+});
+
+test("GitHub search continues beyond the first batch at the same branch revision", async () => {
+  const library = mobileLibrary([
+    { id: "repo", name: "org/docs", branch: "topic" },
+  ]);
+  const files = Array.from({ length: 18 }, (_, i) => ({
+    name: `nested/${i}.md`,
+  }));
+  const read: string[] = [];
+  vi.mocked(invoke).mockImplementation(async (_, args) => {
+    const { action, path, version } = (
+      args as { request: { action: string; path: string[]; version: string } }
+    ).request;
+    if (action === "tree")
+      return { entries: files, version: "reviewed", truncated: false };
+    expect(version).toBe("reviewed");
+    read.push(path.join("/"));
+    return path[1] === "17.md" ? { snippet: "the fox" } : {};
+  });
+  const page = await library.search({ id: "repo", query: "fox", files: false });
+  expect(page.entries).toEqual([]);
+  expect(read).toHaveLength(16);
+  const next = await page.more!();
+  expect(next.entries).toEqual([
+    { path: "nested/17.md", directory: false, snippet: "the fox" },
+  ]);
+  expect(next.more).toBeUndefined();
+  expect(read).toEqual(files.map((file) => file.name));
 });
 
 test("mobile search stops stale scans and reports incomplete results instead of guessing a wiki target", async () => {

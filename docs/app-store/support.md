@@ -6,7 +6,7 @@ Contact [support email] for help with Beepky. Include the app version, device, o
 
 Choose **⋯ → Add location…** to connect a folder in Files. To connect another folder, you can also tap **+** beside **Locations** in the Library. Open a file from that location and use **⋯ → Save** to update the original. If the file changed elsewhere, use **Reload from Files…** to compare versions first.
 
-**Open files…** and opening a document from the Files preview bring in copies. Choose **Save copy** before quitting. **Share a copy…** sends a file but does not save it. Unsaved drafts do not survive a fresh launch.
+**Open files…** and opening a document from the Files preview bring in copies. Choose **Save copy** before quitting. **Share a copy…** sends a file but does not save it. Edited drafts normally recover on this device as unlinked copies. If you see a recovery storage warning, save your work before leaving the app.
 
 ## Why can’t I open a folder?
 

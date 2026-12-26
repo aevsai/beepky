@@ -59,7 +59,9 @@ export const scripts = CodeBlockLowlight.extend({
     // Keep paste handling active. Install decorations only once the grammars
     // are ready, so they initialize against the latest document without edits.
     const plugins = this.parent?.() ?? [];
-    this.storage.highlighter = plugins.find((plugin) => plugin.props.decorations);
+    this.storage.highlighter = plugins.find(
+      (plugin) => plugin.props.decorations,
+    );
     return plugins.filter((plugin) => plugin !== this.storage.highlighter);
   },
   addNodeView() {
@@ -339,6 +341,8 @@ type DocumentActions = {
 export function DocumentEditor({
   name,
   pageIcon,
+  photoKey,
+  onSticky,
   notes,
   newCsv,
   value,
@@ -364,6 +368,8 @@ export function DocumentEditor({
 }: {
   name: string;
   pageIcon?: string;
+  photoKey?: string;
+  onSticky?: (quote: string) => void;
   notes?: NoteTools;
   newCsv?: boolean;
   value: string;
@@ -409,7 +415,7 @@ export function DocumentEditor({
   const focus = actions?.focus ?? "";
   const writing = !csv && !source && !review ? editor : null;
   useWritingFocus(writing, focus);
-  const photoTools = usePhotoFrames(notes?.document);
+  const photoTools = usePhotoFrames(photoKey ?? notes?.document);
   const [find, setFind] = useState(findRequest);
   const [inspector, setInspector] = useState<"metadata" | "icon">();
   function applyMetadata(next: string) {
@@ -517,10 +523,10 @@ export function DocumentEditor({
         className="md-page"
         ref={page}
         aria-label={name}
-        data-table-tools={!compact || undefined}
+        data-table-tools=""
       >
         <header data-tauri-drag-region>
-          {source && pageIcon && !review && !find && (
+          {!compact && source && pageIcon && !review && !find && (
             <button
               aria-label="Change page icon"
               aria-haspopup="dialog"
@@ -560,7 +566,7 @@ export function DocumentEditor({
                 <StickyNote />
               </button>
             )}
-            {writing && focus && (
+            {!compact && writing && focus && (
               <button onClick={actions?.exitFocus}>Exit focus</button>
             )}
             {contents && !(writing && focus) && (
@@ -619,7 +625,10 @@ export function DocumentEditor({
                   Source
                 </button>
               )}
-              {!csv && !compact && (
+              {compact && writing && focus && (
+                <button onClick={actions?.exitFocus}>Exit focus</button>
+              )}
+              {!csv && (
                 <button
                   aria-haspopup="dialog"
                   onClick={() => setInspector("icon")}
@@ -858,7 +867,16 @@ export function DocumentEditor({
                       editor={instance}
                       register={setEditor}
                       authors={authors}
-                      sticky={notes && (() => addSticky.current?.(true))}
+                      sticky={
+                        onSticky
+                          ? () => {
+                              const { from, to } = instance.state.selection;
+                              onSticky(
+                                instance.state.doc.textBetween(from, to, "\n"),
+                              );
+                            }
+                          : notes && (() => addSticky.current?.(true))
+                      }
                     />
                   )}
                   onChange={(text) => onChange(rich.encode(text))}

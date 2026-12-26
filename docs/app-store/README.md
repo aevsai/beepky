@@ -16,7 +16,7 @@ Upload the numbered PNGs from **one folder per display**, in order. Don’t uplo
 | iPhone Duo · inner | 2007 × 2853 | [Inner](screenshots/duo-inner/) |
 | iPad · 13-inch | 2064 × 2752 | [iPad](screenshots/ipad/) |
 
-The images use the mobile editor’s iOS bundle in WKWebView on an iPad simulator, rendered at each viewport with sample Files, GitHub and assistant data. They are not captures of a signed build on five physical devices. The framing follows the [landing page](../../apps/beepky/src/pages/about.astro), using its wordmark, Geist type, yellow highlight and sunset photograph by Artem Evsikov. Mobile GitHub history and single-draft MCP review replace the desktop workflows. The iOS app does not offer desktop writing presets, floating stickies or folder-wide assistant access.
+The images use the mobile editor’s iOS bundle in WKWebView on an iPad simulator, rendered at each viewport with sample Files, GitHub and assistant data. They are not captures of a signed build on five physical devices. The framing follows the [landing page](../../apps/beepky/src/pages/about.astro), using its wordmark, Geist type, yellow highlight and sunset photograph by Artem Evsikov. Mobile GitHub history and single-draft MCP review replace the desktop workflows. The iOS app has writing presets and a touch-friendly sticky sheet, not floating desktop windows or folder-wide assistant access.
 
 ## Before submission
 

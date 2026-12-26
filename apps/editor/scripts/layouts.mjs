@@ -283,6 +283,89 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         .fill("Second");
       await page.getByText("1/1", { exact: true }).waitFor();
       await button("Close find").click();
+      await button("Show library").click();
+      const library = page.locator(".md-library");
+      await library.getByText("Other.md").first().click();
+      const staysPut = async (control, panel) => {
+        const box = await control.boundingBox();
+        assert.ok(box.height >= 44 && box.width >= 44);
+        assert.ok(
+          await panel.evaluate((el) => {
+            const before = el.scrollTop;
+            el.scrollTop = before ? 0 : 500;
+            return el.scrollTop !== before;
+          }),
+        );
+        assert.deepEqual(await control.boundingBox(), box);
+      };
+      for (const width of [320, 600]) {
+        await page.setViewportSize({ width, height: 300 });
+        await button("File actions").click();
+        await button("Source").click();
+        await field.fill(draft + "\nPage text\n".repeat(60));
+        for (const panel of [field, page.locator(".md-prose")]) {
+          if (panel !== field) await button("Editor").click();
+          const header = page.locator(".md-page > header");
+          const box = await header.boundingBox();
+          assert.ok((await panel.boundingBox()).y >= box.y + box.height);
+          await staysPut(header, panel);
+        }
+        if (width < 600) await button("Show library").click();
+        const create = library.getByRole("button", { name: "New document" });
+        await staysPut(create, library);
+        await create.click();
+        assert.equal(await library.isVisible(), width >= 600);
+        assert.equal(await page.getByLabel("Document text").textContent(), "");
+        await button("Previous page").click();
+        await page.getByRole("heading", { name: "Unpublished" }).waitFor();
+        await page.getByLabel("Unsaved changes").waitFor();
+        await button("Next page").click();
+      }
+      await page.setViewportSize({ width: 320, height: 568 });
+      await button("Show library").click();
+      await button("Quick capture").click();
+      await page.getByLabel("Sticky text").fill("Private note");
+      await button("Note options").click();
+      await button("Insert into document").click();
+      await page.getByText("Private note", { exact: true }).waitFor();
+      await button("File actions").click();
+      await button("Page icon…").click();
+      const picker = page.getByRole("dialog", { name: "Page icon" });
+      assert.ok(
+        await picker
+          .locator(".md-icon-grid")
+          .first()
+          .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      );
+      await button("Close page icon").click();
+      await button("File actions").click();
+      await button("Source").click();
+      const mobileTable =
+        "| Item | Cost |\n| --- | --- |\n" + "| Apple | 1 |\n".repeat(32);
+      await field.fill(mobileTable);
+      await button("Editor").click();
+      await page.locator(".tableWrapper td").first().click();
+      await button("Wide table").click();
+      await page.locator("[data-table-wide]").waitFor();
+      await button("Focus table").click();
+      await button("Exit table focus").waitFor();
+      const wrapper = page.locator("[data-table-focus]");
+      const top = await wrapper.locator("th").first().boundingBox();
+      assert.ok(
+        await wrapper.evaluate((el) => {
+          el.scrollTop = 500;
+          return el.scrollTop > 0;
+        }),
+      );
+      assert.ok(
+        Math.abs(
+          (await wrapper.locator("th").first().boundingBox()).y - top.y,
+        ) < 6,
+      );
+      await button("Exit table focus").click();
+      await button("File actions").click();
+      await button("Source").click();
+      assert.equal(await field.inputValue(), mobileTable);
     } else {
       const fits = async (control) =>
         assert.ok(

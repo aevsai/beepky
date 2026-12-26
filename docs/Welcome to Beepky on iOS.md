@@ -41,9 +41,11 @@ Beepky highlights the code without running it.
 
 ## 📝 Write your own note
 
-Choose **⋯ → New document** for a blank page or **⋯ → Open files…** to bring copies of Markdown or CSV files into your Library.
+Choose **Library → New document** for a blank page. Your other drafts stay open. You can also use **⋯ → New document** or choose **⋯ → Open files…** to import copies of Markdown or CSV files.
 
-Your originals stay untouched. In Files, tap **Beepky** in the document preview to open a copy. Choose **⋯ → Save copy** before quitting to keep your edits. **⋯ → Share a copy…** sends your draft through the iOS share sheet without marking it saved.
+Your originals stay untouched. Edited drafts recover as private copies on this device after a restart. Recovery never updates an original or pushes to GitHub.
+
+In Files, tap **Beepky** in the document preview to open a copy. Choose **⋯ → Save copy** before quitting to keep your edits. **⋯ → Share a copy…** sends your draft through the iOS share sheet without marking it saved.
 
 With a keyboard, use **⌘N** for a new page, **⌘O** to open files, **⌘E** for Library, **⌘F** to find text and **⌘P** to find a file. **⌘S** updates a linked Files document or opens Save copy for other pages. It never pushes to GitHub.
 
@@ -53,18 +55,20 @@ Choose **Library → Add location…** to remember a folder from iCloud Drive or
 
 Choose **⋯ → Save as new file…** for a linked copy in an existing Files folder, such as `Plans/Trip.md`. The original page stays open. If another app changes the file, use **Reload from Files…** to compare versions.
 
-Choose **Library → Search locations…** for filenames and paths, or switch to **Text** for saved text in Files. **Find in document** searches your current draft. Links and local images resolve inside the connected folder or repository.
+Choose **Library → Search locations…** for filenames and paths, or switch to **Text** for saved text in Files or GitHub. Choose **Search next files** to continue a branch search. **Find in document** searches your current draft. Links and local images resolve inside the connected folder or repository.
 
 Tap a chevron to browse without switching pages. Tap a folder name to open its README or resume a book. Folders with four or more Markdown pages get a chapter list in Library. Beside **Locations**, tap the book for page titles or the filter to hide empty folders.
 
-Tap the **icon next to a location** to set an emoji or choose a logo. Choose **⋯ → Settings** for colors, text size and page width. Beepky remembers pins and recent paths for linked files, but not unsaved edits.
+Tap the **icon next to a location** to set an emoji or choose a logo. Choose **⋯ → Settings** for writing styles, focus, colors and layout. Choose **⋯ → Page icon…** for a document icon. Tap a photo to find its frame control or tap a table cell for **Wide table** and **Focus table**.
+
+Use **Library → Quick capture** to jot down a thought. **⋯ → Saved stickies…** shows private notes for this document, a location or all pages. **Library → Daily file…** opens today’s note in a connected Files folder and can open it at launch.
 
 Choose **Library → Add GitHub repository…**. You can read public repositories without signing in. To publish edits, choose **Sign in with GitHub → Copy code and open GitHub**. Paste the code only at `github.com/login/device`, approve Beepky and return to choose or create a branch. Turn on **Include private repositories** before signing in only if needed: it requests access to all repositories you can access, not just the one you choose.
 
-If your build asks for a fine-grained token instead, grant Contents read and write for the repositories you choose. To publish an edit, choose **⋯ → Review and push…**. Check the branch, diff and message before tapping **Commit and push**. **Save copy** never publishes.
+If your build asks for a fine-grained token instead, grant Contents read and write for the repositories you choose. To publish an edit, choose **⋯ → Review and push…**. Check the branch, diff and message. You can include other edited files on the same branch before tapping **Commit and push**. **Save copy** never publishes.
 
 When several people have worked on a GitHub branch recently, the Library shows who last edited each page. Photos appear automatically, with initials when a photo is unavailable. If you’re the only author, the badges stay hidden.
 
-From a GitHub file, open **⋯ → Version history…** to compare earlier versions and restore one as a draft. Your unsaved edits stay open separately. Choose **Pull requests** to read discussions and patches. Posting a review or creating a PR requires Pull requests write access and your confirmation.
+From a GitHub file, open **⋯ → Version history…** to compare earlier versions and restore one as a draft. Your unsaved edits stay open separately. Choose **Activity** for branch changes or **Authors** for published line history when signed in. Choose **Pull requests** to read discussions and patches or confirm a merge into your connected branch. Posting a review or creating a PR requires Pull requests write access and your confirmation.
 
 For Git history on desktop, add a trusted repository’s top-level folder as a location. Open a file and choose **⋯ → Version history… → View local history** to compare versions or restore an earlier draft.

@@ -120,7 +120,7 @@ enum GitHub {
         let body: String?
     }
 
-    private static func makeRequest(
+    static func makeRequest(
         _ endpoint: String, token: String, path: [String], ref: String?, page: Int? = nil
     ) -> URLRequest {
         var url = URL(string: "https://api.github.com/")!.appendingPathComponent(endpoint)
@@ -154,7 +154,7 @@ enum GitHub {
         return try JSONDecoder().decode(T.self, from: await send(request))
     }
 
-    private static func send(_ request: URLRequest) async throws -> Data {
+    static func send(_ request: URLRequest) async throws -> Data {
         let (data, response) = try await session.githubData(for: request, retryDisconnect: request.httpMethod == "GET")
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200, 201: return data
@@ -229,9 +229,12 @@ enum GitHub {
                         profile: change.author, paths: file.isEmpty ? [] : [file])
                 })
         }
-        if request.action == .title || request.action == .image {
+        if [.tree, .changes, .blame, .publish, .merge].contains(request.action) {
+            return try await work(root, branch: branch, token: token, path: path, request: request)
+        }
+        if request.action == .title || request.action == .icon || request.action == .image {
             let image = request.action == .image
-            let limit = image ? maxImageBytes + 1 : 4096
+            let limit = image ? maxImageBytes + 1 : request.prefixBytes
             var query = makeRequest(endpoint, token: token, path: path, ref: branch)
             query.setValue("application/vnd.github.raw+json", forHTTPHeaderField: "Accept")
             query.setValue("bytes=0-\(limit - 1)", forHTTPHeaderField: "Range")
@@ -279,7 +282,7 @@ enum GitHub {
             return Reply(version: commit.content.sha)
         }
         var ref = branch
-        if request.action == .snapshot {
+        if request.action == .snapshot || (request.action == .match && request.version != nil) {
             guard let hash = request.version, hash.count == 40, hash.allSatisfy(\.isHexDigit) else {
                 throw LocationError("Select a version from file history.")
             }

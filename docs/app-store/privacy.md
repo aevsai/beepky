@@ -6,7 +6,7 @@ You don’t need a Beepky account to edit documents. Beepky doesn’t upload a c
 
 ## Files and settings
 
-Beepky uses the files and folders you select in Files. A storage provider such as iCloud Drive may sync them under its own terms. Beepky remembers location permissions, names, icons, reading positions, recent paths, pins and preferences on your device. Drafts and imported pages are held for the current session. Save files you want to keep. Sharing a copy sends the file, including unsaved edits, to the destination you choose.
+Beepky uses the files and folders you select in Files. A storage provider such as iCloud Drive may sync them under its own terms. Beepky remembers location permissions, names, icons, reading positions, recent paths, pins and preferences on your device. Beepky stores private stickies and local recovery copies of edited drafts (filename and text, including edits to GitHub files) on this device. Recovery copies are not synced by Beepky and reopen as unlinked drafts. Saving or discarding a draft removes its recovery copy. Closing an unedited import doesn’t keep a copy. Delete stickies separately in Saved stickies. Save files you want to keep. Sharing a copy sends the file, including unsaved edits, to the destination you choose.
 
 Disconnect a location to remove its access from Beepky. This does not erase the original files. Manage saved copies in Files. Deleting the app removes its local app data; it does not delete files stored with other providers.
 
@@ -14,7 +14,7 @@ Disconnect a location to remove its access from Beepky. This does not erase the 
 
 If you connect a repository, Beepky requests files, version history and related information directly from GitHub. It may load contributor images. If you authorize access, Beepky stores credentials in the device Keychain. Private repository authorization can cover more repositories than the one you open. Content you push and comments or reviews you submit go to GitHub and may be public.
 
-Disconnecting a branch removes its local credentials. Revoke the app authorization or a personal access token on GitHub separately. Disconnecting does not remove published content. See the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+Text search downloads documents in batches and matches your query on this device. Disconnecting a branch removes its local credentials, not private notes or unsaved recovery copies. Revoke the app authorization or a personal access token on GitHub separately. Disconnecting does not remove published content. See the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
 ## Optional assistant access
 

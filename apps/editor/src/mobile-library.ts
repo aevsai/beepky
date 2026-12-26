@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { LibrarySource, Listing, Target } from "./Workspace";
 import { hasMultipleAuthors, type Commit } from "./Versions";
+import { readPageIcon } from "./Metadata";
 
 export type MobileRoot = {
   id: string;
@@ -20,6 +21,7 @@ type Entry = { name: string; directory: boolean };
 // One cache per Library refresh. Only metadata and page labels, never drafts.
 export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
   sharedAuthors: (id: string) => Promise<boolean>;
+  foldersChanged: () => Promise<boolean>;
 } {
   const shared = new Map<string, Promise<boolean>>();
   const authors = new Map<string, Promise<Commit | undefined>>();
@@ -40,27 +42,135 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
     shared.set(id, result);
     return result;
   }
-  return {
-    ...folderLibrary(roots, {
-      async entries(id, path, images) {
-        const result = await location<{ entries: Entry[] }>({
-          action: images ? "images" : "list",
+  const watched = new Map<
+    string,
+    { id: string; path: string[]; names: string }
+  >();
+  const names = (entries: Entry[]) =>
+    JSON.stringify(
+      entries.map((entry) => (entry.directory ? "/" : "") + entry.name).sort(),
+    );
+  const folders = folderLibrary(roots, {
+    async entries(id, path, images) {
+      const result = await location<{ entries: Entry[] }>({
+        action: images ? "images" : "list",
+        id,
+        path: path ? path.split("/") : [],
+      });
+      if (!images && !roots.find((root) => root.id === id)?.branch) {
+        if (watched.size >= 100) watched.delete(watched.keys().next().value!);
+        watched.set(`${id}/${path}`, {
           id,
           path: path ? path.split("/") : [],
+          names: names(result.entries),
         });
-        return result.entries;
-      },
-      title: (id, path) =>
-        location({ action: "title", id, path: path.split("/") }),
-      match: (id, path, query, titles) =>
-        location({
-          action: "match",
+      }
+      return result.entries;
+    },
+    title: (id, path) =>
+      location({ action: "title", id, path: path.split("/") }),
+    match: (id, path, query, titles) =>
+      location({
+        action: "match",
+        id,
+        path: path.split("/"),
+        query,
+        titles,
+      }),
+  });
+  type Tree = { entries: Entry[]; version: string; truncated: boolean };
+  const trees = new Map<string, Promise<Tree>>();
+  const icons = new Map<string, Promise<string | undefined>>();
+  return {
+    ...folders,
+    async foldersChanged() {
+      // Rotate through cached folders without making a full provider scan every tick.
+      for (const [key, folder] of Array.from(watched).slice(0, 4)) {
+        if (document.hidden) break;
+        watched.delete(key);
+        watched.set(key, folder);
+        try {
+          const { entries } = await location<{ entries: Entry[] }>({
+            action: "list",
+            id: folder.id,
+            path: folder.path,
+          });
+          if (names(entries) !== folder.names) return true;
+        } catch {
+          return true;
+        }
+      }
+      return false;
+    },
+    async pageIcon(id, path) {
+      const key = `${id}/${path}`;
+      if (!icons.has(key))
+        icons.set(
+          key,
+          location<{ content: string }>({
+            action: "icon",
+            id,
+            path: path.split("/"),
+          })
+            .then(({ content }) => readPageIcon(content))
+            .catch(() => undefined),
+        );
+      return icons.get(key);
+    },
+    async search(options) {
+      const { id, query, files, titles, signal, wikiFrom } = options;
+      if (
+        wikiFrom !== undefined ||
+        !roots.find((root) => root.id === id)?.branch
+      )
+        return folders.search(options);
+      if (!trees.has(id))
+        trees.set(
           id,
-          path: path.split("/"),
-          query,
-          titles,
-        }),
-    }),
+          location<Tree>({ action: "tree", id, path: [] }).catch((error) => {
+            trees.delete(id);
+            throw error;
+          }),
+        );
+      const tree = await trees.get(id)!;
+      signal?.throwIfAborted();
+      const needle = query.trim().toLowerCase();
+      const paths = tree.entries
+        .map(({ name }) => name)
+        .filter((path) => !files || path.toLowerCase().includes(needle));
+      // Text stays on-device: only the connected revision and document paths go to GitHub.
+      async function batch(start: number): Promise<Listing> {
+        const end = Math.min(paths.length, start + (files ? 100 : 16));
+        const result: Listing = { entries: [], truncated: tree.truncated };
+        for (const path of paths.slice(start, end)) {
+          signal?.throwIfAborted();
+          if (files) result.entries.push({ path, directory: false });
+          else {
+            try {
+              const match = await location<{
+                snippet?: string;
+                title?: string;
+              }>({
+                action: "match",
+                id,
+                path: path.split("/"),
+                version: tree.version,
+                query,
+                titles,
+              });
+              if (match.snippet)
+                result.entries.push({ path, directory: false, ...match });
+            } catch (error) {
+              if (String(error).includes("limit reached")) throw error;
+              result.truncated = true;
+            }
+          }
+        }
+        if (end < paths.length) result.more = () => batch(end);
+        return result;
+      }
+      return batch(0);
+    },
     sharedAuthors,
     async author(id, path) {
       if (!(await sharedAuthors(id))) return;
@@ -124,8 +234,6 @@ export function folderLibrary(
   return {
     async search({ id, query, files, titles, wikiFrom, signal }) {
       const remote = roots.find((root) => root.id === id)?.branch;
-      if (remote && !files)
-        throw Error("GitHub supports file and path search only. Choose Files.");
       const needle = query.trim().toLowerCase();
       const listing: Listing = { entries: [], truncated: false };
       if (!needle) return listing;
