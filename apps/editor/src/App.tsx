@@ -53,7 +53,9 @@ import {
 import { ShareDialog, useSharedDraft } from "./SharedDraft";
 import { useEditorActions } from "./navigation-shortcuts";
 import { useUpdater } from "./useUpdater";
-import { useWelcomeNote } from "./welcome";
+import { desktopWelcome, useWelcomeNote } from "./welcome";
+import guide from "../../../docs/editor.md?raw";
+import { DesktopMenu, useMenuCommands } from "./desktop-menu";
 import {
   basename,
   Breadcrumbs,
@@ -234,7 +236,7 @@ export function App() {
           },
     );
   }
-  const outlineButton = useRef<HTMLButtonElement>(null);
+  const [commands] = useState(() => new Map<string, () => void>());
   const [reveal, setReveal] = useState<Target>();
   const [jump, setJump] = useState<{ anchor: string }>();
   const [search, setSearch] = useState<SearchMode>();
@@ -1038,10 +1040,66 @@ export function App() {
     )
       daily(root);
   });
+  const shareable = canShareDraft && !isMdx(name) && (!!id || !file);
+  const { size } = workspace;
+  const pin = file ? () => togglePin(file) : undefined;
+  const pinned = file && isPinned(file);
+  const reload = file ? () => void run(() => open(file, true)) : undefined;
+  const arrange = () => void run(agent ? restoreWindows : askAgent);
+  useMenuCommands(
+    {
+      pin: pin &&
+        !reviewing && [pinned ? "Unpin Document" : "Pin Document", pin],
+      reload: !reviewing && reload,
+      history: repository && !reviewing && (() => history()),
+      publish: showPublish && projectFile && (() => sync(projectFile.root)),
+      agent: mac &&
+        !small && [agent ? "Restore Windows" : "Ask Agent…", arrange],
+      "choose-agent":
+        mac &&
+        !small &&
+        !agent &&
+        !!rememberedAgent &&
+        (() => setAgentPicker({})),
+      "share-draft": shareable &&
+        !reviewing && [
+          live
+            ? "Pause MCP for This Draft"
+            : id
+              ? "Resume MCP for This Draft"
+              : "Share Draft with MCP…",
+          sharing.toggle,
+        ],
+      larger:
+        size !== "Large" &&
+        (() => update({ size: size === "Small" ? "Standard" : "Large" })),
+      smaller:
+        size !== "Small" &&
+        (() => update({ size: size === "Large" ? "Standard" : "Small" })),
+    },
+    commands,
+  );
+  const recentPaths = JSON.stringify(recent.map(fullPath));
+  useEffect(() => {
+    if (isTauri())
+      void invoke("update_menu", { recent: JSON.parse(recentPaths) }).catch(
+        console.error,
+      );
+  }, [recentPaths]);
   useEditorActions(
     workspaceElement,
     (action) => {
       if (gitBlocked && action !== "incoming") return;
+      const command = commands.get(action);
+      if (command) {
+        if (!busy && !document.querySelector("dialog[open]")) command();
+        return;
+      }
+      if (action.startsWith("recent:")) {
+        const target = recent[Number(action.slice(7))];
+        if (target) void run(() => open(target));
+        return;
+      }
       if (git && action !== "incoming" && action !== "sidebar")
         setGit(undefined);
       if (action === "incoming") {
@@ -1065,7 +1123,23 @@ export function App() {
       if (action === "check-updates") void updater.perform("check");
       if (action === "small-window") toggleWindow();
       if (action === "sidebar") showSidebar(!sidebar);
-      if (action === "outline") outlineButton.current?.click();
+      if (action === "standard") update({ size: "Standard" });
+      if (action === "mcp") setMcp(true);
+      if (action === "capture")
+        void invoke("open_note", { id: null }).catch((cause) =>
+          setError(String(cause)),
+        );
+      if (action === "welcome" || action === "help")
+        void run(async () => {
+          if (!(await canLeave())) return;
+          const note =
+            action === "welcome"
+              ? desktopWelcome
+              : { name: "Beepky Help.md", content: guide };
+          show(undefined);
+          setTemplate(note);
+          setDraft(note.content);
+        });
       if (action === "find" && !reviewing) {
         setSearch(undefined);
         if (window.innerWidth < 760) showSidebar(false);
@@ -1115,7 +1189,7 @@ export function App() {
               ? `Arrange Beepky and ${rememberedAgent.name}`
               : "Ask agent"
         }
-        onClick={() => void run(agent ? restoreWindows : askAgent)}
+        onClick={arrange}
       >
         {agent ? <PanelsLeftRight /> : <MessageSquare />}
         <span>{agent ? "Restore windows" : "Ask agent"}</span>
@@ -1251,225 +1325,232 @@ export function App() {
             remove={(root) => void run(() => disconnect(root))}
           />
         )}
-        <FileImageLoader.Provider value={loadImage}>
-          <DocumentEditor
-            key={session}
-            pageIcon={pageIcon}
-            position={file && readingPosition(file)}
-            notes={{
-              document: current ?? temporary,
-              ...stickies,
-              export: exportNote,
-              fail: setError,
-            }}
-            name={name}
-            newCsv={newCsv}
-            title={current}
-            breadcrumbs={
-              !file && !dirty && !newCsv ? (
-                <strong data-tauri-drag-region>
-                  <img
-                    className="md-keycap"
-                    src={icon}
-                    width="23"
-                    height="23"
-                    alt="Beepky"
-                  />
-                  {name}
-                </strong>
-              ) : (
-                projectFile &&
-                location && (
-                  <Breadcrumbs
-                    target={projectFile}
-                    icon={locationIcon(location, workspace.books, book)}
-                    reveal={(folder) => {
-                      setReveal(folder);
-                      showSidebar(true);
-                    }}
+        <DesktopMenu value={reviewing ? null : commands}>
+          <FileImageLoader.Provider value={loadImage}>
+            <DocumentEditor
+              key={session}
+              pageIcon={pageIcon}
+              position={file && readingPosition(file)}
+              notes={{
+                document: current ?? temporary,
+                ...stickies,
+                export: exportNote,
+                fail: setError,
+              }}
+              name={name}
+              newCsv={newCsv}
+              title={current}
+              breadcrumbs={
+                !file && !dirty && !newCsv ? (
+                  <strong data-tauri-drag-region>
+                    <img
+                      className="md-keycap"
+                      src={icon}
+                      width="23"
+                      height="23"
+                      alt="Beepky"
+                    />
+                    {name}
+                  </strong>
+                ) : (
+                  projectFile &&
+                  location && (
+                    <Breadcrumbs
+                      target={projectFile}
+                      icon={locationIcon(location, workspace.books, book)}
+                      reveal={(folder) => {
+                        setReveal(folder);
+                        showSidebar(true);
+                      }}
+                    />
+                  )
+                )
+              }
+              navigation={
+                book &&
+                (!sidebar || both) && (
+                  <PageNavigation
+                    disclosure={disclosure}
+                    book={book}
+                    currentIcon={pageIcon}
+                    team={tree}
+                    history={activity}
+                    open={(target) => void run(() => open(target))}
                   />
                 )
-              )
-            }
-            navigation={
-              book &&
-              (!sidebar || both) && (
-                <PageNavigation
-                  disclosure={disclosure}
-                  book={book}
-                  currentIcon={pageIcon}
-                  team={tree}
-                  history={activity}
-                  open={(target) => void run(() => open(target))}
-                />
-              )
-            }
-            authors={repository && !reviewing ? history : undefined}
-            outlineButton={outlineButton}
-            outlinePreference={
-              outlineKey
-                ? {
-                    visible: workspace.expanded[outlineKey] ?? true,
-                    change: (visible) =>
-                      disclosure.setExpanded(outlineKey, visible),
-                  }
-                : undefined
-            }
-            findRequest={busy ? undefined : findRequest}
-            jump={jump}
-            onLink={(href, wiki) => void run(() => follow(href, wiki))}
-            value={draft}
-            onChange={(next) => {
-              sharing.edited();
-              setDraft(next);
-            }}
-            review={
-              live && reviewing
-                ? {
-                    proposal: reviewText,
-                    newName: live.newName,
-                    changes: live.changes,
-                    discard: live.preview ? sharing.edited : sharing.reset,
-                    accept: live.preview
-                      ? undefined
-                      : () => {
-                          if (live.newName) {
-                            startDraft(isCsv(live.newName), live.newName);
-                            sharing.share(live.id);
-                          } else {
-                            sharing.reset();
-                            setSession((value) => value + 1);
-                          }
-                          setDraft(reviewText);
-                          setError("");
-                        },
-                  }
-                : undefined
-            }
-            notice={
-              <>
-                {error && (
-                  <div role="alert">
-                    {error}
-                    {file && (
-                      <button onClick={() => void run(() => open(file, true))}>
-                        Reload from disk…
-                      </button>
-                    )}
-                    <button onClick={clearErrors}>Dismiss</button>
-                  </div>
-                )}
-              </>
-            }
-            searchAction={
-              <button
-                aria-label="Search locations"
-                title="Search locations (⇧⌘F) · Find files (⌘P)"
-                aria-keyshortcuts="Shift+Meta+F"
-                aria-haspopup="dialog"
-                onClick={() => setSearch("search")}
-              >
-                <FileSearch />
-                {narrow && <span>Search locations</span>}
-              </button>
-            }
-            saveActions={
-              <>
-                {!narrow && agentActions}
-                <span
-                  className="md-save-status"
-                  aria-live="polite"
-                  data-unsaved={dirty && !saving}
-                  data-git={!dirty && !saving ? gitStatus : undefined}
+              }
+              authors={repository && !reviewing ? history : undefined}
+              outlinePreference={
+                outlineKey
+                  ? {
+                      visible: workspace.expanded[outlineKey] ?? true,
+                      change: (visible) =>
+                        disclosure.setExpanded(outlineKey, visible),
+                    }
+                  : undefined
+              }
+              findRequest={busy ? undefined : findRequest}
+              jump={jump}
+              onLink={(href, wiki) => void run(() => follow(href, wiki))}
+              value={draft}
+              onChange={(next) => {
+                sharing.edited();
+                setDraft(next);
+              }}
+              review={
+                live && reviewing
+                  ? {
+                      proposal: reviewText,
+                      newName: live.newName,
+                      changes: live.changes,
+                      discard: live.preview ? sharing.edited : sharing.reset,
+                      accept: live.preview
+                        ? undefined
+                        : () => {
+                            if (live.newName) {
+                              startDraft(isCsv(live.newName), live.newName);
+                              sharing.share(live.id);
+                            } else {
+                              sharing.reset();
+                              setSession((value) => value + 1);
+                            }
+                            setDraft(reviewText);
+                            setError("");
+                          },
+                    }
+                  : undefined
+              }
+              notice={
+                <>
+                  {error && (
+                    <div role="alert">
+                      {error}
+                      {file && (
+                        <button
+                          onClick={() => void run(() => open(file, true))}
+                        >
+                          Reload from disk…
+                        </button>
+                      )}
+                      <button onClick={clearErrors}>Dismiss</button>
+                    </div>
+                  )}
+                </>
+              }
+              searchAction={
+                <button
+                  aria-label="Search locations"
+                  title="Search locations (⇧⌘F) · Find files (⌘P)"
+                  aria-keyshortcuts="Shift+Meta+F"
+                  aria-haspopup="dialog"
+                  onClick={() => setSearch("search")}
                 >
-                  {saving
-                    ? ""
-                    : dirty
-                      ? "Unsaved"
-                      : file
-                        ? (gitStatus ?? "Saved")
-                        : ""}
-                </span>
-                {showPublish && projectFile && (
-                  <button
-                    className="md-publish-button"
-                    aria-haspopup="dialog"
-                    title="See what will be shared before publishing"
-                    onClick={() => sync(projectFile.root)}
+                  <FileSearch />
+                  {narrow && <span>Search locations</span>}
+                </button>
+              }
+              saveActions={
+                <>
+                  {!narrow && agentActions}
+                  <span
+                    className="md-save-status"
+                    aria-live="polite"
+                    data-unsaved={dirty && !saving}
+                    data-git={!dirty && !saving ? gitStatus : undefined}
                   >
-                    Publish
-                  </button>
-                )}
-                {!showPublish && (dirty || saving) && (
+                    {saving
+                      ? ""
+                      : dirty
+                        ? "Unsaved"
+                        : file
+                          ? (gitStatus ?? "Saved")
+                          : ""}
+                  </span>
+                  {showPublish && projectFile && (
+                    <button
+                      className="md-publish-button"
+                      aria-haspopup="dialog"
+                      title="See what will be shared before publishing"
+                      onClick={() => sync(projectFile.root)}
+                    >
+                      Publish
+                    </button>
+                  )}
+                  {!showPublish && (dirty || saving) && (
+                    <button
+                      className="md-save"
+                      disabled={saving}
+                      title="Save (⌘S)"
+                      aria-keyshortcuts="Meta+S"
+                      onClick={() => void run(save, true)}
+                    >
+                      {saving ? "Saving…" : "Save"}
+                    </button>
+                  )}
+                </>
+              }
+              actions={{
+                newCsv: () => newDocument(true),
+                saveAs: () => void run(() => save("save-as"), true),
+                settings: () => setSettings("Editor"),
+                focus: workspace.writingFocus,
+                toggleFocus: () =>
+                  update({
+                    writingFocus: workspace.writingFocus ? "" : "Dim others",
+                  }),
+                exitFocus: () => update({ writingFocus: "" }),
+                narrow,
+                save: dirty && showPublish && (
                   <button
-                    className="md-save"
-                    disabled={saving}
-                    title="Save (⌘S)"
+                    title="Save on this device (⌘S)"
                     aria-keyshortcuts="Meta+S"
                     onClick={() => void run(save, true)}
                   >
-                    {saving ? "Saving…" : "Save"}
+                    <Save /> Save
                   </button>
-                )}
-              </>
-            }
-            actions={{
-              newCsv: () => newDocument(true),
-              saveAs: () => void run(() => save("save-as"), true),
-              settings: () => setSettings("Editor"),
-              focus: workspace.writingFocus,
-              exitFocus: () => update({ writingFocus: "" }),
-              narrow,
-              save: dirty && showPublish && (
-                <button
-                  title="Save on this device (⌘S)"
-                  aria-keyshortcuts="Meta+S"
-                  onClick={() => void run(save, true)}
-                >
-                  <Save /> Save
-                </button>
-              ),
-              pinned: file && isPinned(file),
-              pin: file ? () => togglePin(file) : undefined,
-              reload: file ? () => void run(() => open(file, true)) : undefined,
-              extra: !sidebar && viewport < 760 && updateButton,
-            }}
-            fileActions={
-              <>
-                {narrow && agentActions}
-                <button
-                  onClick={toggleWindow}
-                  title="Toggle small window (⇧⌘K)"
-                >
-                  {small ? <Maximize2 /> : <Minimize2 />}
-                  {small ? "Return to full window" : "Open in small window"}
-                </button>
-                {repository && (
+                ),
+                pinned,
+                pin,
+                reload,
+                extra: !sidebar && viewport < 760 && updateButton,
+              }}
+              fileActions={
+                <>
+                  {narrow && agentActions}
                   <button
-                    title="Git versions and team activity"
-                    onClick={() => history()}
+                    onClick={toggleWindow}
+                    title="Toggle small window (⇧⌘K)"
                   >
-                    <GitIcon />
-                    Version history…
+                    {small ? <Maximize2 /> : <Minimize2 />}
+                    {small ? "Return to full window" : "Open in small window"}
                   </button>
-                )}
-                <button onClick={() => setMcp(true)}>
-                  <Plug /> Install MCP…
-                </button>
-                {canShareDraft && !isMdx(name) && (id || !file) && (
-                  <button onClick={sharing.toggle}>
-                    <Share />
-                    {live
-                      ? "Pause MCP for this draft"
-                      : id
-                        ? "Resume MCP for this draft"
-                        : "Share draft with MCP…"}
+                  {repository && (
+                    <button
+                      title="Git versions and team activity"
+                      onClick={() => history()}
+                    >
+                      <GitIcon />
+                      Version history…
+                    </button>
+                  )}
+                  <button onClick={() => setMcp(true)}>
+                    <Plug /> Install MCP…
                   </button>
-                )}
-              </>
-            }
-          />
-        </FileImageLoader.Provider>
+                  {shareable && (
+                    <button onClick={sharing.toggle}>
+                      <Share />
+                      {live
+                        ? "Pause MCP for this draft"
+                        : id
+                          ? "Resume MCP for this draft"
+                          : "Share draft with MCP…"}
+                    </button>
+                  )}
+                </>
+              }
+            />
+          </FileImageLoader.Provider>
+        </DesktopMenu>
       </div>
       {search && (
         <SearchDialog

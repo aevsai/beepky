@@ -3,11 +3,11 @@
 mod commands;
 mod github;
 mod incoming;
+mod menu;
 mod notes;
 mod platform;
 
 use beepky_folders::FolderStore;
-use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -53,100 +53,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             {
                 eprintln!("Global shortcuts unavailable: {error}");
             }
-            let menu = Menu::default(app.handle())?;
-            #[cfg(target_os = "linux")]
-            menu.prepend(&tauri::menu::Submenu::new(app, "File", true)?)?;
-            #[cfg(not(target_os = "macos"))]
-            menu.insert(&tauri::menu::Submenu::new(app, "View", true)?, 2)?;
-            for item in menu.items()? {
-                let MenuItemKind::Submenu(submenu) = item else {
-                    continue;
-                };
-                let action =
-                    |id, title, shortcut| MenuItem::with_id(app, id, title, true, Some(shortcut));
-                let title = submenu.text()?;
-                if (cfg!(target_os = "macos") && title == app.package_info().name)
-                    || (!cfg!(target_os = "macos") && title == "Help")
-                {
-                    submenu.insert(
-                        &MenuItem::with_id(
-                            app,
-                            "check-updates",
-                            "Check for Updates…",
-                            bundled,
-                            None::<&str>,
-                        )?,
-                        1,
-                    )?;
-                }
-                if title == "File" {
-                    submenu.prepend_items(&[
-                        &action("new", "New Document", "CmdOrCtrl+N")?,
-                        &MenuItem::with_id(app, "new-csv", "New CSV", true, None::<&str>)?,
-                        &action("open", "Open File…", "CmdOrCtrl+O")?,
-                        &action("files", "Find File…", "CmdOrCtrl+P")?,
-                        &action("add-location", "Add Location…", "CmdOrCtrl+Shift+O")?,
-                        &PredefinedMenuItem::separator(app)?,
-                        &action("save", "Save", "CmdOrCtrl+S")?,
-                        &action("save-as", "Save As…", "CmdOrCtrl+Shift+S")?,
-                        &PredefinedMenuItem::separator(app)?,
-                    ])?;
-                    #[cfg(target_os = "linux")]
-                    submenu.append(&action("quit", "Quit", "Ctrl+Q")?)?;
-                } else if title == "Edit" {
-                    #[cfg(not(target_os = "macos"))]
-                    submenu.append(&action("settings", "Settings…", "Ctrl+Comma")?)?;
-                    submenu.append_items(&[
-                        &PredefinedMenuItem::separator(app)?,
-                        &action("find", "Find in Document", "CmdOrCtrl+F")?,
-                        &action("search", "Search Locations", "CmdOrCtrl+Shift+F")?,
-                    ])?;
-                } else if title == "View" {
-                    submenu.prepend_items(&[
-                        &action("small-window", "Toggle Small Window", "CmdOrCtrl+Shift+K")?,
-                        &action("sidebar", "Toggle Sidebar", "CmdOrCtrl+E")?,
-                        &action("outline", "Toggle Outline", "CmdOrCtrl+Shift+L")?,
-                    ])?;
-                } else if title == app.package_info().name {
-                    submenu.insert(&action("settings", "Settings…", "CmdOrCtrl+Comma")?, 1)?;
-                }
-            }
-            app.set_menu(menu)?;
+            menu::install(app, bundled)?;
             Ok(())
         })
-        .on_menu_event(|app, event| {
-            let id = event.id().as_ref();
-            if id != "quit"
-                && app
-                    .webview_windows()
-                    .values()
-                    .any(|w| w.label() != "main" && w.is_focused().unwrap_or(false))
-            {
-                return;
-            }
-            if matches!(
-                id,
-                "new"
-                    | "quit"
-                    | "new-csv"
-                    | "open"
-                    | "save"
-                    | "save-as"
-                    | "add-location"
-                    | "sidebar"
-                    | "outline"
-                    | "small-window"
-                    | "settings"
-                    | "check-updates"
-                    | "find"
-                    | "files"
-                    | "search"
-            ) && let Err(error) = app.emit("editor-action", id)
-            {
-                eprintln!("Menu action failed: {error}");
-            }
-        })
+        .on_menu_event(menu::dispatch)
         .invoke_handler(tauri::generate_handler![
+            menu::update_menu,
             notes::open_note,
             notes::note_window,
             notes::capture_shortcut,

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import type { RichEditorInstance as Editor } from "@beepky/ui/rich-editor";
 import { selectionMarkdown } from "@beepky/ui/editor-selection-menu";
+import { useMenuCommands } from "./desktop-menu";
 import {
   newNote,
   noteText,
@@ -386,6 +387,16 @@ export function SelectionFiles({
       editor.off("selectionUpdate", changed);
     };
   }, [editor]);
+  const canLink =
+    !tools.copyOnly &&
+    !!tools.workspace &&
+    !tools.document.startsWith("draft:") &&
+    !selection?.$from.parent.type.spec.code;
+  useMenuCommands({
+    "copy-file": selection && (() => extraction("copy")),
+    "move-file": selection && !tools.copyOnly && (() => extraction("move")),
+    "extract-link": selection && canLink && (() => extraction("link")),
+  });
   if (!selection) return null;
   function extraction(mode: "copy" | "move" | "link") {
     if (editor.state.selection.empty) return;
@@ -434,15 +445,7 @@ export function SelectionFiles({
         <FileOutput />
         Move to new file…
       </button>
-      <button
-        disabled={
-          tools.copyOnly ||
-          !tools.workspace ||
-          tools.document.startsWith("draft:") ||
-          !!selection.$from.parent.type.spec.code
-        }
-        onClick={() => extraction("link")}
-      >
+      <button disabled={!canLink} onClick={() => extraction("link")}>
         <Link /> Extract and link…
       </button>
     </>

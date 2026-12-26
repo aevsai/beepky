@@ -13,7 +13,7 @@ import {
   editorListConformanceFixtures,
   editorMarkdownConformanceFixture,
 } from "@beepky/ui/editor-markdown-conformance";
-import { invoke } from "@tauri-apps/api/core";
+import type { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import { getVersion } from "@tauri-apps/api/app";
 import { check, type Update } from "@tauri-apps/plugin-updater";
@@ -35,11 +35,16 @@ function gitTrust(cmd: string, args: unknown, ...ids: string[]) {
   if (allow) trusted.add(id);
   else trusted.delete(id);
 }
+const { invoke, updateMenu } = vi.hoisted(() => ({
+  invoke: vi.fn() as typeof tauriInvoke,
+  updateMenu: vi.fn().mockResolvedValue(undefined),
+}));
 let menu: (event: { payload: string }) => void;
 vi.mock("@tauri-apps/api/app", () => ({ getVersion: vi.fn() }));
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: vi.fn(),
+  invoke: (...args: Parameters<typeof tauriInvoke>) =>
+    args[0] === "update_menu" ? updateMenu(args[1]) : invoke(...args),
   isTauri: () => true,
   Channel: class {
     constructor(public onmessage: (message: unknown) => void) {}
@@ -57,6 +62,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 beforeEach(() => {
   trusted.clear();
+  updateMenu.mockClear();
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener() {},
@@ -5144,6 +5150,55 @@ test("Finder opens only the requested document on first launch and Save As requi
   expect(screen.getByTitle("/other/a.md")).toBeTruthy();
 });
 
+test("desktop menus follow the current editor, selection and recent file grants", async () => {
+  const root = { id: "loose", path: "/Notes" };
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ recent: [{ root, path: "A.md" }] }),
+  );
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files") return [];
+    if (cmd === "folder_files") return { content: "Hello", version: "1" };
+    throw Error(cmd);
+  });
+  render(<App />);
+  const send = async (payload: string) => act(async () => menu({ payload }));
+  expect(updateMenu).toHaveBeenCalledWith({ recent: ["/Notes/A.md"] });
+  await send("recent:0");
+  await screen.findByText("Hello");
+  expect(invoke).toHaveBeenCalledWith("folder_files", {
+    id: root.id,
+    path: "A.md",
+    read: true,
+  });
+  const { editor } = screen.getByLabelText("Document text") as HTMLElement & {
+    editor: import("@beepky/ui/rich-editor").RichEditorInstance;
+  };
+  act(() => {
+    editor.commands.setTextSelection({ from: 1, to: 6 });
+  });
+  await send("pin");
+  expect(updateMenu).toHaveBeenCalledWith({
+    items: expect.objectContaining({ pin: "Unpin Document" }),
+  });
+  await send("bold");
+  expect(editor.isActive("bold")).toBe(true);
+  await send("source");
+  expect(screen.getByDisplayValue("**Hello**")).toBeTruthy();
+  expect(updateMenu).toHaveBeenCalledWith({
+    items: expect.objectContaining({ bold: null }),
+  });
+  await send("reload");
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(screen.getByDisplayValue("**Hello**")).toBeTruthy();
+  vi.mocked(confirm).mockResolvedValueOnce(true);
+  await send("new-csv");
+  await send("metadata");
+  expect(screen.queryByRole("dialog", { name: "Metadata" })).toBeNull();
+  await send("source");
+  expect(screen.getByLabelText("CSV source")).toBeTruthy();
+});
+
 test("Find searches the live draft across marks, wraps in both directions and keeps Source offsets", async () => {
   vi.mocked(invoke).mockResolvedValue([]);
   render(<App />);
@@ -5171,6 +5226,10 @@ test("Find searches the live draft across marks, wraps in both directions and ke
       .join("");
   expect(active()).toBe("Hello world");
   expect(screen.getByRole("status").textContent).toBe("1/2");
+  act(() => menu({ payload: "find-next" }));
+  expect(active()).toBe("Hello WORLD");
+  act(() => menu({ payload: "find-previous" }));
+  expect(active()).toBe("Hello world");
   fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
   expect(active()).toBe("Hello WORLD");
   expect(document.activeElement).toBe(input);

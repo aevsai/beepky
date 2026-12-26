@@ -7,6 +7,16 @@ import {
   SelectionMenu,
 } from "@beepky/ui/editor-selection-menu";
 import type { RichEditorInstance } from "@beepky/ui/rich-editor";
+import { useMenuCommands } from "./desktop-menu";
+
+export function insertTable(editor: RichEditorInstance) {
+  if (!editor.isActive("table"))
+    editor
+      .chain()
+      .focus()
+      .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+      .run();
+}
 
 export function Formatting({
   editor,
@@ -44,6 +54,37 @@ export function Formatting({
     surface.addEventListener("keydown", copy);
     return () => surface.removeEventListener("keydown", copy);
   }, [editor]);
+  function showAuthors() {
+    const { from, to } = editor.state.selection;
+    authors?.(editor.state.doc.textBetween(from, to, "\n"));
+  }
+  const selected = !editor.state.selection.empty;
+  const format =
+    !editor.state.selection.$from.parent.type.spec.code &&
+    !editor.isActive("inlineMath") &&
+    !editor.isActive("blockMath");
+  const chain = () => editor.chain().focus();
+  useMenuCommands({
+    bold: format && (() => chain().toggleBold().run()),
+    italic: format && (() => chain().toggleItalic().run()),
+    strike: format && (() => chain().toggleStrike().run()),
+    code: format && (() => chain().toggleCode().run()),
+    paragraph: format && (() => chain().setParagraph().run()),
+    "heading-1": format && (() => chain().toggleHeading({ level: 1 }).run()),
+    "heading-2": format && (() => chain().toggleHeading({ level: 2 }).run()),
+    "heading-3": format && (() => chain().toggleHeading({ level: 3 }).run()),
+    "bullet-list": format && (() => chain().toggleBulletList().run()),
+    "ordered-list": format && (() => chain().toggleOrderedList().run()),
+    "task-list": format && (() => chain().toggleTaskList().run()),
+    quote: format && (() => chain().toggleBlockquote().run()),
+    "code-block": () => chain().toggleCodeBlock().run(),
+    table: format && !editor.isActive("table") && (() => insertTable(editor)),
+    "copy-markdown":
+      selected &&
+      (() => void copySelectionMarkdown(editor.view).catch(console.error)),
+    "margin-note": selected && sticky,
+    authors: selected && authors && showAuthors,
+  });
   return (
     <>
       <SelectionMenu editor={editor}>
@@ -60,10 +101,7 @@ export function Formatting({
           <button
             title="Who wrote this?"
             aria-label="Who wrote this?"
-            onClick={() => {
-              const { from, to } = editor.state.selection;
-              authors(editor.state.doc.textBetween(from, to, "\n"));
-            }}
+            onClick={showAuthors}
           >
             <UserRoundSearch />
           </button>

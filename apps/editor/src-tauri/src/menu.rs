@@ -1,0 +1,340 @@
+use std::collections::HashMap;
+use tauri::menu::{
+    AboutMetadata, HELP_SUBMENU_ID, Menu, MenuEvent, MenuItem, Submenu, SubmenuBuilder,
+    WINDOW_SUBMENU_ID,
+};
+use tauri::{App, AppHandle, Emitter, Manager, State, WebviewWindow, Wry};
+
+pub struct EditorMenu {
+    items: HashMap<String, MenuItem<Wry>>,
+    recent: Submenu<Wry>,
+}
+
+pub fn install(app: &App, bundled: bool) -> tauri::Result<()> {
+    let menu = Menu::new(app)?;
+    let about = AboutMetadata {
+        name: Some(app.package_info().name.clone()),
+        version: Some(app.package_info().version.to_string()),
+        copyright: app.config().bundle.copyright.clone(),
+        authors: app.config().bundle.publisher.clone().map(|p| vec![p]),
+        ..Default::default()
+    };
+    let action = |id: &str, title: &str, key: &str| {
+        MenuItem::with_id(app, format!("editor:{id}"), title, true, Some(key))
+    };
+    let settings = action("settings", "Settings…", "CmdOrCtrl+Comma")?;
+    let updates = MenuItem::with_id(
+        app,
+        "editor:check-updates",
+        "Check for Updates…",
+        bundled,
+        None::<&str>,
+    )?;
+    #[cfg(target_os = "macos")]
+    menu.append(
+        &SubmenuBuilder::new(app, &app.package_info().name)
+            .about(Some(about))
+            .item(&updates)
+            .separator()
+            .item(&settings)
+            .separator()
+            .services()
+            .separator()
+            .hide()
+            .hide_others()
+            .show_all()
+            .separator()
+            .quit()
+            .build()?,
+    )?;
+
+    // Contextual items stay disabled until their React controls are mounted.
+    let mut items = HashMap::new();
+    let mut control = |id: &str, title: &str, key: Option<&str>| -> tauri::Result<_> {
+        let item = MenuItem::with_id(app, format!("editor:{id}"), title, false, key)?;
+        items.insert(id.to_owned(), item.clone());
+        Ok(item)
+    };
+    let recent = Submenu::new(app, "Open Recent", false)?;
+    let mcp = SubmenuBuilder::new(app, "MCP").text("editor:mcp", "Install MCP…");
+    #[cfg(unix)]
+    let mcp = mcp.item(&control("share-draft", "Toggle Draft Sharing", None)?);
+    let file = SubmenuBuilder::new(app, "File")
+        .item(&action("new", "New Document", "CmdOrCtrl+N")?)
+        .item(&action("new-csv", "New CSV", "CmdOrCtrl+Shift+N")?)
+        .separator()
+        .item(&action("open", "Open File…", "CmdOrCtrl+O")?)
+        .item(&recent)
+        .item(&action("files", "Find File…", "CmdOrCtrl+P")?)
+        .item(&action(
+            "add-location",
+            "Add Location…",
+            "CmdOrCtrl+Shift+O",
+        )?)
+        .separator()
+        .item(&action("save", "Save", "CmdOrCtrl+S")?)
+        .item(&action("save-as", "Save As…", "CmdOrCtrl+Shift+S")?)
+        .item(&control("reload", "Reload from Disk…", None)?)
+        .separator()
+        .item(&control("pin", "Pin Document", None)?)
+        .item(&control("page-icon", "Page Icon…", None)?)
+        .item(&control("metadata", "Metadata…", None)?)
+        .item(&control("history", "Version History…", None)?)
+        .item(&control("publish", "Publish…", None)?)
+        .item(&mcp.build()?)
+        .separator();
+    #[cfg(target_os = "linux")]
+    let file = file
+        .item(&action("close", "Close Window", "Ctrl+W")?)
+        .item(&action("quit", "Quit", "Ctrl+Q")?);
+    #[cfg(not(target_os = "linux"))]
+    let file = file.close_window();
+    #[cfg(target_os = "windows")]
+    let file = file.quit();
+    menu.append(&file.build()?)?;
+
+    let edit = SubmenuBuilder::new(app, "Edit");
+    #[cfg(target_os = "macos")]
+    let edit = edit.undo().redo();
+    #[cfg(not(target_os = "macos"))]
+    let edit = edit.item(&action("undo", "Undo", "Ctrl+Z")?).item(&action(
+        "redo",
+        "Redo",
+        if cfg!(windows) {
+            "Ctrl+Y"
+        } else {
+            "Ctrl+Shift+Z"
+        },
+    )?);
+    let edit = edit
+        .separator()
+        .cut()
+        .copy()
+        .item(&control(
+            "copy-markdown",
+            "Copy as Markdown",
+            Some("CmdOrCtrl+Shift+M"),
+        )?)
+        .paste()
+        .select_all()
+        .separator()
+        .item(&control("copy-file", "Copy Selection to New File…", None)?)
+        .item(&control("move-file", "Move Selection to New File…", None)?)
+        .item(&control("extract-link", "Extract and Link…", None)?)
+        .item(&control("authors", "Who Wrote This?", None)?)
+        .separator()
+        .item(&action("find", "Find in Document", "CmdOrCtrl+F")?)
+        .item(&control("find-next", "Find Next", Some("CmdOrCtrl+G"))?)
+        .item(&control(
+            "find-previous",
+            "Find Previous",
+            Some("CmdOrCtrl+Shift+G"),
+        )?)
+        .item(&action("search", "Search Locations…", "CmdOrCtrl+Shift+F")?);
+    #[cfg(not(target_os = "macos"))]
+    let edit = edit.separator().item(&settings);
+    menu.append(&edit.build()?)?;
+
+    menu.append(
+        &SubmenuBuilder::new(app, "Format")
+            .item(&control("bold", "Bold", Some("CmdOrCtrl+B"))?)
+            .item(&control("italic", "Italic", Some("CmdOrCtrl+I"))?)
+            .item(&control(
+                "strike",
+                "Strikethrough",
+                Some("CmdOrCtrl+Shift+X"),
+            )?)
+            .item(&control("code", "Inline Code", None)?)
+            .separator()
+            .item(&control("paragraph", "Paragraph", Some("CmdOrCtrl+Alt+0"))?)
+            .item(&control("heading-1", "Heading 1", Some("CmdOrCtrl+Alt+1"))?)
+            .item(&control("heading-2", "Heading 2", Some("CmdOrCtrl+Alt+2"))?)
+            .item(&control("heading-3", "Heading 3", Some("CmdOrCtrl+Alt+3"))?)
+            .separator()
+            .item(&control(
+                "bullet-list",
+                "Bullet List",
+                Some("CmdOrCtrl+Shift+8"),
+            )?)
+            .item(&control(
+                "ordered-list",
+                "Numbered List",
+                Some("CmdOrCtrl+Shift+7"),
+            )?)
+            .item(&control(
+                "task-list",
+                "Task List",
+                Some("CmdOrCtrl+Shift+9"),
+            )?)
+            .item(&control("quote", "Blockquote", Some("CmdOrCtrl+Shift+B"))?)
+            .item(&control(
+                "code-block",
+                "Code Block",
+                Some("CmdOrCtrl+Alt+C"),
+            )?)
+            .separator()
+            .item(&control("table", "Insert Table", None)?)
+            .build()?,
+    )?;
+
+    let view = SubmenuBuilder::new(app, "View")
+        .item(&action("sidebar", "Toggle Sidebar", "CmdOrCtrl+E")?)
+        .item(&control(
+            "outline",
+            "Toggle Outline",
+            Some("CmdOrCtrl+Shift+L"),
+        )?)
+        .item(&control(
+            "source",
+            "Toggle Source",
+            Some("CmdOrCtrl+Shift+E"),
+        )?)
+        .separator()
+        .item(&control("larger", "Larger Text", Some("CmdOrCtrl+Equal"))?)
+        .item(&control(
+            "smaller",
+            "Smaller Text",
+            Some("CmdOrCtrl+Minus"),
+        )?)
+        .item(&action("standard", "Standard Text Size", "CmdOrCtrl+0")?)
+        .separator()
+        .item(&control("focus", "Toggle Writing Focus", None)?)
+        .separator();
+    #[cfg(target_os = "macos")]
+    let view = view.fullscreen();
+    #[cfg(not(target_os = "macos"))]
+    let view = view.item(&action("fullscreen", "Toggle Full Screen", "F11")?);
+    menu.append(&view.build()?)?;
+
+    menu.append(
+        &SubmenuBuilder::new(app, "Notes")
+            .item(&control("sticky", "Add Sticky", None)?)
+            .item(&control("margin-note", "Add Margin Note", None)?)
+            .text("editor:capture", "Quick Capture…")
+            .separator()
+            .item(&control("stickies", "Toggle Stickies", None)?)
+            .item(&control(
+                "workspace-stickies",
+                "Toggle Workspace Stickies",
+                None,
+            )?)
+            .build()?,
+    )?;
+    let window = SubmenuBuilder::with_id(app, WINDOW_SUBMENU_ID, "Window");
+    #[cfg(target_os = "linux")]
+    let window = window
+        .text("editor:minimize", "Minimize")
+        .text("editor:maximize", "Maximize or Restore");
+    #[cfg(not(target_os = "linux"))]
+    let window = window.minimize().maximize();
+    let window = window.separator().item(&action(
+        "small-window",
+        "Toggle Small Window",
+        "CmdOrCtrl+Shift+K",
+    )?);
+    #[cfg(target_os = "macos")]
+    let window = window
+        .item(&control("agent", "Ask Agent…", None)?)
+        .item(&control("choose-agent", "Choose Another Agent…", None)?)
+        .separator()
+        .bring_all_to_front();
+    menu.append(&window.build()?)?;
+
+    let help = SubmenuBuilder::with_id(app, HELP_SUBMENU_ID, "Help")
+        .text("editor:help", "Beepky Help")
+        .text("editor:welcome", "Welcome to Beepky");
+    #[cfg(not(target_os = "macos"))]
+    let help = help.separator().item(&updates).about(Some(about));
+    menu.append(&help.build()?)?;
+    app.manage(EditorMenu { items, recent });
+    app.set_menu(menu)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn update_menu(
+    window: WebviewWindow,
+    menu: State<'_, EditorMenu>,
+    items: Option<HashMap<String, Option<String>>>,
+    recent: Option<Vec<String>>,
+) -> tauri::Result<()> {
+    if window.label() != "main" {
+        return Ok(());
+    }
+    if let Some(items) = items {
+        for (id, title) in items {
+            if let Some(item) = menu.items.get(&id) {
+                if let Some(text) = title.as_ref().filter(|s| !s.is_empty()) {
+                    item.set_text(text)?;
+                }
+                item.set_enabled(title.is_some())?;
+            }
+        }
+    }
+    if let Some(paths) = recent {
+        let recent = &menu.recent;
+        for item in recent.items()? {
+            recent.remove(&item)?;
+        }
+        recent.set_enabled(!paths.is_empty())?;
+        for (index, path) in paths.iter().take(10).enumerate() {
+            recent.append(&MenuItem::with_id(
+                &window,
+                format!("editor:recent:{index}"),
+                path.replace('&', "&&"),
+                true,
+                None::<&str>,
+            )?)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn dispatch(app: &AppHandle, event: MenuEvent) {
+    let Some(id) = event.id().as_ref().strip_prefix("editor:") else {
+        return;
+    };
+    let focused = app
+        .webview_windows()
+        .into_values()
+        .find(|w| w.is_focused().unwrap_or(false));
+    #[cfg(not(target_os = "macos"))]
+    if let Some(window) = &focused {
+        let result = match id {
+            "fullscreen" => window
+                .is_fullscreen()
+                .and_then(|full| window.set_fullscreen(!full)),
+            "close" => window.close(),
+            "minimize" => window.minimize(),
+            "maximize" => window.is_maximized().and_then(|maximized| {
+                if maximized {
+                    window.unmaximize()
+                } else {
+                    window.maximize()
+                }
+            }),
+            // Tauri has no predefined undo/redo on Windows or Linux. TipTap
+            // owns its history; source, dialogs and stickies use WebView history.
+            "undo" => window.eval(
+                "document.activeElement?.editor?.commands.undo() ?? document.execCommand('undo')",
+            ),
+            "redo" => window.eval(
+                "document.activeElement?.editor?.commands.redo() ?? document.execCommand('redo')",
+            ),
+            _ => return dispatch_editor(app, id, window.label() == "main"),
+        };
+        if let Err(error) = result {
+            eprintln!("Window action failed: {error}");
+        }
+        return;
+    }
+    dispatch_editor(app, id, focused.is_none_or(|w| w.label() == "main"));
+}
+
+fn dispatch_editor(app: &AppHandle, id: &str, main: bool) {
+    if (main || id == "quit")
+        && let Err(error) = app.emit("editor-action", id)
+    {
+        eprintln!("Menu action failed: {error}");
+    }
+}

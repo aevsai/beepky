@@ -41,7 +41,8 @@ import { usePhotoFrames, useWritingFocus } from "./Writing";
 import { FindBar } from "./FindBar";
 import { Metadata } from "./Metadata";
 import { PageIcon, PageIconDialog } from "./PageIcon";
-import { Formatting } from "./Formatting";
+import { Formatting, insertTable } from "./Formatting";
+import { useMenuCommands } from "./desktop-menu";
 import {
   markdownHeadings,
   splitMarkdownFrontmatter,
@@ -325,6 +326,7 @@ type DocumentActions = {
   narrow?: boolean;
   save?: ReactNode;
   focus?: string;
+  toggleFocus?: () => void;
   exitFocus?: () => void;
   newCsv: () => void;
   saveAs: () => void;
@@ -359,7 +361,6 @@ export function DocumentEditor({
   navigation,
   compact = false,
   position,
-  outlineButton,
   outlinePreference,
   findRequest,
   onLink,
@@ -386,7 +387,6 @@ export function DocumentEditor({
   navigation?: ReactNode;
   compact?: boolean;
   position?: { key: string; top: number; save: (top: number) => void };
-  outlineButton?: Ref<HTMLButtonElement>;
   outlinePreference?: { visible: boolean; change: (visible: boolean) => void };
   findRequest?: { query?: string };
   onLink?: (href: string, wiki?: string) => void;
@@ -505,6 +505,46 @@ export function DocumentEditor({
     });
     return () => cancelAnimationFrame(frame);
   }, [jump]);
+  function toggleSource() {
+    if (source) {
+      if (csv) {
+        const next = csvTable(value);
+        setGrid(next);
+        if (next.error) return;
+      } else setRich(richSource(value));
+    }
+    setSource(!source);
+  }
+  function toggleStickies() {
+    notes?.show(notes.scope ? undefined : "Document");
+  }
+  function toggleWorkspaceStickies() {
+    notes?.show(notes.scope === "Workspace" ? "Document" : "Workspace");
+  }
+  useMenuCommands({
+    source: !mdx && [source ? "Return to Editor" : "Show Source", toggleSource],
+    outline: !!contents &&
+      !(writing && focus) && [
+        visible ? "Hide Outline" : "Show Outline",
+        () => setVisible(!visible),
+      ],
+    focus: writing &&
+      actions?.toggleFocus && [
+        focus ? "Exit Writing Focus" : "Enter Writing Focus",
+        actions.toggleFocus,
+      ],
+    metadata: !csv && (() => setInspector("metadata")),
+    "page-icon": !csv && (() => setInspector("icon")),
+    sticky: notes && (() => addSticky.current?.()),
+    stickies: notes && [
+      notes.scope ? "Hide Stickies" : "Show Stickies",
+      toggleStickies,
+    ],
+    "workspace-stickies": !!notes?.workspace && [
+      notes.scope === "Workspace" ? "Document Stickies" : "Workspace Stickies",
+      toggleWorkspaceStickies,
+    ],
+  });
   const menuSearch = compact || actions?.narrow;
   const findButton = (
     <button
@@ -571,7 +611,6 @@ export function DocumentEditor({
             )}
             {contents && !(writing && focus) && (
               <button
-                ref={outlineButton}
                 aria-label={visible ? "Hide outline" : "Show outline"}
                 aria-expanded={visible}
                 aria-controls={outlineId}
@@ -583,17 +622,7 @@ export function DocumentEditor({
               </button>
             )}
             {source && !mdx && (
-              <button
-                title="Return to editor"
-                onClick={() => {
-                  if (csv) {
-                    const next = csvTable(value);
-                    setGrid(next);
-                    if (next.error) return;
-                  } else setRich(richSource(value));
-                  setSource(false);
-                }}
-              >
+              <button title="Return to editor" onClick={toggleSource}>
                 Editor
               </button>
             )}
@@ -620,7 +649,7 @@ export function DocumentEditor({
                 </>
               )}
               {!source && (
-                <button onClick={() => setSource(true)}>
+                <button onClick={toggleSource}>
                   <CodeXml />
                   Source
                 </button>
@@ -643,16 +672,7 @@ export function DocumentEditor({
                 </button>
               )}
               {!source && !csv && editor && (
-                <button
-                  disabled={inTable}
-                  onClick={() =>
-                    editor
-                      .chain()
-                      .focus()
-                      .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-                      .run()
-                  }
-                >
+                <button disabled={inTable} onClick={() => insertTable(editor)}>
                   <Table2 /> Insert table
                 </button>
               )}
@@ -694,24 +714,12 @@ export function DocumentEditor({
               {notes && (
                 <>
                   <hr />
-                  <button
-                    onClick={() =>
-                      notes.show(notes.scope ? undefined : "Document")
-                    }
-                  >
+                  <button onClick={toggleStickies}>
                     {notes.scope ? <EyeOff /> : <Eye />}
                     {notes.scope ? "Hide stickies" : "Show stickies"}
                   </button>
                   {notes.workspace && (
-                    <button
-                      onClick={() =>
-                        notes.show(
-                          notes.scope === "Workspace"
-                            ? "Document"
-                            : "Workspace",
-                        )
-                      }
-                    >
+                    <button onClick={toggleWorkspaceStickies}>
                       {notes.scope === "Workspace" ? (
                         <StickyNote />
                       ) : (

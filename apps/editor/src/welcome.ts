@@ -2,6 +2,11 @@ import { useEffect, useState } from "react";
 import desktop from "../../../docs/Welcome to Beepky.md?raw";
 import mobile from "../../../docs/Welcome to Beepky on iOS.md?raw";
 
+export const desktopWelcome = {
+  name: "Welcome to Beepky.md",
+  content: desktop,
+};
+
 export function useWelcomeNote(platform: "desktop" | "mobile") {
   // Desktop already saves workspace preferences on every launch.
   const [note] = useState(() => {
@@ -11,10 +16,9 @@ export function useWelcomeNote(platform: "desktop" | "mobile") {
     } catch {
       return;
     }
-    return {
-      name: "Welcome to Beepky.md",
-      content: platform === "desktop" ? desktop : mobile,
-    };
+    return platform === "desktop"
+      ? desktopWelcome
+      : { name: "Welcome to Beepky.md", content: mobile };
   });
   useEffect(() => {
     if (platform !== "mobile" || !note) return;

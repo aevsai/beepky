@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { findMatches, highlightMatches } from "@beepky/ui/editor-search";
 import type { RichEditorInstance } from "@beepky/ui/rich-editor";
+import { useMenuCommands } from "./desktop-menu";
 
 export function FindBar({
   request,
@@ -29,6 +30,12 @@ export function FindBar({
   const count = matches.length;
   const position = count ? ((index % count) + count) % count : 0;
   const active = matches[position];
+  const previous = () => setIndex(position - 1);
+  const next = () => setIndex(position + 1);
+  useMenuCommands({
+    "find-next": !!count && next,
+    "find-previous": !!count && previous,
+  });
   useEffect(() => {
     if (request.query !== undefined) {
       setQuery(request.query);
@@ -115,7 +122,7 @@ export function FindBar({
           aria-label="Previous match"
           title="Previous match (⇧Enter)"
           disabled={!count}
-          onClick={() => setIndex(position - 1)}
+          onClick={previous}
         >
           <ChevronUp />
         </button>
@@ -123,7 +130,7 @@ export function FindBar({
           aria-label="Next match"
           title="Next match (Enter)"
           disabled={!count}
-          onClick={() => setIndex(position + 1)}
+          onClick={next}
         >
           <ChevronDown />
         </button>
