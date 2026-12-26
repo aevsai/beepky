@@ -97,7 +97,9 @@ Under `apps/editor/src-tauri/gen/apple/build/`, the simulator build produces `ar
 
 **iPhone Duo** uses the same target. Build with [Xcode 27.1 or later](https://developer.apple.com/iphone-duo/prepare/) for edge-to-edge support and the Duo simulator. The outline switches between a scrollable row and a sidebar as the window resizes. Fold-specific positioning is an enhancement when WebKit exposes viewport segments.
 
-Choose **Library → Add location…** to remember a folder from On My iPhone/iPad, iCloud Drive or another provider that supports folder selection in Files. Browse subfolders and open Markdown, MDX or CSV files (512 KB each). **⋯ → Save** updates the original. If the file changed elsewhere, choose **Reload from Files…** to compare versions. **Open latest** keeps a differing unsaved draft open as a copy. Removing a location forgets access without deleting files.
+Tap the bottom path (**⌘L**) to switch locations, jump to a parent folder or search. **Back** retraces folder and page visits; **⋯ → Open pages** switches documents without closing them. **+** creates a file in the displayed Files folder or beside the open Files document. From an unlinked draft or GitHub, it starts a new unlinked draft.
+
+Choose **Add location…** in the path picker to remember a folder from On My iPhone/iPad, iCloud Drive or another provider that supports folder selection in Files. Browse subfolders and open Markdown, MDX or CSV files (512 KB each). **⋯ → Save** updates the original. If the file changed elsewhere, choose **Reload from Files…** to compare versions. **Open latest** keeps a differing unsaved draft open as a copy. Removing a location forgets access without deleting files.
 
 **⋯ → Save as new file…** writes a linked copy in a connected Files location. Enter a filename or a path under an existing folder, such as `Plans/Trip.md`. Beepky won’t replace an existing file or change the original page’s destination. Beepky checks open Files documents on return and every 15 seconds in the foreground. Clean pages reload automatically. For a conflict, **Compare… → Merge edits…** lets you prepare a new draft against the latest version. You still decide when to save.
 
@@ -111,7 +113,7 @@ With a hardware keyboard, **⌘N** creates a page, **⌘O** imports copies, **�
 
 Tap a location’s icon in Library to set an emoji, choose a PNG, JPEG or WebP logo, or reset it. **⋯ → Settings** changes theme, text size, page width, writing style and focus. Use **Page icon…** for document icons, tap a photo’s frame control, or tap a table cell for wide and focused views. Choose **Library → Quick capture** for a private sticky and **⋯ → Saved stickies…** to see notes by page or location. **Library → Daily file…** opens or creates `YYYY-MM-DD.md` in Files, optionally at launch. See the [desktop and mobile feature audit](docs/editor-parity.md) for shared controls and remaining differences.
 
-Use the chevron to expand a folder without leaving the draft. Tap its name to open its README, or resume a remembered book. Four direct Markdown or MDX pages make a book; CSV files don’t count. The book’s chapters and sections appear in Library, separate from the open-page arrows. Expansion choices, the last book page and reading offsets for recent Markdown pages persist locally.
+In Library, use the chevron to expand a folder without leaving the draft. Tap its name to open its README, or resume a remembered book. Four direct Markdown or MDX pages make a book; CSV files don’t count. The book’s chapters and sections appear in Library, separate from Open pages. Expansion choices, the last book page and reading offsets for recent Markdown pages persist locally.
 
 **Documentation view** shows frontmatter or heading titles, falling back to cleaned filenames. Mobile requests just the first 4 KiB for visible labels. **Hide folders without Markdown, MDX or CSV files** also compacts single-child folders. This filter starts off on mobile: extra scans can cost provider requests. Each filtered listing probes up to 64 Files folders or 8 GitHub folders. Unchecked branches stay visible with a partial-results notice. Use **Refresh locations** to update listings and titles.
 
@@ -127,7 +129,7 @@ For a GitHub file, **⋯ → Version history…** lists up to 80 commits at that
 
 **Pull latest file…** compares the draft with one remote file. **Review and push… → Commit and push** publishes it directly to the connected branch. You can include other edited files on that branch in the same commit (up to 32 files). GitHub checks the original file versions; permissions, protected branches and conflicts can block the commit. **Save copy** never publishes. This is not a local clone or offline commit. Mobile doesn’t run desktop Git, stdio MCP or updater services.
 
-The Library opens as a drawer on narrow screens. At 600 points and wider it sits beside the editor. The Duo book layout starts at 30/70; drag the divider up to 60/40, or double-tap it to reset. Smaller windows reserve at least 360 points for the editor.
+**⋯ → Library** opens a drawer on narrow screens. At 600 points and wider it sits beside the editor. The Duo book layout starts at 30/70; drag the divider up to 60/40, or double-tap it to reset. Smaller windows reserve at least 360 points for the editor.
 
 **Remote MCP:** Use **⋯ → Connect assistant…** to share one open mobile draft with an OAuth-capable MCP client. The [mobile relay guide](apps/relay/README.md) covers pairing, permissions, local testing and deployment. The relay is a separate Worker; building the app or website doesn’t publish it.
 

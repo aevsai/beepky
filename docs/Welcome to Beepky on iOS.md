@@ -8,7 +8,7 @@
 - [ ] Weigh out 18 g of beans.
 - [ ] Put on your favorite song.
 
-Check a box or replace the coffee with your favorite. Choose **⋯ → Source** to see what changed, then **Editor** to come back.
+Check a box or replace the coffee with your favorite. Choose **⋯ → Source** to see what changed, then **⋯ → Editor** to come back.
 
 ## 🎨 Sketch the steps
 
@@ -41,23 +41,27 @@ Beepky highlights the code without running it.
 
 ## 📝 Write your own note
 
-Choose **Library → New document** for a blank page. Your other drafts stay open. You can also use **⋯ → New document** or choose **⋯ → Open files…** to import copies of Markdown or CSV files.
+Tap **+** at the bottom of this page for a blank draft. Use **⋯ → Open pages** to switch between drafts, or **⋯ → Open files…** to import copies of Markdown or CSV files.
+
+Tap the bottom path to search, jump to a parent folder or switch locations. **Back** retraces your visits without closing pages. Find the full Library under **⋯ → Library** or in the sidebar on larger screens.
 
 Your originals stay untouched. Edited drafts recover as private copies on this device after a restart. Recovery never updates an original or pushes to GitHub.
 
 In Files, tap **Beepky** in the document preview to open a copy. Choose **⋯ → Save copy** before quitting to keep your edits. **⋯ → Share a copy…** sends your draft through the iOS share sheet without marking it saved.
 
-With a keyboard, use **⌘N** for a new page, **⌘O** to open files, **⌘E** for Library, **⌘F** to find text and **⌘P** to find a file. **⌘S** updates a linked Files document or opens Save copy for other pages. It never pushes to GitHub.
+With a keyboard, use **⌘N** for a new page, **⌘O** to open files, **⌘E** for Library, **⌘L** for locations, **⌘F** to find text and **⌘P** to find a file. **⌘S** updates a linked Files document or opens Save copy for other pages. It never pushes to GitHub.
 
 ## 📂 Working on a desktop too?
 
-Choose **Library → Add location…** to remember a folder from iCloud Drive or another provider that supports folder access in Files. Open a document from that folder and choose **⋯ → Save** to update the original. If the provider doesn’t allow it, use **Save copy** instead.
+Tap the bottom path and choose **Add location…** to remember a folder from iCloud Drive or another provider that supports folder access in Files. Open a document from that folder and choose **⋯ → Save** to update the original. If the provider doesn’t allow it, use **Save copy** instead.
+
+In a Files folder, **+** creates a document there. In an open Files document, **+** creates one in the same folder. Enter a name and tap **Create file**. Beepky adds `.md` if you leave off the extension. Choose **⋯ → New unlinked draft** to write without picking a folder.
 
 Choose **⋯ → Save as new file…** for a linked copy in an existing Files folder, such as `Plans/Trip.md`. The original page stays open. If another app changes the file, use **Reload from Files…** to compare versions.
 
 Choose **Library → Search locations…** for filenames and paths, or switch to **Text** for saved text in Files or GitHub. Choose **Search next files** to continue a branch search. **Find in document** searches your current draft. Links and local images resolve inside the connected folder or repository.
 
-Tap a chevron to browse without switching pages. Tap a folder name to open its README or resume a book. Folders with four or more Markdown pages get a chapter list in Library. Beside **Locations**, tap the book for page titles or the filter to hide empty folders.
+In Library, tap a chevron to browse without switching pages. Tap a folder name to open its README or resume a book. Folders with four or more Markdown pages get a chapter list in Library. Beside **Locations**, tap the book for page titles or the filter to hide empty folders.
 
 Tap the **icon next to a location** to set an emoji or choose a logo. Choose **⋯ → Settings** for writing styles, focus, colors and layout. Choose **⋯ → Page icon…** for a document icon. Tap a photo to find its frame control or tap a table cell for **Wide table** and **Focus table**.
 

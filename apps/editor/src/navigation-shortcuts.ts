@@ -51,7 +51,9 @@ function navigationRows(workspace: HTMLElement) {
       continue;
     const panel =
       button.closest(".md-library") ??
-      button.closest(".md-sidebar-scroll, .md-docs nav, .md-outline");
+      button.closest(
+        ".md-sidebar-scroll, .md-docs nav, .md-outline, .md-folder-contents",
+      );
     if (!panel) continue;
     const row = button.getBoundingClientRect();
     const bounds = panel.getBoundingClientRect();
@@ -126,7 +128,9 @@ function navigationShortcuts(
     numbered.forEach((row, index) => {
       const rect = row.getBoundingClientRect();
       const hint = document.createElement("kbd");
-      const sidebar = row.closest(".md-locations, .md-library");
+      const sidebar = row.closest(
+        ".md-locations, .md-library, .md-folder-contents",
+      );
       const x = sidebar
         ? 2
         : row.closest(".md-outline")
@@ -189,7 +193,7 @@ function navigationShortcuts(
     } else if (letter === "e" || (mobile && /^[a-z,]$/.test(letter))) {
       const chord = `${event.shiftKey ? "Shift+" : ""}Meta+${letter.toUpperCase()}`;
       button = scope().querySelector<HTMLButtonElement>(
-        `button[aria-keyshortcuts~="${chord}"]`,
+        `button[aria-keyshortcuts~="${chord}"]:not(.md-editor-view[hidden] *)`,
       );
     }
     if (!button) return hide();

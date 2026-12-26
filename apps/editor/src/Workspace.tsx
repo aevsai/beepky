@@ -846,7 +846,7 @@ function folderReadme(listing: Listing) {
   }
 }
 
-function orderedEntries(listing: Listing, docs: boolean) {
+export function orderedEntries(listing: Listing, docs: boolean) {
   const priority = (entry: Listing["entries"][number]) =>
     docs
       ? Number(entry.directory || !landingPage.test(basename(entry.path)))
@@ -1249,6 +1249,7 @@ type Navigation = {
   savedIcon?: (id: string) => ReactNode;
   fileIcon?: (path: string) => ReactNode;
   mobileRoot?: (id: string) => { name: string; account?: string } | undefined;
+  browse?: (folder: Target) => void;
   disclosure: ReturnType<typeof useWorkspace>["disclosure"];
   clearReveal?: () => void;
   reconnect?: (root: Location) => void;
@@ -1656,6 +1657,7 @@ function Branch({
     visit.current = false;
     const page = folderReadme(result);
     if (page) nav.open({ root, path: page, listing: result });
+    else nav.browse?.({ root, path });
   });
   const docs = nav.docs;
   const hideEmpty = nav.hideEmpty;
@@ -1692,7 +1694,8 @@ function Branch({
   }
   function activate() {
     if (resume) return resume(root, saved);
-    if (expanded && nameToggles) return toggle();
+    if (expanded && nameToggles)
+      return nav.browse ? nav.browse({ root, path }) : toggle();
     setExpanded(key, true);
     if (expanded && readme) nav.open({ root, path: readme, listing });
     else {
@@ -1728,7 +1731,7 @@ function Branch({
         data-nav-item=""
         aria-current={book ? "location" : selected ? "page" : undefined}
         title={folder}
-        aria-expanded={nameToggles ? expanded : undefined}
+        aria-expanded={nameToggles && !nav.browse ? expanded : undefined}
         onClick={activate}
       >
         {!icon &&

@@ -1380,6 +1380,90 @@ test("mobile search stops stale scans and reports incomplete results instead of 
   expect(invoke).toHaveBeenCalledTimes(8);
 });
 
+test("the phone location bar browses, creates siblings, and returns to a draft without saving it", async () => {
+  vi.stubGlobal("innerWidth", 390);
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_documents") return noIncoming;
+    const { action, path } = (
+      args as { request: { action: string; path: string[] } }
+    ).request;
+    if (action === "locations")
+      return {
+        entries: [
+          { id: "other", name: "Other" },
+          { id: "files", name: "Notes" },
+          { id: "repo", name: "team/docs", branch: "main" },
+        ],
+      };
+    if (action === "list" && !path.length)
+      return { entries: [{ name: "Plans", directory: true }] };
+    if (action === "create" || action === "version") return { version: "one" };
+    if (action === "save") return { version: "two" };
+    return { entries: [] };
+  });
+  render(<MobileEditor />);
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "Private draft" },
+  });
+  const go = () => {
+    fireEvent.click(screen.getByLabelText("Go to"));
+    return within(screen.getByRole("dialog", { name: "Go to" }));
+  };
+  fireEvent.click(await go().findByRole("button", { name: "Notes" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Plans" }));
+  fireEvent.keyDown(window, { key: "s", metaKey: true });
+  expect(invoke).not.toHaveBeenCalledWith("export_document", expect.anything());
+  fireEvent.click(screen.getByLabelText("New document"));
+  expect(screen.getByText("Notes / Plans")).toBeTruthy();
+  const field = screen.getByLabelText("Filename");
+  fireEvent.change(field, { target: { value: "../Trip.md" } });
+  fireEvent.click(screen.getByText("Create file"));
+  await screen.findByText(/without slashes/);
+  fireEvent.change(field, { target: { value: "Trip" } });
+  fireEvent.click(screen.getByText("Create file"));
+  await screen.findByRole("region", { name: "Trip.md" });
+  const target = { id: "files", path: ["Plans", "Trip.md"] };
+  expect(invoke).toHaveBeenCalledWith("mobile_location", {
+    request: { ...target, action: "create", content: "" },
+  });
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "Itinerary" },
+  });
+  await act(async () => fireEvent.click(screen.getByText("Save")));
+  expect(invoke).toHaveBeenCalledWith("mobile_location", {
+    request: {
+      ...target,
+      action: "save",
+      content: "Itinerary",
+      version: "one",
+    },
+  });
+  fireEvent.click(screen.getByLabelText("New document"));
+  expect(screen.getByText("Notes / Plans")).toBeTruthy();
+  fireEvent.click(
+    within(screen.getByRole("dialog", { name: "New document" })).getByText(
+      "Cancel",
+    ),
+  );
+  fireEvent.click(go().getByRole("button", { name: "Other" }));
+  await screen.findByRole("heading", { name: "Other" });
+  const back = () => fireEvent.click(screen.getByLabelText("Back"));
+  back();
+  expect(screen.getByDisplayValue("Itinerary")).toBeTruthy();
+  fireEvent.click(go().getByText("Plans"));
+  await screen.findByRole("heading", { name: "Plans" });
+  back();
+  back();
+  await screen.findByRole("heading", { name: "Plans" });
+  back();
+  await screen.findByRole("heading", { name: "Notes" });
+  back();
+  await screen.findByText("Private draft");
+  expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
+});
+
 test("mobile creates a linked copy without overwriting or retargeting the draft and detects external changes", async () => {
   const root = { id: "files", name: "Notes" };
   const original = "My unsaved draft";
@@ -1588,7 +1672,7 @@ test("mobile Library limits GitHub scans and isolates cached titles by location"
   expect(invoke).toHaveBeenCalledTimes(11);
 });
 
-test("iPhone opens README only on a name tap; breadcrumbs and refresh just reveal the tree", async () => {
+test("iPhone browses GitHub folders without reopening README or writing to the branch", async () => {
   vi.stubGlobal("innerWidth", 390);
   const root = { id: "repo", name: "org/docs", branch: "main" };
   const entry = { name: "README.md", directory: false };
@@ -1610,14 +1694,18 @@ test("iPhone opens README only on a name tap; breadcrumbs and refresh just revea
   fireEvent.click(screen.getByText("Source"));
   const draft = screen.getByLabelText("Markdown source");
   fireEvent.change(draft, { target: { value: "Unsaved README" } });
+  fireEvent.click(screen.getByLabelText("Go to"));
   fireEvent.click(
-    within(document.getElementById("mobile-folders")!).getByText(
-      "org/docs · main",
-    ),
+    within(screen.getByLabelText("Current path")).getByText("org/docs · main"),
   );
-  fireEvent.click(await screen.findByLabelText("Refresh locations"));
-  await waitFor(() => expect(invoke).toHaveBeenCalledTimes(5));
+  fireEvent.click(await screen.findByText("Refresh folder"));
+  await screen.findByRole("button", { name: "README.md" });
+  expect(invoke).toHaveBeenCalledTimes(5);
+  fireEvent.click(screen.getByLabelText("Back"));
   expect(screen.getByDisplayValue("Unsaved README")).toBe(draft);
+  await act(async () => fireEvent.click(screen.getByLabelText("New document")));
+  expect(screen.getByRole("region", { name: "Untitled.md" })).toBeTruthy();
+  expect(invoke).toHaveBeenCalledTimes(5);
 });
 
 test("mobile MCP restricts access to one page and checks permissions and revisions", async () => {
@@ -3018,7 +3106,7 @@ test.each(shells)(
       content.replace("Old", "Night ferry").replace("Original", "New Original"),
     );
     fireEvent.click(screen.getByText("Source"));
-    expect(screen.getByText("Editor").closest("[popover]")).toBeNull();
+    expect(!!screen.getByText("Editor").closest("[popover]")).toBe(!desktop);
     fireEvent.click(screen.getByText("Metadata…"));
     fireEvent.click(screen.getByText("Edit YAML"));
     fireEvent.change(screen.getByLabelText("YAML frontmatter"), {

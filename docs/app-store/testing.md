@@ -9,7 +9,7 @@ Beepky is a Markdown and CSV editor for the files you already have. Open a folde
 Start with the welcome note. Check a box, tap ⋯ → Source and look for [x]. Return to Editor. Under “Sketch the steps,” tap Show code, change Enjoy to Share, then tap Show diagram. The last box should say Share.
 
 1. In Files, create an empty folder called Beepky Test. Use ⋯ → Save copy to put the note there. In Beepky, open the Library and select Add location… (or + beside Locations) to connect that folder. Open the saved file from the folder, edit it and tap ⋯ → Save. Close and reopen the file to check the change. Repeat offline with a file stored on the device.
-2. Use Save as new file… to make three more .md pages with different headings in that folder. Tap the folder name. Check that you can switch chapters and jump to a heading. Use the search icon at the top of the Library, then Text, to find a phrase you saved. Find in document should also find an unsaved edit.
+2. Use + to make three more .md pages with different headings in that folder. Tap the bottom path, jump up a folder and use Back to return. Switch locations with an unsaved edit and verify that the draft stays open. In Library, tap the folder name. Check that you can switch chapters and jump to a heading. Use the search icon at the top of the Library, then Text, to find a phrase you saved. Find in document should also find an unsaved edit.
 3. Choose ⋯ → New CSV. Enter a value containing a comma, such as Bay, east. Switch to Source and back. The value should stay in one cell. Save a copy and reopen it.
 4. Open a test file with Open files… and edit the imported copy. Check that the original stays unchanged. Save any drafts you want to keep before quitting.
 5. Rotate, show and hide the keyboard, and switch between light and dark palettes. On iPad, resize the window. On iPhone Duo, fold and unfold mid-edit. Check that the same draft stays open and the Library, toolbar and Save action remain reachable.
@@ -20,9 +20,9 @@ Send feedback through TestFlight. Include device, OS, build, file type and provi
 
 ## App Review notes
 
-No Beepky account, purchase or sign-in is required for the editor. The first launch opens an editable sample. On subsequent launches, tap ⋯ → New document and enter a heading and a line of text, or use ⋯ → New CSV.
+No Beepky account, purchase or sign-in is required for the editor. The first launch opens an editable sample. On subsequent launches, tap ⋯ → New unlinked draft and enter a heading and a line of text, or use ⋯ → New CSV.
 
-Local editing: Check a task in the welcome note. Choose ⋯ → Source, then Editor. Use ⋯ → Save copy to export to a new folder in Files. Choose ⋯ → Add location… and select that folder. Open the file through the location, change it and choose ⋯ → Save. This updates the original. Open files… instead imports a separate copy. Unsaved edits recover as separate local drafts after relaunch. The sample data in the product images is illustrative, not preinstalled.
+Local editing: Check a task in the welcome note. Choose ⋯ → Source, then ⋯ → Editor. Use ⋯ → Save copy to export to a new folder in Files. Choose ⋯ → Add location… and select that folder. Open the file through the location, change it and choose ⋯ → Save. This updates the original. Open files… instead imports a separate copy. Unsaved edits recover as separate local drafts after relaunch. The sample data in the product images is illustrative, not preinstalled.
 
 GitHub (optional, online): ⋯ → Add GitHub repository… → Public repository · read only → aevsai/beepky → Choose branch → main. Open README.md. Choose ⋯ → Version history…, select a version and compare it with the draft. No sign-in is required for this path. Restore as draft does not publish. Writing or posting reviews requires a GitHub account with permission for the chosen repository. Review and push… shows a diff and can include other edited files from that branch; Commit and push publishes the selected changes. Do not publish to the example repository.
 

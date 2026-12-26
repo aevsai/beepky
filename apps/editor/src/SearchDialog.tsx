@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Check, ChevronDown, Folders, Search, X } from "lucide-react";
 import { LocationIcon } from "@beepky/ui/location-icon";
 import { findMatches } from "@beepky/ui/editor-search";
@@ -39,6 +45,7 @@ function matchedText(text: string, query: string) {
 export function SearchDialog({
   locations,
   current,
+  home,
   mode,
   source = desktopLibrary,
   wikiFrom,
@@ -49,6 +56,7 @@ export function SearchDialog({
 }: {
   locations: Root[];
   current?: string;
+  home?: ReactNode;
   mode: SearchMode;
   source?: LibrarySource;
   wikiFrom?: string;
@@ -107,9 +115,10 @@ export function SearchDialog({
   }, []);
   useEffect(() => {
     setScope(initialScope);
+    if (home) return;
     input.current?.focus();
     input.current?.select();
-  }, [files, initialScope]);
+  }, [files, initialScope, !!home]);
   useEffect(() => {
     if (!query) {
       setResults(undefined);
@@ -206,7 +215,8 @@ export function SearchDialog({
     <dialog
       ref={dialog}
       className="md-search-dialog"
-      aria-label="Search workspace"
+      data-go={home ? "" : undefined}
+      aria-label={home ? "Go to" : "Search workspace"}
       onCancel={(event) => {
         event.preventDefault();
         close();
@@ -241,6 +251,14 @@ export function SearchDialog({
       }}
     >
       <div className="md-search-panel">
+        {home && (
+          <div className="md-go-title">
+            <strong>Go to</strong>
+            <button aria-label="Close navigation" onClick={close}>
+              <X />
+            </button>
+          </div>
+        )}
         <div className="md-search-input">
           <Search />
           <input
@@ -250,7 +268,13 @@ export function SearchDialog({
             autoCorrect="off"
             spellCheck={false}
             aria-label={files ? "Find files" : "Search locations"}
-            placeholder={files ? "Find files by name or path" : "Search text"}
+            placeholder={
+              home
+                ? "Search all locations"
+                : files
+                  ? "Find files by name or path"
+                  : "Search text"
+            }
             maxLength={512}
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -259,11 +283,18 @@ export function SearchDialog({
               count && !pending ? `md-result-${index}` : undefined
             }
           />
-          <button aria-label="Close search" title="Close (Esc)" onClick={close}>
-            <X />
-          </button>
+          {!home && (
+            <button
+              aria-label="Close search"
+              title="Close (Esc)"
+              onClick={close}
+            >
+              <X />
+            </button>
+          )}
         </div>
-        <div className="md-search-options">
+        {home && !query && <div className="md-go-list">{home}</div>}
+        <div className="md-search-options" hidden={!!home && !query}>
           <button
             aria-label="Find files"
             title="Find files (⌘P)"
@@ -341,6 +372,7 @@ export function SearchDialog({
         </div>
         <div
           className="md-search-results"
+          hidden={!!home && !query}
           ref={list}
           id="md-search-results"
           role="listbox"

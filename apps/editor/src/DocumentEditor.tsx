@@ -383,7 +383,7 @@ export function DocumentEditor({
   title?: string;
   notice?: ReactNode;
   review?: Review;
-  breadcrumbs?: ReactNode;
+  breadcrumbs?: ReactNode | ((menuId: string) => ReactNode);
   navigation?: ReactNode;
   compact?: boolean;
   position?: { key: string; top: number; save: (top: number) => void };
@@ -435,11 +435,13 @@ export function DocumentEditor({
         : area
       : editor?.view.dom.closest<HTMLElement>(".md-prose");
     if (!panel) return;
+    const mobilePage = compact && !source ? page.current : null;
     // Source hands scrolling to the page while margin notes are visible.
     const bookmark = source && !mdx ? undefined : position;
     let top =
       sourceTop.current ?? (!jump && !findRequest ? bookmark?.top : 0) ?? 0;
     if (top > 0) panel.scrollTop = top;
+    let last = top;
     let timer: number | undefined;
     const flush = () => {
       if (timer === undefined) return;
@@ -454,6 +456,10 @@ export function DocumentEditor({
       )
         return;
       top = Math.max(0, Math.round(panel.scrollTop));
+      if (mobilePage && (top === 0 || Math.abs(top - last) > 24)) {
+        mobilePage.toggleAttribute("data-reading", top > 72 && top > last);
+        last = top;
+      }
       if (source) sourceTop.current = top;
       if (!bookmark) return;
       window.clearTimeout(timer);
@@ -462,12 +468,13 @@ export function DocumentEditor({
     panel.addEventListener("scroll", moved);
     document.addEventListener("visibilitychange", flush);
     return () => {
+      mobilePage?.removeAttribute("data-reading");
       panel.removeEventListener("scroll", moved);
       document.removeEventListener("visibilitychange", flush);
       flush();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- never reapply the position while reading.
-  }, [position?.key, editor, area, csv, mdx, source, sourceMargin]);
+  }, [position?.key, editor, area, csv, mdx, source, sourceMargin, compact]);
   useEffect(() => {
     if (findRequest) setFind(findRequest);
   }, [findRequest]);
@@ -546,6 +553,19 @@ export function DocumentEditor({
     ],
   });
   const menuSearch = compact || actions?.narrow;
+  const outlineButton = contents && !(writing && focus) && (
+    <button
+      aria-label={visible ? "Hide outline" : "Show outline"}
+      aria-expanded={visible}
+      aria-controls={outlineId}
+      title="Toggle outline (⇧⌘L)"
+      aria-keyshortcuts="Shift+Meta+L"
+      onClick={() => setVisible(!visible)}
+    >
+      <ListTree />
+      {compact && (visible ? "Hide outline" : "Show outline")}
+    </button>
+  );
   const findButton = (
     <button
       aria-label="Find in document"
@@ -575,11 +595,13 @@ export function DocumentEditor({
               <PageIcon icon={pageIcon} />
             </button>
           )}
-          {breadcrumbs ?? (
-            <strong title={title ?? name} data-tauri-drag-region>
-              {name}
-            </strong>
-          )}
+          {typeof breadcrumbs === "function"
+            ? !find && !review && breadcrumbs(menuId)
+            : (breadcrumbs ?? (
+                <strong title={title ?? name} data-tauri-drag-region>
+                  {name}
+                </strong>
+              ))}
           {find && !review && (
             <FindBar
               request={find}
@@ -609,31 +631,22 @@ export function DocumentEditor({
             {!compact && writing && focus && (
               <button onClick={actions?.exitFocus}>Exit focus</button>
             )}
-            {contents && !(writing && focus) && (
-              <button
-                aria-label={visible ? "Hide outline" : "Show outline"}
-                aria-expanded={visible}
-                aria-controls={outlineId}
-                title="Toggle outline (⇧⌘L)"
-                aria-keyshortcuts="Shift+Meta+L"
-                onClick={() => setVisible(!visible)}
-              >
-                <ListTree />
-              </button>
-            )}
-            {source && !mdx && (
+            {!compact && outlineButton}
+            {!compact && source && !mdx && (
               <button title="Return to editor" onClick={toggleSource}>
                 Editor
               </button>
             )}
             {saveActions}
-            <button
-              popoverTarget={menuId}
-              title="File actions"
-              aria-label="File actions"
-            >
-              <Ellipsis />
-            </button>
+            {typeof breadcrumbs !== "function" && (
+              <button
+                popoverTarget={menuId}
+                title="File actions"
+                aria-label="File actions"
+              >
+                <Ellipsis />
+              </button>
+            )}
             <div
               id={menuId}
               popover="auto"
@@ -641,6 +654,12 @@ export function DocumentEditor({
               onBeforeToggle={() => setInTable(!!editor?.isActive("table"))}
               onClick={(event) => event.currentTarget.hidePopover?.()}
             >
+              {compact && source && !mdx && (
+                <button onClick={toggleSource}>
+                  <CodeXml /> Editor
+                </button>
+              )}
+              {compact && outlineButton}
               {menuSearch && (
                 <>
                   {findButton}

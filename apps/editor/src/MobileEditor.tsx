@@ -41,10 +41,9 @@ import {
   StickyNote,
   Check,
   ChevronLeft,
-  ChevronUp,
+  Plus,
   Ellipsis,
   GitCommitHorizontal,
-  Library,
   Save,
   Share,
   X,
@@ -52,9 +51,10 @@ import {
 import { blankCsv, DocumentEditor, isMdx } from "./DocumentEditor";
 import { Comparison } from "./Versions";
 import { MobileGit } from "./MobileGit";
+import { FolderContents, LocationPicker } from "./MobileBrowser";
 import { useMobileShare, type Note } from "./MobileShare";
 import {
-  documentLabel,
+  basename,
   linkedPage,
   resolveLink,
   useFileImages,
@@ -139,8 +139,14 @@ export function MobileEditor() {
     togglePin,
   } = useWorkspace(pageKey, { hideEmpty: false });
   const [settings, setSettings] = useState(false);
-  const [search, setSearch] = useState<SearchMode>();
-  const [creating, setCreating] = useState(false);
+  const [search, setSearch] = useState<SearchMode | "go">();
+  const [browsing, setBrowsing] = useState<Target & { top?: number }>();
+  const [trail, setTrail] = useState<(number | (Target & { top?: number }))[]>(
+    [],
+  );
+  const draftPositions = useRef(new Map<number, number>());
+  const [creating, setCreating] = useState<"copy" | Target>();
+  const folder = creating === "copy" ? undefined : creating;
   const [history, setHistory] = useState(false);
   const [stickies, setStickies] = useState<{ quote?: string; add?: boolean }>();
   const [daily, setDaily] = useState(false);
@@ -177,7 +183,6 @@ export function MobileEditor() {
   const recoveryFailed = useRecovery(pages);
   const [index, setIndex] = useState(0);
   const [roots, setRoots] = useState<Location[]>([]);
-  const [reveal, setReveal] = useState<Target>();
   const [revision, setRevision] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const source = useMemo(() => mobileLibrary(roots), [roots, revision]);
@@ -200,6 +205,13 @@ export function MobileEditor() {
   const { name, draft, saved, file } = current;
   const dirty = edited(current);
   const linked = file && targetOf(file);
+  const address = browsing ?? linked;
+  const parentFolder =
+    browsing ??
+    (file && targetOf({ root: file.root, path: file.path.slice(0, -1) }));
+  const destinationFolder = parentFolder?.root.branch
+    ? undefined
+    : parentFolder;
   const documentPath = linked && pageKey(linked);
   const documentKey = documentPath ?? `draft:${current.id}`;
   const pageIcon = usePageIcon(isCsv(name) ? "" : draft);
@@ -329,7 +341,14 @@ export function MobileEditor() {
   }
   const sharing = useMobileShare(
     current,
-    busy || !!review || creating || !!search || history || !!stickies || daily,
+    busy ||
+      !!browsing ||
+      !!review ||
+      !!creating ||
+      !!search ||
+      history ||
+      !!stickies ||
+      daily,
     (text, newName) => {
       if (!newName) return update({ draft: text, placeholder: false });
       sharing.switched();
@@ -343,11 +362,53 @@ export function MobileEditor() {
     (notes) => update({ notes, placeholder: false }),
     setError,
   );
-  function select(next: number, anchor?: string) {
+  function rememberView() {
+    const view = browsing
+      ? {
+          ...browsing,
+          top: frame.current?.querySelector(".md-folder-contents")?.scrollTop,
+        }
+      : current.id;
+    setTrail((previous) => [view, ...previous.slice(0, 99)]);
+  }
+  function browse(target: Target) {
     if (busy || sharing.review || review) return;
+    setSearch(undefined);
+    drawer.current?.close();
+    if (browsing && pageKey(browsing) === pageKey(target)) return;
+    rememberView();
+    sharing.switched();
+    setError("");
+    setBrowsing(target);
+  }
+  const previous = trail.findIndex((view) =>
+    typeof view === "number"
+      ? pages.some((page) => page.id === view) &&
+        (!!browsing || view !== current.id)
+      : roots.some((root) => root.id === view.root.id),
+  );
+  function back() {
+    if (previous < 0 || busy || sharing.review || review) return;
+    const view = trail[previous];
+    setTrail(trail.slice(previous + 1));
+    if (typeof view === "number")
+      select(
+        pages.findIndex((page) => page.id === view),
+        undefined,
+        true,
+      );
+    else {
+      sharing.switched();
+      setError("");
+      setBrowsing(view);
+    }
+  }
+  function select(next: number, anchor?: string, returning = false) {
+    if (busy || sharing.review || review) return;
+    if (!returning && (browsing || next !== index)) rememberView();
+    setBrowsing(undefined);
     if (next !== index) sharing.switched();
     setJump(anchor ? { anchor } : undefined);
-    setReveal(undefined);
     drawer.current?.close();
     setError("");
     if (next !== index && !file)
@@ -355,11 +416,6 @@ export function MobileEditor() {
         [current.id, ...ids.filter((id) => id !== current.id)].slice(0, 4),
       );
     setIndex(next);
-  }
-  function revealFolder(root: Location, path: string[]) {
-    setReveal({ root: reference(root), path: path.join("/") });
-    if (wide) setCollapsed(false);
-    else if (!drawer.current?.open) showLibrary();
   }
   async function run(
     action:
@@ -389,7 +445,7 @@ export function MobileEditor() {
         if (!result.entries) return;
         setRoots(result.entries);
         const added = result.entries.find((item) => item.id === result.added);
-        if (added) revealFolder(added, []);
+        if (added) browse({ root: reference(added), path: "" });
         return;
       }
       if (action === "reload") {
@@ -526,7 +582,13 @@ export function MobileEditor() {
         }
         if (action.action === "create") {
           if (root.branch || !creating) return;
-          const path = action.path.trim().split("/");
+          let input = action.path.trim();
+          if (folder && input.includes("/"))
+            throw Error("Enter a filename without slashes.");
+          if (folder && input && !input.includes(".")) input += ".md";
+          const path = folder?.path
+            ? [...folder.path.split("/"), input]
+            : input.split("/");
           const filename = path.at(-1)!;
           if (
             path.some(
@@ -545,20 +607,21 @@ export function MobileEditor() {
             )
           )
             throw Error("This file is already open. Choose a new name.");
+          const content = folder ? "" : draft;
           const { version } = await location<{ version: string }>({
             action: "create",
             id,
             path,
-            content: draft,
+            content,
           });
-          setCreating(false);
+          setCreating(undefined);
           setRevision((value) => value + 1);
           openPages([
             {
               id: nextId.current++,
               name: filename,
-              saved: draft,
-              draft,
+              saved: content,
+              draft: content,
               file: { root, path, version },
             },
           ]);
@@ -578,7 +641,7 @@ export function MobileEditor() {
           });
           setRoots(result.entries);
           preferences(withoutLocation(workspace, root.id));
-          setReveal(undefined);
+          if (browsing?.root.id === id) setBrowsing(undefined);
           setPages((all) =>
             all.map((page) =>
               page.file?.root.id === root.id
@@ -656,6 +719,7 @@ export function MobileEditor() {
           return;
         sharing.switched();
         setJump(undefined);
+        draftPositions.current.delete(current.id);
         const remaining = pages.filter((page) => page.id !== current.id);
         setPages(
           remaining.length ? remaining : [{ ...blank, id: nextId.current++ }],
@@ -671,7 +735,7 @@ export function MobileEditor() {
             : [[blank.name, ""]];
       openCopies(files);
     } catch (cause) {
-      drawer.current?.close();
+      if (!creating) drawer.current?.close();
       setError(String(cause));
     } finally {
       setBusy(false);
@@ -710,6 +774,7 @@ export function MobileEditor() {
       }
       if (busy || sharing.review || review) return;
       drawer.current?.close();
+      if (action === "find" && browsing) return setSearch("files");
       if (action === "find") {
         setSearch(undefined);
         sharing.setFind({});
@@ -741,7 +806,7 @@ export function MobileEditor() {
     busy ||
     !!sharing.review ||
     !!review ||
-    creating ||
+    !!creating ||
     !!search ||
     settings ||
     !!stickies ||
@@ -806,7 +871,7 @@ export function MobileEditor() {
       }
       if (
         only === undefined &&
-        (sidebar || drawerOpen) &&
+        (sidebar || drawerOpen || browsing) &&
         (await source.foldersChanged())
       )
         setRevision((value) => value + 1);
@@ -921,7 +986,7 @@ export function MobileEditor() {
       <button
         key={page.id}
         data-nav-item=""
-        aria-current={index === i ? "page" : undefined}
+        aria-current={!browsing && index === i ? "page" : undefined}
         onClick={() => select(i)}
       >
         {page.file ? rootIcon(page.file.root.id) : icon(page.name)}
@@ -948,9 +1013,20 @@ export function MobileEditor() {
     void run({ action: "read", target });
   const connected = (item: Target) =>
     roots.some((root) => root.id === item.root.id);
+  function createHere() {
+    if (!destinationFolder) return void run("new");
+    drawer.current?.close();
+    setError("");
+    setCreating(destinationFolder);
+  }
   const newDocument = (
-    <button aria-keyshortcuts="Meta+N" onClick={() => run("new")}>
-      <SquarePen /> New document
+    <button
+      aria-label="New document"
+      title="New document"
+      aria-keyshortcuts="Meta+N"
+      onClick={createHere}
+    >
+      <SquarePen /> <span>New document</span>
     </button>
   );
   const open = (
@@ -981,14 +1057,9 @@ export function MobileEditor() {
         <div className="md-library-tools">
           <strong>Library</strong>
           <div className="md-bubble">
+            {newDocument}
             {searchButton}
             {open}
-            <button
-              aria-label="Refresh locations"
-              onClick={() => setRevision((value) => value + 1)}
-            >
-              <RefreshCw />
-            </button>
           </div>
           <button
             className="md-bubble"
@@ -1001,7 +1072,6 @@ export function MobileEditor() {
             {wide ? <PanelLeftClose /> : <X />}
           </button>
         </div>
-        {newDocument}
       </header>
       <button
         onClick={() => {
@@ -1021,7 +1091,7 @@ export function MobileEditor() {
           <CalendarDays /> Daily file…
         </button>
       )}
-      {book && (
+      {!browsing && book && (
         <PageNavigation
           book={book}
           currentIcon={pageIcon}
@@ -1038,18 +1108,26 @@ export function MobileEditor() {
         }}
         update={preferences}
         locationStyleKey={(root) => root.id}
-        activeLocation={linked?.root.id}
-        actions={githubButton}
+        activeLocation={address?.root.id}
+        actions={
+          <>
+            <button
+              aria-label="Refresh locations"
+              onClick={() => setRevision((value) => value + 1)}
+            >
+              <RefreshCw />
+            </button>
+            {githubButton}
+          </>
+        }
         add={() => void run("add")}
         remove={({ id }) => void run({ action: "remove", id })}
         nav={{
           source,
           disclosure,
-          current: documentPath,
+          current: browsing ? `${pageKey(browsing)}/` : documentPath,
           currentIcon: pageIcon,
           revision,
-          reveal,
-          clearReveal: () => setReveal(undefined),
           book,
           books: workspace.books,
           docs: workspace.docs,
@@ -1057,6 +1135,7 @@ export function MobileEditor() {
           savedIcon: rootIcon,
           fileIcon: icon,
           mobileRoot: (id) => roots.find((root) => root.id === id),
+          browse,
           open: openTarget,
           resume: (root, bookmark) =>
             void run({
@@ -1089,6 +1168,136 @@ export function MobileEditor() {
       drawer.current?.showModal();
     }
   }
+  const title = browsing ? basename(browsing.path) || browsing.root.path : name;
+  const parentName = browsing
+    ? browsing.path
+      ? (browsing.path.split("/").at(-2) ?? browsing.root.path)
+      : undefined
+    : file && (file.path.at(-2) ?? file.root.name);
+  const popovers = (
+    <>
+      <div
+        id="mobile-pages"
+        popover="auto"
+        aria-label="Open pages"
+        onClick={(event) => event.currentTarget.hidePopover?.()}
+      >
+        {pages.map(pageRow)}
+        {!browsing && pages.length > 1 && (
+          <>
+            <hr />
+            <button
+              aria-label="Previous page"
+              disabled={!index}
+              onClick={() => select(index - 1)}
+            >
+              <ChevronLeft /> Previous page
+            </button>
+            <button
+              aria-label="Next page"
+              disabled={index === pages.length - 1}
+              onClick={() => select(index + 1)}
+            >
+              <ChevronRight /> Next page
+            </button>
+          </>
+        )}
+      </div>
+      <div
+        id="mobile-icons"
+        popover="auto"
+        onClick={(event) => event.currentTarget.hidePopover?.()}
+      >
+        {iconModes.map((mode) => (
+          <button key={mode} onClick={() => setIcons(mode)}>
+            {mode}
+            {mode === icons && <Check />}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+  function bar(menuId: string) {
+    return (
+      <nav className="md-mobile-bar" aria-label="Document navigation">
+        <button
+          className="md-bubble"
+          aria-label="Back"
+          disabled={previous < 0}
+          onClick={back}
+        >
+          <ChevronLeft />
+        </button>
+        <div className="md-mobile-path">
+          <button
+            className="md-mobile-name"
+            aria-label="Go to"
+            aria-keyshortcuts="Meta+L"
+            aria-description={
+              address
+                ? [address.root.path, address.path].filter(Boolean).join("/")
+                : name
+            }
+            aria-haspopup="dialog"
+            onClick={() => setSearch("go")}
+          >
+            {browsing ? <Folder /> : icon(name)}
+            {parentName && <span className="md-parent-name">{parentName}</span>}
+            {parentName && <span aria-hidden="true">/</span>}
+            <span>{title}</span>
+            {!browsing && dirty && (
+              <small aria-label="Unsaved changes">●</small>
+            )}
+          </button>
+          <button popoverTarget={menuId} aria-label="File actions">
+            <Ellipsis />
+          </button>
+        </div>
+        <button
+          className="md-bubble"
+          aria-label="New document"
+          title={
+            destinationFolder
+              ? `New document in ${destinationFolder.path || destinationFolder.root.path}`
+              : "New unlinked draft"
+          }
+          aria-keyshortcuts="Meta+N"
+          onClick={createHere}
+        >
+          <Plus />
+        </button>
+      </nav>
+    );
+  }
+  const saveAsNew = (
+    <button
+      onClick={() => {
+        setError("");
+        setCreating("copy");
+      }}
+    >
+      <Save /> Save as new file…
+    </button>
+  );
+  const navigationActions = (
+    <>
+      <button popoverTarget="mobile-pages">
+        <BookOpen /> Open pages
+      </button>
+      {!sidebar && (
+        <button
+          aria-label="Show library"
+          aria-keyshortcuts="Meta+E"
+          onClick={showLibrary}
+        >
+          <PanelLeft /> Library
+        </button>
+      )}
+      <button popoverTarget="mobile-icons">
+        <FileText /> File icons
+      </button>
+    </>
+  );
   return (
     <main
       className="md-app md-mobile"
@@ -1185,8 +1394,23 @@ export function MobileEditor() {
         <SearchDialog
           source={source}
           locations={locations}
-          current={linked?.root.id}
-          mode={search}
+          current={address?.root.id}
+          mode={search === "go" ? "files" : search}
+          home={
+            search === "go" && (
+              <LocationPicker
+                current={address}
+                locations={locations}
+                icon={rootIcon}
+                browse={browse}
+                close={() => setSearch(undefined)}
+                add={(action) => {
+                  setSearch(undefined);
+                  void run(action);
+                }}
+              />
+            )
+          }
           wikiFrom={linked?.path}
           docs={workspace.docs}
           setSearch={setSearch}
@@ -1214,7 +1438,7 @@ export function MobileEditor() {
           onCancel={(event) => {
             if (busy) event.preventDefault();
             else {
-              setCreating(false);
+              setCreating(undefined);
               setError("");
             }
           }}
@@ -1225,54 +1449,64 @@ export function MobileEditor() {
               const data = new FormData(event.currentTarget);
               void run({
                 action: "create",
-                id: String(data.get("id")),
+                id: folder?.root.id ?? String(data.get("id")),
                 path: String(data.get("path")),
               });
             }}
           >
-            <h2 id="create-heading">Save as new file</h2>
-            <p>Opens a linked copy. Existing files won’t be replaced.</p>
+            <h2 id="create-heading">
+              {folder ? "New document" : "Save as new file"}
+            </h2>
+            <p>
+              {folder
+                ? [folder.root.path, folder.path].filter(Boolean).join(" / ")
+                : "Opens a linked copy. Existing files won’t be replaced."}
+            </p>
             <label>
-              Path in an existing folder
+              {folder ? "Filename" : "Path in an existing folder"}
               <input
                 name="path"
                 required
                 defaultValue={
-                  file && !github
-                    ? file.path.join("/").replace(/(\.[^.]+)$/, " copy$1")
-                    : name
+                  folder
+                    ? ""
+                    : file && !github
+                      ? file.path.join("/").replace(/(\.[^.]+)$/, " copy$1")
+                      : name
                 }
-                placeholder="Notes/Idea.md"
+                placeholder={folder ? "Untitled.md" : "Notes/Idea.md"}
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
               />
             </label>
-            <label>
-              Files location
-              <select
-                name="id"
-                defaultValue={github ? undefined : file?.root.id}
-              >
-                {destinations.map((root, i) => (
-                  <option key={root.id} value={root.id}>
-                    {root.name}
-                    {destinations.some(
-                      (other) => other !== root && other.name === root.name,
-                    )
-                      ? ` · ${i + 1}`
-                      : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {!folder && (
+              <label>
+                Files location
+                <select
+                  name="id"
+                  defaultValue={github ? undefined : file?.root.id}
+                >
+                  {destinations.map((root, i) => (
+                    <option key={root.id} value={root.id}>
+                      {root.name}
+                      {destinations.some(
+                        (other) => other !== root && other.name === root.name,
+                      )
+                        ? ` · ${i + 1}`
+                        : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {error && <p role="alert">{error}</p>}
             <footer>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => {
-                  setCreating(false);
+                  setCreating(undefined);
                   setError("");
                 }}
               >
@@ -1435,261 +1669,192 @@ export function MobileEditor() {
             {drawerOpen && library}
           </dialog>
         )}
-        <FileImageLoader.Provider value={loadImage}>
-          <DocumentEditor
-            key={`${current.id}:${sharing.generation}:${current.reload ?? 0}`}
-            pageIcon={pageIcon}
-            photoKey={documentKey}
-            onSticky={(quote) => setStickies({ add: true, quote })}
-            position={linked && readingPosition(linked)}
-            compact
-            review={sharing.review}
-            jump={jump}
-            onLink={(href, wiki) => void run({ action: "link", href, wiki })}
-            findRequest={sharing.find}
-            name={name}
-            value={draft}
-            onChange={(draft) => {
-              sharing.edited();
-              update({ draft, placeholder: false });
-            }}
-            notice={
-              <>
-                {sharing.notice}
-                {recoveryFailed && (
-                  <div role="alert">
-                    Recovery storage unavailable. Save a copy before leaving.
-                  </div>
-                )}
-                {current.recovered && (
-                  <div role="status" className="md-sharing">
-                    Recovered draft · Save a copy to keep it.
-                  </div>
-                )}
-                {current.stale && (
-                  <div role="alert">
-                    {current.stale}
-                    <button onClick={() => run("reload")}>Compare…</button>
-                  </div>
-                )}
-                {error && !review && !creating && (
-                  <div role="alert">
-                    {error}
-                    <button onClick={() => setError("")}>Dismiss</button>
-                  </div>
-                )}
-              </>
-            }
-            breadcrumbs={
-              <>
-                {!sidebar && (
-                  <button
-                    className="md-bubble"
-                    aria-label="Show library"
-                    aria-keyshortcuts="Meta+E"
-                    onClick={showLibrary}
-                  >
-                    <PanelLeft />
-                  </button>
-                )}
-                <nav className="md-mobile-path" aria-label="Breadcrumbs">
-                  <button aria-label="Library" onClick={showLibrary}>
-                    {file ? rootIcon(file.root.id) : <Library />}
-                    <span>Library</span>
-                  </button>
-                  <ChevronRight />
-                  {file ? (
-                    <button
-                      aria-label="Show folders"
-                      popoverTarget="mobile-folders"
-                    >
-                      <Ellipsis />
-                      <span>{file.path.at(-2) ?? file.root.name}</span>
-                    </button>
-                  ) : (
-                    <button
-                      aria-label="Open pages"
-                      popoverTarget="mobile-pages"
-                    >
-                      <Ellipsis />
-                      <span>Open pages</span>
-                    </button>
-                  )}
-                  <ChevronRight />
-                  <button
-                    className="md-mobile-name"
-                    popoverTarget="mobile-icons"
-                    title={name}
-                  >
-                    {icon(name)}
-                    <span>{name}</span>
-                    {dirty && <small aria-label="Unsaved changes">●</small>}
-                  </button>
-                </nav>
-                {file && (
-                  <div
-                    id="mobile-folders"
-                    popover="auto"
-                    onClick={(event) => event.currentTarget.hidePopover?.()}
-                  >
-                    {[label(file.root), ...file.path.slice(0, -1)].map(
-                      (part, i) => (
-                        <button
-                          key={i}
-                          onClick={() =>
-                            revealFolder(file.root, file.path.slice(0, i))
-                          }
-                        >
-                          {i === 0 ? rootIcon(file.root.id) : <Folder />}
-                          <span>{part}</span>
-                        </button>
-                      ),
-                    )}
-                  </div>
-                )}
-                <div
-                  id="mobile-icons"
-                  popover="auto"
-                  onClick={(event) => event.currentTarget.hidePopover?.()}
-                >
-                  {iconModes.map((mode) => (
-                    <button key={mode} onClick={() => setIcons(mode)}>
-                      {mode}
-                      {mode === icons && <Check />}
-                    </button>
-                  ))}
-                </div>
-              </>
-            }
-            navigation={
-              <>
-                <div
-                  id="mobile-pages"
-                  popover="auto"
-                  aria-label="Open pages"
-                  onClick={(event) => event.currentTarget.hidePopover?.()}
-                >
-                  {pages.map(pageRow)}
-                </div>
-                {pages.length > 1 && (
-                  <nav className="md-pager" aria-label="Page navigation">
-                    <button
-                      disabled={!index}
-                      aria-label="Previous page"
-                      onClick={() => select(index - 1)}
-                    >
-                      <ChevronLeft />
-                      <span>
-                        {index
-                          ? documentLabel(pages[index - 1].name)
-                          : "First page"}
-                      </span>
-                    </button>
-                    <button
-                      aria-label="Choose page"
-                      popoverTarget="mobile-pages"
-                    >
-                      <BookOpen />
-                      {index + 1} of {pages.length}
-                      <ChevronUp />
-                    </button>
-                    <button
-                      disabled={index === pages.length - 1}
-                      aria-label="Next page"
-                      onClick={() => select(index + 1)}
-                    >
-                      <span>
-                        {pages[index + 1]
-                          ? documentLabel(pages[index + 1].name)
-                          : "Last page"}
-                      </span>
-                      <ChevronRight />
-                    </button>
-                  </nav>
-                )}
-              </>
-            }
-            actions={{
-              focus: workspace.writingFocus,
-              exitFocus: () => preferences({ writingFocus: "" }),
-              newCsv: () => run("csv"),
-              saveAs: () => run("export"),
-              saveAsDefault: !file || !!github,
-              settings: () => setSettings(true),
-              pin: () =>
-                linked
-                  ? togglePin(linked)
-                  : update({ pinned: !current.pinned }),
-              pinned: linked ? isPinned(linked) : current.pinned,
-              reload: file ? () => run("reload") : undefined,
-              reloadLabel: github ? "Pull latest file…" : "Reload from Files…",
-              extra: (
-                <button aria-keyshortcuts="Meta+W" onClick={() => run("close")}>
-                  <X /> Close page
+        {browsing && (
+          <section className="md-page md-browser" aria-label={title}>
+            {error && !creating && (
+              <div role="alert">
+                {error}
+                <button onClick={() => setError("")}>Dismiss</button>
+              </div>
+            )}
+            <FolderContents
+              key={pageKey(browsing)}
+              folder={browsing}
+              source={source}
+              docs={workspace.docs}
+              hideEmpty={workspace.hideEmpty}
+              revision={revision}
+              icon={icon}
+              browse={browse}
+              open={openTarget}
+              refresh={() => setRevision((value) => value + 1)}
+            />
+            <header>
+              {bar("folder-actions")}
+              <div
+                id="folder-actions"
+                popover="auto"
+                onClick={(event) => event.currentTarget.hidePopover?.()}
+              >
+                {navigationActions}
+                <button onClick={() => setRevision((value) => value + 1)}>
+                  <RefreshCw /> Refresh folder
                 </button>
-              ),
-            }}
-            fileActions={
-              <>
-                {file && github ? (
-                  <button
-                    disabled={!dirty || !file.root.account}
-                    onClick={() => {
-                      setError("");
-                      setStaged([]);
-                      setMessage(`Update ${name}`);
-                      setReview("commit");
-                    }}
-                  >
-                    <GitCommitHorizontal />
-                    {file.root.account
-                      ? "Review and push…"
-                      : "GitHub · Read only"}
-                  </button>
-                ) : (
-                  file && (
-                    <button
-                      aria-keyshortcuts="Meta+S"
-                      disabled={!dirty}
-                      onClick={() => run("save")}
-                    >
-                      <Save /> Save
-                    </button>
-                  )
-                )}
-                {github && (
-                  <button onClick={() => setHistory(true)}>
-                    <History /> Version history…
-                  </button>
-                )}
                 {searchButton}
-                <button onClick={() => setStickies({ add: true })}>
-                  <StickyNote /> Add sticky
-                </button>
-                <button onClick={() => setStickies({})}>
-                  <StickyNote /> Saved stickies…
-                </button>
-                {destinations.length > 0 && (
-                  <button
-                    onClick={() => {
-                      setError("");
-                      setCreating(true);
-                    }}
-                  >
-                    <Save /> Save as new file…
-                  </button>
-                )}
                 {open}
                 {add}
-                <button onClick={() => run("share")}>
-                  <Share /> Share a copy…
+                <button onClick={() => run("new")}>
+                  <SquarePen /> New unlinked draft
                 </button>
-                {!isMdx(name) && sharing.action}
-                {newDocument}
-              </>
-            }
-          />
-        </FileImageLoader.Provider>
+              </div>
+            </header>
+            {popovers}
+          </section>
+        )}
+        <div className="md-editor-view" hidden={!!browsing}>
+          <FileImageLoader.Provider value={loadImage}>
+            <DocumentEditor
+              key={`${current.id}:${sharing.generation}:${current.reload ?? 0}`}
+              pageIcon={pageIcon}
+              photoKey={documentKey}
+              onSticky={(quote) => setStickies({ add: true, quote })}
+              position={
+                linked
+                  ? readingPosition(linked)
+                  : {
+                      key: documentKey,
+                      top: draftPositions.current.get(current.id) ?? 0,
+                      save: (top) =>
+                        draftPositions.current.set(current.id, top),
+                    }
+              }
+              compact
+              review={sharing.review}
+              jump={jump}
+              onLink={(href, wiki) => void run({ action: "link", href, wiki })}
+              findRequest={sharing.find}
+              name={name}
+              value={draft}
+              onChange={(draft) => {
+                sharing.edited();
+                update({ draft, placeholder: false });
+              }}
+              notice={
+                <>
+                  {sharing.notice}
+                  {recoveryFailed && (
+                    <div role="alert">
+                      Recovery storage unavailable. Save a copy before leaving.
+                    </div>
+                  )}
+                  {current.recovered && (
+                    <div role="status" className="md-sharing">
+                      Recovered draft · Save a copy to keep it.
+                    </div>
+                  )}
+                  {current.stale && (
+                    <div role="alert">
+                      {current.stale}
+                      <button onClick={() => run("reload")}>Compare…</button>
+                    </div>
+                  )}
+                  {error && !review && !creating && (
+                    <div role="alert">
+                      {error}
+                      <button onClick={() => setError("")}>Dismiss</button>
+                    </div>
+                  )}
+                </>
+              }
+              breadcrumbs={browsing ? () => null : bar}
+              navigation={!browsing && popovers}
+              searchAction={
+                !browsing && (
+                  <>
+                    {file && !github && (
+                      <button
+                        aria-keyshortcuts="Meta+S"
+                        disabled={!dirty}
+                        onClick={() => run("save")}
+                      >
+                        <Save /> Save
+                      </button>
+                    )}
+                    {!file && destinations.length > 0 && saveAsNew}
+                    {navigationActions}
+                  </>
+                )
+              }
+              actions={{
+                focus: workspace.writingFocus,
+                exitFocus: () => preferences({ writingFocus: "" }),
+                newCsv: () => run("csv"),
+                saveAs: () => run("export"),
+                saveAsDefault: !file || !!github,
+                settings: () => setSettings(true),
+                pin: () =>
+                  linked
+                    ? togglePin(linked)
+                    : update({ pinned: !current.pinned }),
+                pinned: linked ? isPinned(linked) : current.pinned,
+                reload: file ? () => run("reload") : undefined,
+                reloadLabel: github
+                  ? "Pull latest file…"
+                  : "Reload from Files…",
+                extra: (
+                  <button
+                    aria-keyshortcuts="Meta+W"
+                    onClick={() => run("close")}
+                  >
+                    <X /> Close page
+                  </button>
+                ),
+              }}
+              fileActions={
+                <>
+                  {file && github && (
+                    <button
+                      disabled={!dirty || !file.root.account}
+                      onClick={() => {
+                        setError("");
+                        setStaged([]);
+                        setMessage(`Update ${name}`);
+                        setReview("commit");
+                      }}
+                    >
+                      <GitCommitHorizontal />
+                      {file.root.account
+                        ? "Review and push…"
+                        : "GitHub · Read only"}
+                    </button>
+                  )}
+                  {github && (
+                    <button onClick={() => setHistory(true)}>
+                      <History /> Version history…
+                    </button>
+                  )}
+                  {searchButton}
+                  <button onClick={() => setStickies({ add: true })}>
+                    <StickyNote /> Add sticky
+                  </button>
+                  <button onClick={() => setStickies({})}>
+                    <StickyNote /> Saved stickies…
+                  </button>
+                  {file && destinations.length > 0 && saveAsNew}
+                  {open}
+                  {add}
+                  <button onClick={() => run("share")}>
+                    <Share /> Share a copy…
+                  </button>
+                  {!isMdx(name) && sharing.action}
+                  <button onClick={() => run("new")}>
+                    <SquarePen /> New unlinked draft
+                  </button>
+                </>
+              }
+            />
+          </FileImageLoader.Provider>
+        </div>
       </div>
     </main>
   );
