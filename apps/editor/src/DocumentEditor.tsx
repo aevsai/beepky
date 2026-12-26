@@ -441,7 +441,7 @@ export function DocumentEditor({
     let top =
       sourceTop.current ?? (!jump && !findRequest ? bookmark?.top : 0) ?? 0;
     if (top > 0) panel.scrollTop = top;
-    let last = top;
+    let turn = top;
     let timer: number | undefined;
     const flush = () => {
       if (timer === undefined) return;
@@ -456,9 +456,21 @@ export function DocumentEditor({
       )
         return;
       top = Math.max(0, Math.round(panel.scrollTop));
-      if (mobilePage && (top === 0 || Math.abs(top - last) > 24)) {
-        mobilePage.toggleAttribute("data-reading", top > 72 && top > last);
-        last = top;
+      if (mobilePage) {
+        // Measure from the last direction change, ignoring iOS rubber-banding.
+        const end = Math.max(0, panel.scrollHeight - panel.clientHeight);
+        const y = Math.min(top, end);
+        const reading = mobilePage.hasAttribute("data-reading");
+        turn = reading ? Math.min(end, Math.max(turn, y)) : Math.min(turn, y);
+        const threshold = 24;
+        if (
+          reading
+            ? y <= threshold || turn - y >= threshold
+            : y > 72 && y - turn >= threshold
+        ) {
+          mobilePage.toggleAttribute("data-reading", !reading);
+          turn = y;
+        }
       }
       if (source) sourceTop.current = top;
       if (!bookmark) return;

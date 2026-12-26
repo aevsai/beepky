@@ -330,20 +330,71 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           assert.ok(bounds.y + bounds.height <= box.y + 1);
           if (panel === field) await staysPut(header, panel);
           else {
+            const reduced = width === 600;
+            await page.emulateMedia({
+              reducedMotion: reduced ? "reduce" : "no-preference",
+            });
+            const nav = header.locator(".md-mobile-bar");
+            const checkBar = async () =>
+              nav.evaluate(async (bar) => {
+                await Promise.all(bar.getAnimations().map((a) => a.finished));
+                const controls = [...bar.querySelectorAll("button")];
+                for (const el of [
+                  bar.parentElement,
+                  bar,
+                  bar.querySelector(".md-mobile-path"),
+                  ...controls,
+                ]) {
+                  const style = getComputedStyle(el);
+                  if (
+                    style.backgroundColor !== "rgba(0, 0, 0, 0)" ||
+                    style.backgroundImage !== "none" ||
+                    style.boxShadow !== "none"
+                  )
+                    throw Error(`Opaque navigation: ${el.className}`);
+                }
+                return controls.every((el) => {
+                  const rect = el.getBoundingClientRect();
+                  return rect.width >= 44 && rect.height >= 44;
+                });
+              });
+            assert.ok(await checkBar());
+            const expanded = await nav.boundingBox();
             await panel.evaluate((el) => {
               el.scrollTop = 500;
             });
             await page.locator(".md-page[data-reading]").waitFor();
+            assert.ok(await checkBar());
+            const minimized = await nav.boundingBox();
+            assert.ok(
+              minimized.height < expanded.height && minimized.y > expanded.y,
+            );
+            assert.equal(
+              await nav.evaluate(
+                (el) => getComputedStyle(el).transitionDuration,
+              ),
+              reduced ? "0s" : "0.15s",
+            );
             const compact = await header.boundingBox();
             assert.ok(compact.height < box.height && compact.height >= 44);
             assert.equal(compact.y + compact.height, box.y + box.height);
+            await panel.evaluate(async (el) => {
+              el.scrollTop = 490;
+              await new Promise((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(resolve)),
+              );
+            });
+            assert.deepEqual(await nav.boundingBox(), minimized);
             await panel.evaluate((el) => {
-              el.scrollTop = 400;
+              el.scrollTop = 475;
             });
             await page
               .locator(".md-page[data-reading]")
               .waitFor({ state: "detached" });
             assert.deepEqual(await header.boundingBox(), box);
+            assert.ok(await checkBar());
+            assert.deepEqual(await nav.boundingBox(), expanded);
+            await page.emulateMedia({ reducedMotion: "no-preference" });
           }
         }
         const readingTop = await page
@@ -395,7 +446,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       assert.match(await font(button("Go to")), /Patrick Hand/);
       assert.match(
         await page
-          .locator(".md-folder-contents")
+          .locator(".md-browser")
           .evaluate((el) => getComputedStyle(el).backgroundImage),
         /1px/,
       );

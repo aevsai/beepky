@@ -1243,12 +1243,7 @@ export function MobileEditor() {
   function bar(menuId: string) {
     return (
       <nav className="md-mobile-bar" aria-label="Document navigation">
-        <button
-          className="md-bubble"
-          aria-label="Back"
-          disabled={previous < 0}
-          onClick={back}
-        >
+        <button aria-label="Back" disabled={previous < 0} onClick={back}>
           <ChevronLeft />
         </button>
         <div className="md-mobile-path" {...locationLook}>
@@ -1277,7 +1272,6 @@ export function MobileEditor() {
           </button>
         </div>
         <button
-          className="md-bubble"
           aria-label="New document"
           title={
             destinationFolder

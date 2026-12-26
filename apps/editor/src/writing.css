@@ -88,7 +88,11 @@
 [data-paper="Dotted"] {
   --pattern: radial-gradient(circle, var(--rule) 1px, transparent 1.3px);
 }
-.md-app .md-body > .md-prose:has([aria-label="Document text"]):not(.md-csv),
+/* On mobile the paper continues behind the transparent bottom bar. */
+.md-app:not(.md-mobile)
+  .md-body
+  > .md-prose:has([aria-label="Document text"]):not(.md-csv),
+.md-mobile .md-page:has(.md-prose:not(.md-csv) [aria-label="Document text"]),
 .md-note-paper {
   background-color: var(--wash);
   background-image: var(--pattern);
@@ -97,10 +101,10 @@
   background-position: 0 48px;
   background-attachment: local;
 }
-[data-spacing="Compact"] .md-prose {
+[data-spacing="Compact"] :is(.md-page, .md-prose) {
   --leading: calc(var(--type-body-line) - 3px);
 }
-[data-spacing="Spacious"] .md-prose {
+[data-spacing="Spacious"] :is(.md-page, .md-prose) {
   --leading: calc(var(--type-body-line) + 6px);
 }
 .md-app[data-accent] .md-prose :is(.rich-editor-surface, .sticky-sheet) a,
@@ -110,7 +114,9 @@
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
 }
-.md-app[data-accent] .md-prose :is(.rich-editor-surface, .sticky-sheet)
+.md-app[data-accent]
+  .md-prose
+  :is(.rich-editor-surface, .sticky-sheet)
   a:is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--link-accent) 24%, transparent);
 }
