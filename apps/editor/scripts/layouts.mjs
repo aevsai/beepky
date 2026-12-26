@@ -381,13 +381,44 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         (await goTo.boundingBox()).y > 100,
         "Go to should fit its contents",
       );
-      await goTo.getByRole("button", { name: "Notes" }).click();
+      await goTo.getByRole("button", { name: "Style for Notes" }).click();
+      await page.getByRole("combobox", { name: "Writing style" }).click();
+      await page.getByRole("option", { name: "Notebook" }).click();
+      await button("Close location style").click();
+      const notes = goTo.getByRole("button", { name: "Notes", exact: true });
+      const font = (element) =>
+        element.evaluate((el) => getComputedStyle(el).fontFamily);
+      assert.match(await font(notes), /Patrick Hand/);
+      await notes.click();
       await button("Plans").click();
+      assert.match(await font(button("Trip.md")), /Patrick Hand/);
+      assert.match(await font(button("Go to")), /Patrick Hand/);
+      assert.match(
+        await page
+          .locator(".md-folder-contents")
+          .evaluate((el) => getComputedStyle(el).backgroundImage),
+        /1px/,
+      );
       await button("New document").click();
       await page.getByText("Notes / Plans").waitFor();
       await button("Cancel").click();
       await button("Trip.md").click();
       await page.getByRole("heading", { name: "Lisbon" }).waitFor();
+      assert.match(
+        await font(page.getByLabel("Document text")),
+        /Patrick Hand/,
+      );
+      await menu("Show library");
+      const card = library.getByRole("group", { name: "Notes" });
+      assert.match(await font(card.locator("[data-nav-item]")), /Patrick Hand/);
+      await card.getByRole("button", { name: "Style for Notes" }).click();
+      await button("Use app default").click();
+      await button("Close location style").click();
+      await button("Close library").click();
+      assert.doesNotMatch(
+        await font(page.getByLabel("Document text")),
+        /Patrick Hand/,
+      );
       await button("Go to").click();
       await goTo.getByText("Plans", { exact: true }).click();
       await button("Trip.md").waitFor();

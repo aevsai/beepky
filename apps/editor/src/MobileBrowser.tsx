@@ -11,21 +11,76 @@ import {
   Folder,
   FolderPlus,
   GitBranch,
+  X,
 } from "lucide-react";
 import { isCsv } from "@beepky/ui/csv";
 import {
   basename,
   orderedEntries,
   SavedPageTitle,
+  writingStyle,
+  type Workspace,
   type LibrarySource,
   type Listing,
   type Location,
   type OpenTarget,
   type Target,
 } from "./Workspace";
+import { writingAttributes, WritingOptions, type Writing } from "./Writing";
+
+export function LocationStyleDialog({
+  root,
+  workspace,
+  change,
+  close,
+}: {
+  root: Location;
+  workspace: Workspace;
+  change: (style?: Writing) => void;
+  close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="md-settings md-preferences md-location-style"
+      aria-labelledby="location-style-title"
+      onClose={close}
+    >
+      <header>
+        <h2 id="location-style-title">Style for {root.path}</h2>
+        <button
+          aria-label="Close location style"
+          onClick={() => dialog.current?.close()}
+        >
+          <X />
+        </button>
+      </header>
+      <div className="md-preference-body">
+        <div className="md-options">
+          <WritingOptions
+            value={writingStyle(workspace, root.id)}
+            change={change}
+          />
+        </div>
+        <button
+          disabled={!workspace.locationStyles[root.id]}
+          onClick={() => change()}
+        >
+          Use app default
+        </button>
+      </div>
+    </dialog>
+  );
+}
 
 export function LocationPicker({
   current,
+  workspace,
+  styleButton,
   locations,
   browse,
   icon,
@@ -33,6 +88,8 @@ export function LocationPicker({
   close,
 }: {
   current?: Target;
+  workspace: Workspace;
+  styleButton: (root: Location) => ReactNode;
   locations: Location[];
   browse: (folder: Target) => void;
   icon: (id: string) => ReactNode;
@@ -47,6 +104,7 @@ export function LocationPicker({
           <h3>Current path</h3>
           <nav
             aria-label="Current path"
+            {...writingAttributes(writingStyle(workspace, current.root.id))}
             ref={(node) => {
               if (node) node.scrollLeft = node.scrollWidth;
             }}
@@ -75,20 +133,26 @@ export function LocationPicker({
       {locations.map((root, i) => {
         const active = root.id === current?.root.id;
         return (
-          <button
+          <div
+            className="md-go-location"
             key={root.id}
-            aria-current={active ? "location" : undefined}
-            onClick={() => browse({ root, path: "" })}
+            {...writingAttributes(writingStyle(workspace, root.id))}
           >
-            {icon(root.id)}
-            <span>
-              {root.path}
-              {locations.some(
-                (other) => other !== root && other.path === root.path,
-              ) && ` · ${i + 1}`}
-            </span>
-            {active && <Check />}
-          </button>
+            <button
+              aria-current={active ? "location" : undefined}
+              onClick={() => browse({ root, path: "" })}
+            >
+              {icon(root.id)}
+              <span>
+                {root.path}
+                {locations.some(
+                  (other) => other !== root && other.path === root.path,
+                ) && ` · ${i + 1}`}
+              </span>
+              {active && <Check />}
+            </button>
+            {styleButton(root)}
+          </div>
         );
       })}
       <button onClick={() => add("add")}>
@@ -103,6 +167,7 @@ export function LocationPicker({
 
 export function FolderContents({
   folder,
+  styleButton,
   source,
   docs,
   hideEmpty,
@@ -113,6 +178,7 @@ export function FolderContents({
   refresh,
 }: {
   folder: Target & { top?: number };
+  styleButton: ReactNode;
   source: LibrarySource;
   docs: boolean;
   hideEmpty: boolean;
@@ -151,7 +217,10 @@ export function FolderContents({
   }, [listing, folder.top]);
   return (
     <div className="md-folder-contents" ref={panel}>
-      <h1>{path ? basename(path) : root.path}</h1>
+      <div className="md-folder-title">
+        <h1>{path ? basename(path) : root.path}</h1>
+        {styleButton}
+      </div>
       {error ? (
         <p role="alert">
           {error} <button onClick={refresh}>Retry</button>

@@ -38,6 +38,7 @@ import {
 } from "@beepky/ui/icons";
 import {
   CalendarDays,
+  Palette,
   StickyNote,
   Check,
   ChevronLeft,
@@ -51,7 +52,11 @@ import {
 import { blankCsv, DocumentEditor, isMdx } from "./DocumentEditor";
 import { Comparison } from "./Versions";
 import { MobileGit } from "./MobileGit";
-import { FolderContents, LocationPicker } from "./MobileBrowser";
+import {
+  FolderContents,
+  LocationPicker,
+  LocationStyleDialog,
+} from "./MobileBrowser";
 import { useMobileShare, type Note } from "./MobileShare";
 import {
   basename,
@@ -64,11 +69,13 @@ import {
   Settings,
   Sidebar,
   SidebarDivider,
+  styleOverride,
   useBook,
   useWorkspace,
   withoutLocation,
   writingStyle,
   type Bookmark,
+  type Location as LocationRef,
   type OpenTarget,
   type Target,
 } from "./Workspace";
@@ -139,6 +146,7 @@ export function MobileEditor() {
     togglePin,
   } = useWorkspace(pageKey, { hideEmpty: false });
   const [settings, setSettings] = useState(false);
+  const [styling, setStyling] = useState<LocationRef>();
   const [search, setSearch] = useState<SearchMode | "go">();
   const [browsing, setBrowsing] = useState<Target & { top?: number }>();
   const [trail, setTrail] = useState<(number | (Target & { top?: number }))[]>(
@@ -206,6 +214,8 @@ export function MobileEditor() {
   const dirty = edited(current);
   const linked = file && targetOf(file);
   const address = browsing ?? linked;
+  const locationLook =
+    address && writingAttributes(writingStyle(workspace, address.root.id));
   const parentFolder =
     browsing ??
     (file && targetOf({ root: file.root, path: file.path.slice(0, -1) }));
@@ -808,6 +818,7 @@ export function MobileEditor() {
     !!review ||
     !!creating ||
     !!search ||
+    !!styling ||
     settings ||
     !!stickies ||
     daily ||
@@ -1051,6 +1062,18 @@ export function MobileEditor() {
       {githubButton}
     </>
   );
+  function styleButton(root: LocationRef) {
+    return (
+      <button
+        className="md-style-button"
+        aria-label={`Style for ${root.path}`}
+        aria-haspopup="dialog"
+        onClick={() => setStyling(root)}
+      >
+        <Palette /> Style
+      </button>
+    );
+  }
   const library = (
     <>
       <header>
@@ -1107,7 +1130,7 @@ export function MobileEditor() {
           recent: workspace.recent.filter(connected),
         }}
         update={preferences}
-        locationStyleKey={(root) => root.id}
+        styleButton={styleButton}
         activeLocation={address?.root.id}
         actions={
           <>
@@ -1228,7 +1251,7 @@ export function MobileEditor() {
         >
           <ChevronLeft />
         </button>
-        <div className="md-mobile-path">
+        <div className="md-mobile-path" {...locationLook}>
           <button
             className="md-mobile-name"
             aria-label="Go to"
@@ -1379,6 +1402,22 @@ export function MobileEditor() {
           </form>
         </dialog>
       )}
+      {styling && (
+        <LocationStyleDialog
+          root={styling}
+          workspace={workspace}
+          change={(style) =>
+            preferences({
+              locationStyles: styleOverride(
+                workspace.locationStyles,
+                styling.id,
+                style,
+              ),
+            })
+          }
+          close={() => setStyling(undefined)}
+        />
+      )}
       {settings && (
         <Settings
           icon={appIcon}
@@ -1400,6 +1439,8 @@ export function MobileEditor() {
             search === "go" && (
               <LocationPicker
                 current={address}
+                workspace={workspace}
+                styleButton={styleButton}
                 locations={locations}
                 icon={rootIcon}
                 browse={browse}
@@ -1670,7 +1711,11 @@ export function MobileEditor() {
           </dialog>
         )}
         {browsing && (
-          <section className="md-page md-browser" aria-label={title}>
+          <section
+            className="md-page md-browser"
+            aria-label={title}
+            {...locationLook}
+          >
             {error && !creating && (
               <div role="alert">
                 {error}
@@ -1680,6 +1725,7 @@ export function MobileEditor() {
             <FolderContents
               key={pageKey(browsing)}
               folder={browsing}
+              styleButton={styleButton(browsing.root)}
               source={source}
               docs={workspace.docs}
               hideEmpty={workspace.hideEmpty}

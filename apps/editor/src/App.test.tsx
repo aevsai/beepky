@@ -1411,6 +1411,12 @@ test("the phone location bar browses, creates siblings, and returns to a draft w
     return within(screen.getByRole("dialog", { name: "Go to" }));
   };
   fireEvent.click(await go().findByRole("button", { name: "Notes" }));
+  fireEvent.click(screen.getByLabelText("Style for Notes"));
+  choose("Writing style", "Journal");
+  fireEvent.click(screen.getByLabelText("Close location style"));
+  expect(screen.getByRole("region", { name: "Notes" }).dataset.typeface).toBe(
+    "Lora",
+  );
   fireEvent.click(await screen.findByRole("button", { name: "Plans" }));
   fireEvent.keyDown(window, { key: "s", metaKey: true });
   expect(invoke).not.toHaveBeenCalledWith("export_document", expect.anything());
@@ -1423,6 +1429,7 @@ test("the phone location bar browses, creates siblings, and returns to a draft w
   fireEvent.change(field, { target: { value: "Trip" } });
   fireEvent.click(screen.getByText("Create file"));
   await screen.findByRole("region", { name: "Trip.md" });
+  expect(screen.getByRole("main").dataset.typeface).toBe("Lora");
   const target = { id: "files", path: ["Plans", "Trip.md"] };
   expect(invoke).toHaveBeenCalledWith("mobile_location", {
     request: { ...target, action: "create", content: "" },
@@ -1449,6 +1456,9 @@ test("the phone location bar browses, creates siblings, and returns to a draft w
   );
   fireEvent.click(go().getByRole("button", { name: "Other" }));
   await screen.findByRole("heading", { name: "Other" });
+  expect(screen.getByRole("region", { name: "Other" }).dataset.typeface).toBe(
+    "Inter",
+  );
   const back = () => fireEvent.click(screen.getByLabelText("Back"));
   back();
   expect(screen.getByDisplayValue("Itinerary")).toBeTruthy();

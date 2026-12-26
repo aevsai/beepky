@@ -419,6 +419,9 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
     var(--shadow-md);
   color: var(--foreground);
 }
+.md-mobile .md-mobile-path[data-paper] {
+  background-color: color-mix(in srgb, var(--wash), var(--background) 72%);
+}
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .md-mobile.md-app :is(.md-bubble, .md-mobile-path, .md-find) {
     background: var(--background);
@@ -487,6 +490,78 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
 .md-mobile-frame:has(aside.md-library) {
   --panel: var(--library);
 }
+.md-mobile [data-paper] {
+  /* A location’s Auto accent must not inherit the open note’s icon color. */
+  --icon-accent: initial;
+  --row-gap: 0px;
+}
+.md-mobile [data-spacing="Compact"] {
+  --row-gap: -4px;
+}
+.md-mobile [data-spacing="Spacious"] {
+  --row-gap: 4px;
+}
+.md-mobile :is(.md-location-card, .md-go-location, .md-folder-contents) {
+  background-image: linear-gradient(var(--wash), var(--wash)), var(--pattern);
+  background-size:
+    100% 100%,
+    calc(28px + var(--row-gap)) calc(28px + var(--row-gap));
+  background-attachment: local;
+}
+.md-mobile .md-locations [data-typeface] [data-nav-item],
+.md-mobile .md-mobile-path[data-typeface] .md-mobile-name,
+.md-go-list nav,
+.md-go-location,
+.md-folder-contents {
+  font-family: var(--writing-font);
+}
+.md-mobile .md-locations [data-spacing] button[data-nav-item] {
+  min-height: calc(48px + var(--row-gap));
+}
+.md-go-location,
+.md-folder-title {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  border-radius: 10px;
+}
+.md-go-location {
+  padding-inline: 8px;
+  margin-block: 4px;
+}
+.md-folder-title h1 {
+  flex: 1;
+  line-height: 1.15;
+}
+.md-mobile.md-app button.md-style-button {
+  flex: none;
+  width: auto;
+  min-height: 44px;
+  margin: 0 0 0 auto;
+  padding-inline: 8px;
+  gap: 6px;
+  font: 500 14px/1 var(--font-body);
+  color: var(--foreground);
+}
+.md-mobile .md-style-button svg {
+  width: 17px;
+  height: 17px;
+}
+.md-mobile
+  :is(.md-location-card, .md-go-location, .md-browser)[data-accent]
+  .md-style-button
+  svg {
+  color: color-mix(in srgb, var(--link-accent) 65%, var(--foreground));
+}
+.md-mobile .md-location-style h2 {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md-location-style .md-options {
+  margin-block: 12px 4px;
+}
 .md-mobile .md-folder-contents {
   min-height: 0;
   flex: 1;
@@ -553,7 +628,7 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
   padding-inline: 2px;
 }
 .md-mobile .md-go-list nav button:not([aria-current]),
-.md-mobile .md-go-list > button[aria-current] svg:last-child,
+.md-mobile .md-go-location button[aria-current] svg:last-child,
 .md-mobile .md-folder-contents button:has(> svg:last-child) > svg:first-child {
   color: var(--status-info-fg);
 }
@@ -563,7 +638,9 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
 .md-go-list nav svg {
   color: var(--muted-foreground);
 }
-.md-mobile :is(.md-folder-contents, .md-go-list) > button {
+.md-mobile
+  :is(.md-folder-contents, .md-go-list, .md-go-location)
+  > button:where(:not(.md-style-button)) {
   display: flex;
   width: 100%;
   min-height: 48px;
@@ -575,18 +652,25 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
   font-size: 16px;
   font-weight: 400;
 }
+.md-mobile .md-go-location > button:first-child {
+  min-width: 0;
+  min-height: calc(48px + var(--row-gap));
+}
 .md-mobile .md-folder-contents > button {
-  min-height: 56px;
+  min-height: calc(56px + 2 * var(--row-gap));
 }
 .md-mobile
-  :is(.md-folder-contents, .md-go-list)
+  :is(.md-folder-contents, .md-go-list, .md-go-location)
   > button
   > span:not([aria-hidden]) {
   flex: 1;
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.md-mobile :is(.md-folder-contents, .md-go-list) > button > svg:last-child {
+.md-mobile
+  :is(.md-folder-contents, .md-go-list, .md-go-location)
+  > button
+  > svg:last-child {
   color: var(--muted-foreground);
   width: 16px;
 }

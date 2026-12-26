@@ -16,7 +16,12 @@ import { invoke } from "@tauri-apps/api/core";
 import type { useUpdater } from "./useUpdater";
 import { isCsv } from "@beepky/ui/csv";
 import { SelectField } from "@beepky/ui/select";
-import { defaultWriting, WritingOptions, type Writing } from "./Writing";
+import {
+  defaultWriting,
+  writingAttributes,
+  WritingOptions,
+  type Writing,
+} from "./Writing";
 import { useNotes } from "./Sticky";
 import {
   Avatar,
@@ -313,6 +318,17 @@ export function writingStyle(
   };
 }
 
+export function styleOverride(
+  styles: Record<string, Writing>,
+  path: string,
+  style?: Writing,
+) {
+  const next = { ...styles };
+  if (style) next[path] = style;
+  else delete next[path];
+  return next;
+}
+
 function WritingSettings({
   workspace,
   update,
@@ -334,10 +350,7 @@ function WritingSettings({
     path: string,
     style?: Writing,
   ) {
-    const styles = { ...workspace[key] };
-    if (style) styles[path] = style;
-    else delete styles[path];
-    update({ [key]: styles });
+    update({ [key]: styleOverride(workspace[key], path, style) });
   }
   function toggle(key: "pageStyles" | "locationStyles", path: string) {
     return (
@@ -1403,6 +1416,8 @@ function Directory({
 
 type LocationControls = {
   mobile?: { name: string; account?: string };
+  writing?: Writing;
+  styleButton?: ReactNode;
   builtIn?: boolean;
   trusted?: boolean;
   team?: Team;
@@ -1414,6 +1429,8 @@ type LocationControls = {
 function LocationCard({
   root,
   mobile,
+  writing,
+  styleButton,
   builtIn,
   trusted,
   team,
@@ -1484,6 +1501,7 @@ function LocationCard({
   return (
     <div
       className="md-location-card"
+      {...(writing && writingAttributes(writing))}
       ref={card}
       role="group"
       aria-label={rootName(root)}
@@ -1525,6 +1543,7 @@ function LocationCard({
             </span>
           </span>
         )}
+        {styleButton}
         {sync && (
           <button
             aria-label={`Git for ${rootName(root)}: ${step}`}
@@ -1796,7 +1815,10 @@ function Branch({
       ) : (
         header
       )}
-      <div hidden={!expanded}>
+      <div
+        hidden={!expanded}
+        {...(card?.writing && writingAttributes(card.writing))}
+      >
         {visible &&
           (error ? (
             <>
@@ -2551,6 +2573,7 @@ function OtherLocations({
 export function Sidebar({
   builtIn,
   locationStyleKey,
+  styleButton,
   activeLocation,
   appUpdate,
   locationRevisions,
@@ -2572,6 +2595,7 @@ export function Sidebar({
 }: {
   builtIn?: { id: string; icon: ReactNode };
   locationStyleKey?: (location: Location) => string;
+  styleButton?: (location: Location) => ReactNode;
   activeLocation?: string;
   appUpdate?: ReactNode;
   locationRevisions?: Map<string, number>;
@@ -2625,6 +2649,8 @@ export function Sidebar({
         card={
           (sync || builtIn || nav.mobileRoot) && {
             mobile: nav.mobileRoot?.(root.id),
+            writing: nav.mobileRoot && writingStyle(workspace, root.id),
+            styleButton: styleButton?.(root),
             builtIn: builtIn?.id === root.id,
             team,
             unsaved: unsaved === root.id,
