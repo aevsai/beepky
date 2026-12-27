@@ -19,7 +19,6 @@ import {
 } from "@beepky/ui/icons";
 import {
   ChevronDown,
-  FileSearch,
   Plug,
   Maximize2,
   MessageSquare,
@@ -42,7 +41,7 @@ import {
 } from "./DocumentEditor";
 import { usePageIcon } from "./Metadata";
 import { movePhotoFrames, writingAttributes } from "./Writing";
-import { SearchDialog, type SearchMode } from "./SearchDialog";
+import { SearchButton, SearchDialog, type SearchMode } from "./SearchDialog";
 import { GitDialog, type GitRequest } from "./GitDialog";
 import {
   git as projectGit,
@@ -1470,6 +1469,12 @@ export function App() {
     </button>
   );
   const narrow = viewport < 600;
+  const searchButton = (
+    <SearchButton
+      onClick={() => setSearch("search")}
+      label={!sidebar && narrow}
+    />
+  );
   const agentActions = mac && !small && (
     <>
       <button
@@ -1529,6 +1534,7 @@ export function App() {
             <PanelLeft />
           </button>
           {!sidebar && viewport >= 760 && updateButton}
+          {sidebar && searchButton}
           {small ? (
             <button
               aria-label="Return to full window"
@@ -1764,18 +1770,7 @@ export function App() {
                   </div>
                 )
               }
-              searchAction={
-                <button
-                  aria-label="Search locations"
-                  title="Search locations (⇧⌘F) · Find files (⌘P)"
-                  aria-keyshortcuts="Shift+Meta+F"
-                  aria-haspopup="dialog"
-                  onClick={() => setSearch("search")}
-                >
-                  <FileSearch />
-                  {narrow && <span>Search locations</span>}
-                </button>
-              }
+              searchAction={!sidebar && searchButton}
               saveActions={
                 <>
                   {!narrow && agentActions}

@@ -266,8 +266,11 @@ textarea,
 }
 .md-workspace:has(> .md-locations) .md-tools {
   width: var(--rail);
-  padding-right: 10px;
-  justify-content: space-between;
+  padding-right: 9px;
+  gap: clamp(0px, (var(--rail) - 180px) / 2, 4px);
+}
+.md-workspace:has(> .md-locations) .md-tools > button:first-child {
+  margin-right: auto;
 }
 .md-workspace :is(.md-tools, .md-actions) > button {
   color: var(--muted-foreground);
@@ -278,8 +281,8 @@ textarea,
   color: var(--foreground);
   background: var(--selected);
 }
-.md-workspace .md-actions > .md-save-status[data-unsaved="true"] {
-  margin-inline: 6px 2px;
+.md-workspace .md-actions > .md-save-status:is([data-unsaved="true"], [data-git]) {
+  margin-inline: 8px 6px;
 }
 @media (min-width: 600px) {
   .md-workspace
@@ -355,7 +358,7 @@ textarea,
   border-top: 1px solid var(--border);
 }
 .md-page [popover],
-#md-scope-options,
+.md-app .md-palette-menu,
 .md-select-menu,
 .md-settings {
   color: inherit;
@@ -373,7 +376,7 @@ textarea,
   width: min(224px, calc(100vw - 28px));
 }
 .md-page [popover] button,
-#md-scope-options button,
+.md-app .md-palette-menu button,
 .md-select-menu [role="option"] {
   display: flex;
   align-items: center;
@@ -819,7 +822,7 @@ textarea,
   gap: 6px;
   min-width: 0;
 }
-#md-scope-options {
+.md-app .md-palette-menu {
   inset: auto;
   margin: 0;
   padding: 4px;
@@ -963,12 +966,14 @@ textarea,
   background: var(--selected);
   color: var(--selected-foreground);
 }
-.md-app .md-search-results button[aria-selected="true"] {
+.md-app .md-search-results button[aria-selected="true"],
+.md-app .md-search-results .md-timeline button:focus-visible,
+.md-app .md-search-results .md-version-row[aria-expanded="true"] {
   background: color-mix(
     in srgb, var(--link-accent, var(--foreground)) 18%, var(--selected)
   );
 }
-.md-search-results [aria-selected="true"] :is(small, .md-result-snippet, svg) {
+.md-search-results :is([aria-selected="true"], [aria-expanded="true"], :focus-visible) :is(small, .md-result-snippet, svg, code) {
   color: color-mix(in srgb, currentColor 75%, var(--muted-foreground));
 }
 .md-search-results mark {

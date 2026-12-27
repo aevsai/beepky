@@ -3,6 +3,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent,
   type ReactNode,
 } from "react";
 import {
@@ -18,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { isCsv } from "@beepky/ui/csv";
+import { FileSearch } from "@beepky/ui/icons";
 import { LocationIcon } from "@beepky/ui/location-icon";
 import { findMatches } from "@beepky/ui/editor-search";
 import {
@@ -55,6 +57,125 @@ function matchedText(text: string, query: string) {
   );
 }
 
+export function navigatePalette(
+  event: KeyboardEvent<HTMLElement>,
+  selector: string,
+) {
+  const { key, target } = event;
+  if (
+    event.nativeEvent.isComposing ||
+    !["ArrowUp", "ArrowDown", "Enter"].includes(key)
+  )
+    return;
+  const items = Array.from(
+    event.currentTarget.querySelectorAll<HTMLElement>(selector),
+  );
+  const index = items.indexOf(target as HTMLElement);
+  if (index < 0 || items.length < 2) return;
+  if (key === "Enter") {
+    if (!(target instanceof HTMLInputElement)) return;
+    event.preventDefault();
+    items[1].focus();
+    items[1].click();
+  } else {
+    event.preventDefault();
+    items.at((index + (key === "ArrowDown" ? 1 : -1)) % items.length)?.focus();
+  }
+}
+
+export function PaletteMenu({
+  id,
+  children,
+}: {
+  id: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      id={id}
+      className="md-palette-menu"
+      popover="auto"
+      onBeforeToggle={(event) => {
+        if (event.newState !== "open") return;
+        const menu = event.currentTarget;
+        const rect = menu.previousElementSibling!.getBoundingClientRect();
+        menu.style.top = `${rect.bottom + 4}px`;
+        menu.style.right = `${window.innerWidth - rect.right}px`;
+      }}
+      onToggle={(event) => {
+        if (event.newState !== "open") return;
+        const menu = event.currentTarget;
+        (
+          menu.querySelector<HTMLButtonElement>('[aria-pressed="true"]') ??
+          menu.querySelector<HTMLButtonElement>("button:enabled")
+        )?.focus();
+      }}
+      onClick={(event) => {
+        if ((event.target as Element).closest("button"))
+          event.currentTarget.hidePopover?.();
+      }}
+      onKeyDown={(event) => navigatePalette(event, "button:enabled")}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function PaletteFooter({
+  action,
+  close,
+  label,
+}: {
+  action?: string;
+  close?: () => void;
+  label: string;
+}) {
+  return (
+    <footer>
+      {action && (
+        <>
+          <span>
+            <kbd>
+              <ArrowUp />
+            </kbd>
+            <kbd>
+              <ArrowDown />
+            </kbd>{" "}
+            Navigate
+          </span>
+          <span>
+            <kbd>Enter</kbd> {action}
+          </span>
+        </>
+      )}
+      <button onClick={close} disabled={!close} aria-label={label}>
+        <kbd>Esc</kbd> Close
+      </button>
+    </footer>
+  );
+}
+
+export function SearchButton({
+  onClick,
+  label,
+}: {
+  onClick: () => void;
+  label?: boolean;
+}) {
+  return (
+    <button
+      aria-label="Search locations"
+      title="Search text (⇧⌘F) · Find files (⌘P)"
+      aria-keyshortcuts="Shift+Meta+F"
+      aria-haspopup="dialog"
+      onClick={onClick}
+    >
+      <FileSearch />
+      {label && <span>Search locations</span>}
+    </button>
+  );
+}
+
 export function SearchDialog({
   locations,
   recent,
@@ -88,7 +209,6 @@ export function SearchDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const picker = useRef<HTMLDivElement>(null);
   const [text, setText] = useState(wiki ?? "");
   const initialScope = files && !wiki ? "" : (current ?? "");
   const [scope, setScope] = useState(initialScope);
@@ -209,7 +329,6 @@ export function SearchDialog({
     0,
   );
   function chooseScope(id: string) {
-    picker.current?.hidePopover?.();
     setScope(id);
     input.current?.focus();
   }
@@ -358,38 +477,7 @@ export function SearchDialog({
             <span id="md-scope-label">{locationLabel(selected)}</span>
             <ChevronDown />
           </button>
-          <div
-            ref={picker}
-            id="md-scope-options"
-            popover="auto"
-            onBeforeToggle={(event) => {
-              if (event.newState !== "open") return;
-              const menu = event.currentTarget;
-              const rect = menu.previousElementSibling!.getBoundingClientRect();
-              menu.style.top = `${rect.bottom + 4}px`;
-              menu.style.right = `${window.innerWidth - rect.right}px`;
-            }}
-            onToggle={(event) => {
-              if (event.newState === "open")
-                event.currentTarget
-                  .querySelector<HTMLButtonElement>('[aria-pressed="true"]')
-                  ?.focus();
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-              event.preventDefault();
-              const options = Array.from(
-                event.currentTarget.querySelectorAll("button"),
-              );
-              const index = options.indexOf(event.target as HTMLButtonElement);
-              options
-                .at(
-                  (index + (event.key === "ArrowDown" ? 1 : -1)) %
-                    options.length,
-                )
-                ?.focus();
-            }}
-          >
+          <PaletteMenu id="md-scope-options">
             {[undefined, ...locations].map((root) => {
               const id = root?.id ?? "";
               return (
@@ -404,7 +492,7 @@ export function SearchDialog({
                 </button>
               );
             })}
-          </div>
+          </PaletteMenu>
         </div>
         <div
           className="md-search-results"
@@ -539,28 +627,19 @@ export function SearchDialog({
             </p>
           )}
         </div>
-        <footer>
-          {count > 0 && (
-            <>
-              <span>
-                <kbd>
-                  <ArrowUp />
-                </kbd>
-                <kbd>
-                  <ArrowDown />
-                </kbd>{" "}
-                Navigate
-              </span>
-              <span>
-                <kbd>Enter</kbd>{" "}
-                {wiki ? "Open page" : files ? "Open file" : "Go to match"}
-              </span>
-            </>
-          )}
-          <button onClick={close} aria-label="Close search">
-            <kbd>Esc</kbd> Close
-          </button>
-        </footer>
+        <PaletteFooter
+          action={
+            count
+              ? wiki
+                ? "Open page"
+                : files
+                  ? "Open file"
+                  : "Go to match"
+              : undefined
+          }
+          label="Close search"
+          close={close}
+        />
       </div>
     </dialog>
   );

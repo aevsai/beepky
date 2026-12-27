@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Download, RefreshCw, Save, Share, StickyNote, X } from "lucide-react";
-import { FileSearch, FolderOpen, FolderPlus, PanelLeft, SquarePen } from "@beepky/ui/icons";
+import { FolderOpen, FolderPlus, PanelLeft, SquarePen } from "@beepky/ui/icons";
 import { FileImageLoader } from "@beepky/ui/rich-editor";
 import { blankCsv, DocumentEditor } from "../../editor/src/DocumentEditor";
 import { usePageIcon } from "../../editor/src/Metadata";
 import { writingAttributes } from "../../editor/src/Writing";
 import { isCsv } from "@beepky/ui/csv";
-import { SearchDialog, type SearchMode } from "../../editor/src/SearchDialog";
+import { SearchButton, SearchDialog, type SearchMode } from "../../editor/src/SearchDialog";
 import { pageKey } from "../../editor/src/mobile-library";
 import { useEditorActions } from "../../editor/src/navigation-shortcuts";
 import { NoteCard, useStickies } from "../../editor/src/Notes";
@@ -610,6 +610,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
           >
             <PanelLeft />
           </button>
+          {sidebar && <SearchButton onClick={() => setSearch("search")} />}
           <button
             title="New document"
             aria-label="New document"
@@ -803,9 +804,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
                 <button onClick={pickFolder}>
                   <FolderPlus /> Add location
                 </button>
-                <button onClick={() => setSearch("search")} aria-keyshortcuts="Shift+Meta+F">
-                  <FileSearch /> Search locations
-                </button>
+                {!sidebar && <SearchButton onClick={() => setSearch("search")} label />}
                 <button onClick={() => refresh((n) => n + 1)}>
                   <RefreshCw /> Refresh locations
                 </button>

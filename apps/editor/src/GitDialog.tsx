@@ -3,9 +3,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import {
   ArrowLeft,
+  ChevronDown,
   ChevronRight,
+  FileText,
+  Folder,
   GitBranch,
+  GitCommitHorizontal,
   RefreshCw,
+  Search,
   UsersRound,
   X,
 } from "lucide-react";
@@ -28,6 +33,7 @@ import {
   type Project,
 } from "./Versions";
 import { GitHub } from "./GitHub";
+import { navigatePalette, PaletteFooter, PaletteMenu } from "./SearchDialog";
 import { Changes } from "./Changes";
 
 export type GitRequest = {
@@ -106,11 +112,13 @@ function syncGuidance(data: Project, locked: boolean, checked?: string) {
 }
 
 export function Timeline({
+  activity,
   commits,
   profiles,
   path,
   select,
 }: {
+  activity?: boolean;
   commits: Commit[];
   profiles?: Profiles;
   path?: string;
@@ -124,6 +132,7 @@ export function Timeline({
         const { hash, paths, author, subject, total } = entry;
         const active = hash === expanded;
         const profile = profiles?.[hash];
+        const revision = <code title={hash}>{hash.slice(0, 7)}</code>;
         return (
           <div key={hash}>
             <button
@@ -134,9 +143,22 @@ export function Timeline({
                 path ? select(entry, path) : setExpanded(active ? "" : hash)
               }
             >
-              {profiles && <Avatar author={author} profile={profile} />}
+              {profiles ? (
+                <Avatar author={author} profile={profile} />
+              ) : (
+                activity && <GitCommitHorizontal />
+              )}
               <span>
-                <strong>{subject || "Untitled version"}</strong>
+                {activity ? (
+                  <span className="md-result-label">
+                    <strong title={subject}>
+                      {subject || "Untitled version"}
+                    </strong>
+                    {revision}
+                  </span>
+                ) : (
+                  <strong>{subject || "Untitled version"}</strong>
+                )}
                 <small>
                   {author}
                   {profile ? ` · @${profile.login}` : ""} · {date(entry.time)}
@@ -144,7 +166,7 @@ export function Timeline({
                     ` · ${paths.length} ${paths.length === 1 ? "document" : "documents"}${total > paths.length ? ` · ${total - paths.length} other files` : ""}`}
                 </small>
               </span>
-              <code title={hash}>{hash.slice(0, 7)}</code>
+              {!activity && revision}
               {!!paths.length && <ChevronRight />}
             </button>
             {active &&
@@ -154,7 +176,7 @@ export function Timeline({
                   key={name}
                   onClick={() => select(entry, name)}
                 >
-                  {name}
+                  {activity && <FileText />} {name}
                 </button>
               ))}
           </div>
@@ -347,6 +369,7 @@ export function GitDialog({
   const [snapshot, setSnapshot] = useState(0);
   const [review, setReview] = useState<Review>();
   const [history, setHistory] = useState<Commit[]>([]);
+  const [filter, setFilter] = useState("");
   const [version, setVersion] = useState<Version>();
   const [message, setMessage] = useState("");
   const [branch, setBranch] = useState("");
@@ -670,6 +693,144 @@ export function GitDialog({
       </dialog>
     );
   if (changes) return changes;
+  if (
+    pane === "Activity" &&
+    root &&
+    !version &&
+    (data || (trusted && !error))
+  ) {
+    const commits = folder && path ? history : (data?.activity ?? []);
+    const query = filter.trim().toLowerCase();
+    const matches = !query
+      ? commits
+      : commits.filter(({ hash, author, subject, paths }) =>
+          [subject, author, profiles?.[hash]?.login, hash, ...paths].some(
+            (value) => value?.toLowerCase().includes(query),
+          ),
+        );
+    return (
+      <dialog
+        ref={dialog}
+        className="md-search-dialog md-activity"
+        aria-label="Activity"
+        onClose={close}
+        onCancel={(event) => {
+          if (busy) event.preventDefault();
+        }}
+        onKeyDown={(event) =>
+          navigatePalette(event, "input, .md-timeline button:enabled")
+        }
+      >
+        <div className="md-search-panel">
+          <div className="md-search-input">
+            <Search />
+            <input
+              autoFocus
+              type="search"
+              aria-label="Filter activity"
+              placeholder="Filter activity…"
+              spellCheck={false}
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            />
+          </div>
+          <div className="md-search-options">
+            {data && (
+              <>
+                <button
+                  className="md-search-scope"
+                  disabled={busy}
+                  title={`Branch details · ${data.branch}`}
+                  aria-label={data.busy ? "Sync" : "Branch details"}
+                  onClick={() => changePane("Sync")}
+                >
+                  <GitBranch />
+                  <span className="md-search-name">{data.branch}</span>
+                </button>
+                <button
+                  aria-label="Refresh local changes"
+                  title="Refresh local changes"
+                  disabled={busy}
+                  onClick={() => void run(() => load())}
+                >
+                  <RefreshCw />
+                </button>
+                <button popoverTarget="md-activity-tools" disabled={busy}>
+                  More tools <ChevronDown />
+                </button>
+                <PaletteMenu id="md-activity-tools">
+                  {!data.busy && (
+                    <button onClick={() => changePane("Changes")}>
+                      Changes
+                    </button>
+                  )}
+                  {current && (
+                    <button onClick={() => changePane("Versions")}>
+                      This file
+                    </button>
+                  )}
+                  {tools
+                    .filter((tab) => tab !== "Activity")
+                    .map((tab) => (
+                      <button key={tab} onClick={() => changePane(tab)}>
+                        {tab}
+                      </button>
+                    ))}
+                  {data.origin && sharedAuthors && (
+                    <button
+                      aria-pressed={!!team?.photos}
+                      onClick={togglePhotos}
+                    >
+                      <UsersRound /> {photoLabel}
+                    </button>
+                  )}
+                </PaletteMenu>
+              </>
+            )}
+          </div>
+          <fieldset
+            className="md-search-results"
+            disabled={busy}
+            aria-busy={busy}
+          >
+            <h3>
+              <Folder />
+              <span
+                className="md-search-name"
+                title={folder && path ? `${root.path}/${path}` : root.path}
+              >
+                {folder ? scope : basename(root.path)}
+              </span>
+              <small>
+                {matches.length} {matches.length === 1 ? "commit" : "commits"}
+              </small>
+            </h3>
+            {error && <p role="alert">{error}</p>}
+            {busy && <p role="status">Working…</p>}
+            {busy && !matches.length ? null : query && !matches.length ? (
+              <p>No matching commits</p>
+            ) : (
+              <Timeline
+                activity
+                commits={matches}
+                profiles={profiles}
+                select={select}
+              />
+            )}
+          </fieldset>
+          <PaletteFooter
+            action={
+              !busy && matches.some((entry) => entry.paths.length)
+                ? "Open"
+                : undefined
+            }
+            label="Close version history"
+            close={busy ? undefined : close}
+          />
+        </div>
+      </dialog>
+    );
+  }
   const title =
     !trusted && !data && root
       ? "Do you trust this repository?"
@@ -934,11 +1095,6 @@ export function GitDialog({
                     <summary>Previous versions</summary>
                     {timeline(history, path)}
                   </details>
-                </>
-              ) : pane === "Activity" ? (
-                <>
-                  <h3>{folder ? scope : basename(root.path)}</h3>
-                  {timeline(folder && path ? history : data.activity)}
                 </>
               ) : pane === "Authors" && current ? (
                 <>

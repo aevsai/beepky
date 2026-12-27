@@ -3467,8 +3467,21 @@ test("Git history is opt-in, compares versions, filters the tree and restores on
   fireEvent.click(await screen.findByText("More tools"));
   fireEvent.click(screen.getByRole("button", { name: "Activity" }));
   await screen.findByText("Revise the opening");
+  const filter = screen.getByRole("searchbox", { name: "Filter activity" });
+  fireEvent.change(filter, { target: { value: "no match" } });
+  expect(screen.getByText("No matching commits")).toBeTruthy();
+  fireEvent.change(filter, { target: { value: "ARCHIVE/" } });
+  expect(screen.queryByText("Revise the opening")).toBeNull();
+  fireEvent.keyDown(filter, { key: "Enter" });
+  const row = screen.getByText("Add other page").closest("button")!;
+  expect(row.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.keyDown(row, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(screen.getByText("archive/Other.md"));
+  fireEvent.change(filter, { target: { value: "" } });
   fireEvent.click(screen.getByText("More tools"));
-  fireEvent.click(screen.getByRole("button", { name: "GitHub" }));
+  fireEvent.click(
+    within(document.getElementById("md-activity-tools")!).getByText("GitHub"),
+  );
   expect(invoke).not.toHaveBeenCalledWith(
     "project_git",
     expect.objectContaining({
@@ -5952,7 +5965,9 @@ test("Documentation view shows titles alongside matching paths in both popup sea
     };
   });
   render(<App />);
-  fireEvent.click(screen.getByRole("button", { name: "Search locations" }));
+  const search = screen.getByRole("button", { name: "Search locations" });
+  expect(search.nextElementSibling).toBe(screen.getByLabelText("New document"));
+  fireEvent.click(search);
   fireEvent.change(screen.getByRole("searchbox"), {
     target: { value: "text" },
   });

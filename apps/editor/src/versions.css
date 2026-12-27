@@ -158,8 +158,10 @@
 .md-app .md-publish footer button:last-child:enabled {
   background: var(--foreground);
   color: var(--background);
-  height: 30px;
   padding-inline: 14px;
+}
+.md-app .md-publish footer button:last-child:enabled {
+  height: 30px;
 }
 .md-app .md-page .md-actions > .md-publish-button:enabled:hover,
 .md-app .md-publish footer button:last-child:enabled:hover {
@@ -715,29 +717,81 @@
 .md-git details[open] > summary::before {
   transform: rotate(90deg);
 }
-.md-git .md-version-row,
-.md-git .md-version-path {
+.md-activity fieldset {
+  min-width: 0;
+  margin: 0;
+  border: none;
+}
+@media (min-width: 481px) {
+  .md-activity .md-search-options {
+    max-width: 260px;
+  }
+}
+.md-activity .md-search-options > button {
+  flex: none;
+}
+.md-activity .md-search-options > .md-search-scope {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+}
+.md-app #md-activity-tools {
+  width: min(212px, 85vw);
+}
+.md-activity .md-timeline button {
+  height: auto;
+  padding: 5px 9px;
+  border-radius: 8px;
+}
+.md-activity .md-version-row {
+  min-height: 46px;
+}
+.md-activity .md-version-row strong {
+  font-size: 14px;
+}
+.md-activity .md-version-row code {
+  flex: none;
+}
+.md-activity .md-timeline small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.md-activity .md-timeline :is(svg, code) {
+  color: var(--muted-foreground);
+}
+.md-activity .md-timeline .md-version-path {
+  min-height: 32px;
+  padding-inline-start: 33px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+:is(.md-git, .md-activity) .md-version-row,
+:is(.md-git, .md-activity) .md-version-path {
   display: flex;
   width: 100%;
   gap: 10px;
   justify-content: flex-start;
   padding-block: 8px;
 }
-.md-git .md-version-row > span {
+:is(.md-git, .md-activity) .md-version-row > span {
+  text-align: left;
   flex: 1;
   min-width: 0;
 }
-.md-git .md-version-row strong {
+:is(.md-git, .md-activity) .md-version-row strong {
   display: block;
   font-weight: 500;
 }
-.md-git .md-version-row[aria-expanded="true"] svg {
+:is(.md-git, .md-activity) .md-version-row[aria-expanded="true"] > svg:last-child {
   transform: rotate(90deg);
 }
 .md-git .md-timeline .md-version-path {
   padding-left: 42px;
 }
 .md-git small,
+.md-activity .md-timeline small,
+.md-activity code,
 .md-git code,
 .md-version-mark,
 .md-app .md-history-button {
