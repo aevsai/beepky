@@ -213,18 +213,22 @@ pub async fn incoming_files(
 pub async fn open_file(
     app: AppHandle,
     store: State<'_, FolderStore>,
-) -> Result<Option<Value>, String> {
-    let Some(file) = app
+) -> Result<Vec<Value>, String> {
+    let files = app
         .dialog()
         .file()
         .add_filter("Markdown, MDX and CSV", &["md", "markdown", "mdx", "csv"])
-        .blocking_pick_file()
-    else {
-        return Ok(None);
-    };
-    file_target(&store, file.into_path().map_err(|e| e.to_string())?)
-        .await
-        .map(Some)
+        .blocking_pick_files()
+        .unwrap_or_default();
+    let mut targets = Vec::with_capacity(files.len());
+    for file in files {
+        let target = match file.into_path() {
+            Ok(path) => file_target(&store, path).await,
+            Err(error) => Err(error.to_string()),
+        };
+        targets.push(target.unwrap_or_else(|error| json!({"error": error})));
+    }
+    Ok(targets)
 }
 
 #[tauri::command]

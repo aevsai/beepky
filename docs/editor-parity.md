@@ -4,7 +4,7 @@ This describes the source tree, not the last build installed on a phone. Desktop
 
 ## Remaining platform differences
 
-Mobile favors recoverable copies, foreground checks and explicit publication. It does not run a desktop Git checkout, local MCP server or system-wide capture shortcut. A sticky sheet replaces floating windows. Desktop's single-document workflow does not mirror mobile's multiple open pages and system share sheet.
+Mobile favors recoverable copies, foreground checks and explicit publication. It does not run a desktop Git checkout, local MCP server or system-wide capture shortcut. A sticky sheet replaces floating windows. Desktop uses tabs; mobile uses the open pages overview and system share sheet.
 
 ## Why the phone showed filenames
 
@@ -16,7 +16,7 @@ Mobile favors recoverable copies, foreground checks and explicit publication. It
 
 | Area | Desktop | iPhone and iPad in this tree |
 | --- | --- | --- |
-| Launch and drafts | Editable welcome note once, then blank draft; desktop file-open events | Same welcome mechanism and blank draft. Multiple open pages keep separate drafts in memory. System document opens import copies on launch or while running. Unsaved drafts recover locally as unlinked copies, not a restored provider or assistant session. A storage warning means the latest edits may not be backed up. |
+| Launch and drafts | Editable welcome note once. Multi-file opens, tabs and separate drafts. Restores saved files in order and selects the active tab; no draft bodies are stored. | Restores page order and selection, rereads linked files and keeps open imported copies on device. System document opens import copies on launch or while running. Unsaved drafts recover locally as unlinked copies, not a restored provider or assistant session. A storage warning means the latest edits may not be backed up. |
 | Writing | Rich Markdown, source, syntax highlighting, frontmatter fields and raw YAML, MDX source only | Same editor and format handling. Mobile adjusts keyboard, selection toolbar and focus; no page pinch zoom. |
 | Tables and CSV | Insert Markdown table, cell and row controls, wide and focused Markdown tables, new CSV, source fallback for malformed grids | Same commands. The touch toolbar scrolls above the keyboard. Focus table keeps the header visible. |
 | Reading | Math, Mermaid, safe inline HTML previews, footnotes, outline, Find in document | Same core. Mobile outline starts collapsed; expanded Mermaid uses a bottom drawer with diagram zoom. |

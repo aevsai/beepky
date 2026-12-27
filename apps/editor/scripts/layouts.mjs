@@ -52,7 +52,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => 1,
       async invoke(cmd, args) {
-        if (cmd === "open_file") return { root, path: "Intro.md" };
+        if (cmd === "open_file") return [{ root, path: "Intro.md" }];
         if (cmd === "share_draft" || cmd === "stop_sharing") return;
         if (cmd === "incoming_files" || cmd === "git_repositories") return [];
         if (cmd === "read_image")

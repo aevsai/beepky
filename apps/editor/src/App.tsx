@@ -27,6 +27,7 @@ import {
   PanelsLeftRight,
   Share,
   Save,
+  X,
 } from "lucide-react";
 import { FileImageLoader } from "@beepky/ui/rich-editor";
 import { isCsv } from "@beepky/ui/csv";
@@ -92,6 +93,26 @@ type NativeItem = (IncomingItem | { cancelled: true }) & {
 };
 type FileData = { content: string; version: string };
 type Document = Target & FileData & { bookPath?: string };
+type Tab = {
+  temporary: string;
+  file?: Document;
+  template?: { name: string; content: string };
+  origin?: { beside: Target; name?: string };
+  draft: string;
+  placeholder?: boolean;
+};
+function newTab(file?: Document, template?: Tab["template"]): Tab {
+  return {
+    temporary: `draft:${crypto.randomUUID()}`,
+    file,
+    template,
+    draft: file?.content ?? template?.content ?? "",
+  };
+}
+const tabName = ({ file, origin, template }: Tab) =>
+  file ? basename(file.path) : (origin?.name ?? template?.name ?? "Untitled");
+const edited = ({ file, origin, template, draft }: Tab) =>
+  !!origin?.name || (file?.content ?? template?.content ?? "") !== draft;
 
 function readFile({ root, path }: Target) {
   return invoke<FileData>("folder_files", { id: root.id, path, read: true });
@@ -265,14 +286,21 @@ export function App() {
   const asked = useRef(new Set<string>());
   const added = useRef<Location | undefined>(undefined);
   const [justSaved, setJustSaved] = useState<string>();
-  const [file, setFile] = useState<Document>();
-  const [session, setSession] = useState(0);
-  const [temporary, setTemporary] = useState(
-    () => `draft:${crypto.randomUUID()}`,
-  );
   const welcome = useWelcomeNote("desktop");
-  const [template, setTemplate] = useState(welcome);
-  const [draft, setDraft] = useState(template?.content ?? "");
+  const [tabs, setTabs] = useState<Tab[]>(() => [
+    { ...newTab(undefined, welcome), placeholder: true },
+  ]);
+  const [index, setIndex] = useState(0);
+  const [session, setSession] = useState(0);
+  const tab = tabs[index];
+  const { file, temporary, template, draft, origin } = tab;
+  function patchTab(patch: Partial<Tab>) {
+    setTabs((all) =>
+      all.map((item) =>
+        item.temporary === temporary ? { ...item, ...patch } : item,
+      ),
+    );
+  }
   const [actionError, setError] = useState("");
   const [diskNotice, setDiskNotice] = useState("");
   const error = actionError || diskNotice;
@@ -285,16 +313,45 @@ export function App() {
   const incoming = useRef<(IncomingItem | { copy: Target; folder: Target })[]>(
     [],
   );
-  const [origin, setOrigin] = useState<{ beside: Target; name?: string }>();
   const [creating, setCreating] = useState<Target & { csv: boolean }>();
   const [saving, setSaving] = useState(false);
-  const dirty =
-    !!origin?.name || (file?.content ?? template?.content ?? "") !== draft;
-  const name = file
-    ? basename(file.path)
-    : (origin?.name ?? template?.name ?? "Untitled");
+  const dirty = edited(tab);
+  const anyDirty = tabs.some(edited);
+  const name = tabName(tab);
   const newCsv = !file && !origin?.name && isCsv(name);
   const current = file && fullPath(file);
+  // Persist grants and paths only, never editor buffers, versions or proposals.
+  useEffect(() => {
+    if (!session && !file) return;
+    const files = tabs.flatMap(({ file }) => (file ? [file] : []));
+    const activeDocument = current ?? "";
+    if (
+      activeDocument === workspace.activeDocument &&
+      files.length === workspace.openDocuments.length &&
+      files.every(({ root, path, bookPath }, i) => {
+        const saved = workspace.openDocuments[i];
+        return (
+          saved.root.id === root.id &&
+          saved.path === path &&
+          saved.bookPath === bookPath
+        );
+      })
+    )
+      return;
+    update({
+      activeDocument,
+      openDocuments: files.map(({ root, path, bookPath }) => ({
+        root: { id: root.id, path: root.path },
+        path,
+        bookPath,
+      })),
+    });
+  }, [tabs, current, session]);
+  useEffect(() => {
+    workspaceElement.current
+      ?.querySelector('.md-tabs [data-active="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [session, tabs.length]);
   const pageIcon = usePageIcon(isCsv(name) ? "" : draft);
   const shortcutEnabled = useRef(false);
   useEffect(() => {
@@ -472,7 +529,7 @@ export function App() {
       item.id,
       (old) => old && { ...old, project: latest, checked, checkFailed: false },
     );
-    if (dirty || reviewing || document.querySelector("dialog[open]")) return;
+    if (anyDirty || reviewing || document.querySelector("dialog[open]")) return;
     if (latest.head !== project.head) {
       if (
         latest.head === latest.tip &&
@@ -690,13 +747,14 @@ export function App() {
     }
   }
 
-  async function canLeave() {
+  async function canLeave(closing: Tab[] = [tab], proposal = reviewing) {
+    const changes = closing.filter(edited).map(tabName).join(", ");
     return (
-      (!dirty && !reviewing) ||
+      (!changes && !proposal) ||
       confirm(
-        reviewing
-          ? `Discard the assistant proposal${dirty ? " and your unsaved changes" : ""} to ${name}?`
-          : `Discard unsaved changes to ${name}?`,
+        proposal
+          ? `Discard the assistant proposal for ${name}${changes ? ` and unsaved changes to ${changes}` : ""}?`
+          : `Discard unsaved changes to ${changes}?`,
         {
           title: "Unsaved changes",
           kind: "warning",
@@ -707,60 +765,114 @@ export function App() {
     );
   }
 
-  function show(document?: Document, csv = false) {
-    if (document && fullPath(document) === current) sharing.reset();
-    else sharing.switched();
+  function activate(all: Tab[], next: number, recheck = false) {
+    const selected = all[next];
+    setTabs(all);
+    setIndex(next);
     setGit(undefined);
-    const next = csv ? blankCsv : undefined;
-    if (!document) setTemporary(`draft:${crypto.randomUUID()}`);
-    setTemplate(next);
-    setOrigin(undefined);
     selectFolder(undefined);
     setBrowsing(false);
+    if (window.innerWidth < 760) showSidebar(false);
+    if (selected.file) remember(selected.file);
+    if (selected.temporary === temporary) return;
+    sharing.switched();
     setReveal(undefined);
     setJump(undefined);
     setFindRequest(undefined);
     setSearch(undefined);
-    setFile(document);
     setJustSaved(undefined);
-    setDraft(document?.content ?? next?.content ?? "");
+    setDiskCheck(
+      recheck && selected.file
+        ? { path: fullPath(selected.file), reload: true }
+        : undefined,
+    );
     setSession((value) => value + 1);
-    if (window.innerWidth < 760) showSidebar(false);
   }
 
-  async function open(
-    target: OpenTarget,
-    reload = false,
+  function retainedTabs() {
+    return tabs.length === 1 && tab.placeholder && !dirty ? [] : tabs;
+  }
+
+  function addTab(next: Tab) {
+    const keep = retainedTabs();
+    activate([...keep, next], keep.length);
+  }
+
+  function removeTabs(remaining: Tab[]) {
+    const keep = remaining.indexOf(tab);
+    if (keep >= 0) {
+      setTabs(remaining);
+      setIndex(keep);
+    } else if (remaining.length) {
+      activate(remaining, Math.min(index, remaining.length - 1), true);
+    } else activate([{ ...newTab(), placeholder: true }], 0);
+  }
+
+  function selectTab(next: number) {
+    if (next === index) return;
+    void run(async () => {
+      if (await canLeave([])) activate(tabs, next, true);
+    });
+  }
+
+  function closeTab(item: Tab) {
+    void run(async () => {
+      if (await canLeave([item], item === tab && reviewing))
+        removeTabs(tabs.filter((other) => other !== item));
+    });
+  }
+
+  async function openMany(
+    targets: OpenTarget[],
+    restored: OpenTarget[] = [],
     anchor?: string,
     reviewGit = false,
   ) {
-    if (!reload && current === fullPath(target)) {
-      selectFolder(undefined);
-      setGit(undefined);
-      if (
-        target.bookPath !== undefined &&
-        file &&
-        target.root.id === projectFile?.root.id
-      ) {
-        rememberListing(target);
-        setFile({ ...file, bookPath: target.bookPath });
+    if (!targets.length && !restored.length) return;
+    const preferred = targets.length
+      ? fullPath(targets[0])
+      : workspace.activeDocument;
+    if (current !== preferred && !(await canLeave([]))) return;
+    const all = [...retainedTabs()];
+    const existing = new Map(
+      all.map((item, i) => [item.file && fullPath(item.file), i]),
+    );
+    const unique = new Map(
+      [...restored, ...targets].map((target) => [fullPath(target), target]),
+    );
+    const errors: string[] = [];
+    for (const [key, { root, path, bookPath }] of unique) {
+      if (existing.has(key)) continue;
+      try {
+        const data = await readFile({ root, path });
+        existing.set(key, all.length);
+        all.push(newTab({ root, path, bookPath, ...data }));
+      } catch (cause) {
+        errors.push(`${path}: ${String(cause)}`);
       }
-      setBrowsing(false);
-      if (target.find) setFindRequest({ query: target.find });
-      if (anchor) setJump({ anchor });
-      if (window.innerWidth < 760) showSidebar(false);
+    }
+    if (errors.length) setError(errors.join(" "));
+    const available = (item: Target) => existing.has(fullPath(item));
+    const requested = targets.filter(available);
+    const target =
+      requested[0] ??
+      (existing.has(preferred) ? unique.get(preferred) : undefined) ??
+      restored.find(available);
+    if (!target) {
+      if (!session && !file) update({ openDocuments: [], activeDocument: "" });
       return;
     }
-    if (!(await canLeave())) return;
-    const { root, path } = target;
-    const data = await readFile(target);
+    const next = existing.get(fullPath(target))!;
+    const { root, path, bookPath } = target;
     const display = () => {
       rememberListing(target);
-      show({ root, path, ...data, bookPath: target.bookPath });
+      if (bookPath !== undefined && all[next].file?.root.id === root.id)
+        all[next] = { ...all[next], file: { ...all[next].file!, bookPath } };
+      for (const other of requested.slice(1, 10).reverse()) remember(other);
+      activate(all, next, tabs[next]?.temporary === all[next].temporary);
       if (reviewGit) setGit({ root, path });
       if (target.find) setFindRequest({ query: target.find });
       if (anchor) setJump({ anchor });
-      remember(target);
     };
     if (
       sidebar &&
@@ -771,6 +883,16 @@ export function App() {
     )
       await transitionLocations(display);
     else display();
+  }
+
+  async function open(
+    target: OpenTarget,
+    reload = false,
+    anchor?: string,
+    reviewGit = false,
+  ) {
+    if (!reload) return openMany([target], [], anchor, reviewGit);
+    if (file && (await canLeave())) replaceFromDisk(file, await readFile(file));
   }
 
   async function follow(href: string, wiki?: string) {
@@ -806,14 +928,17 @@ export function App() {
   }
 
   async function disconnect(root: Location) {
-    const active = file?.root.id === root.id;
+    const remaining = tabs.filter((item) => item.file?.root.id !== root.id);
+    const discarding = tabs.some(
+      (item) => item.file?.root.id === root.id && edited(item),
+    );
     if (
       !(await confirm(
-        `Disconnect ${root.path}? Files will stay on disk.${active && dirty ? " Your unsaved changes will be discarded." : ""}${live?.id === root.id && reviewing ? " The assistant proposal will be discarded." : ""}`,
+        `Disconnect ${root.path}? Files will stay on disk.${discarding ? " Unsaved changes in this location will be discarded." : ""}${live?.id === root.id && reviewing ? " The assistant proposal will be discarded." : ""}`,
         {
           title: "Disconnect location",
           kind: "warning",
-          okLabel: active && dirty ? "Discard and disconnect" : "Disconnect",
+          okLabel: discarding ? "Discard and disconnect" : "Disconnect",
           cancelLabel: "Cancel",
         },
       ))
@@ -823,8 +948,8 @@ export function App() {
     if (selectedFolder?.root.id === root.id) selectFolder(undefined);
     if (git?.root?.id === root.id) setGit(undefined);
     setTeam(root.id, undefined);
-    if (active) show();
-    else if (live?.id === root.id) sharing.switched();
+    removeTabs(remaining);
+    if (live?.id === root.id) sharing.switched();
     update(withoutLocation(workspace, root.id));
   }
 
@@ -851,7 +976,19 @@ export function App() {
         throw Error(
           "Choose a new filename. Existing documents won’t be replaced.",
         );
-      if (file && fullPath(target) === current) target = file;
+      const destinationPath = fullPath(target);
+      if (
+        tabs.some(
+          (item) =>
+            item !== tab &&
+            item.file &&
+            fullPath(item.file) === destinationPath,
+        )
+      )
+        throw Error(
+          "This file is open in another tab. Close it before replacing it.",
+        );
+      if (file && destinationPath === current) target = file;
       else if (
         target.version &&
         !(await confirm(`Replace ${fullPath(target)} with this document?`, {
@@ -873,15 +1010,19 @@ export function App() {
     });
     if (!file) attachNotes(temporary, fullPath(target));
     // Commit the snapshot, never reset text typed while the save was in flight.
-    setFile({
-      root,
-      path,
-      version,
-      content: draft,
-      bookPath: target === file ? file.bookPath : undefined,
+    patchTab({
+      file: {
+        root,
+        path,
+        version,
+        content: draft,
+        bookPath: target === file ? file.bookPath : undefined,
+      },
+      placeholder: false,
+      origin: undefined,
+      template: undefined,
     });
     if (!file || as) {
-      setOrigin(undefined);
       selectFolder(undefined);
       if (fullPath(target) !== current) sharing.switched();
       setReveal(undefined);
@@ -901,8 +1042,7 @@ export function App() {
 
   function replaceFromDisk(target: Document, data: FileData) {
     sharing.reset();
-    setFile({ ...target, ...data });
-    setDraft(data.content);
+    patchTab({ file: { ...target, ...data }, draft: data.content });
     setSession((value) => value + 1);
   }
 
@@ -939,7 +1079,11 @@ export function App() {
     location ?? (!file ? (connected?.root ?? destination?.root) : undefined);
   const stickies = useStickies(location?.path, noteRoot?.path);
   async function createDocument(target: Target, content: string) {
-    if (!(await canLeave())) return;
+    if (!(await canLeave([]))) return;
+    if (
+      tabs.some((item) => item.file && fullPath(item.file) === fullPath(target))
+    )
+      throw Error("Already exists in an open tab. Choose a new filename.");
     const { root, path } = target;
     const { version } = await invoke<{ version: string }>("save_folder_file", {
       id: root.id,
@@ -947,8 +1091,7 @@ export function App() {
       content,
       version: null,
     });
-    show({ root, path, content, version });
-    remember(target);
+    addTab(newTab({ root, path, content, version }));
     refreshLocation(root.id);
     setJustSaved(fullPath(target));
     const team = teams.find((item) => item.id === root.id);
@@ -1008,12 +1151,14 @@ export function App() {
       setShared(`Saved ${path}`);
     });
   }
-  function startDraft(csv: boolean, suggestedName?: string) {
-    show(undefined, csv);
+  function startDraft(csv: boolean, suggestedName?: string, text?: string) {
+    const next = newTab(undefined, csv ? blankCsv : undefined);
     if (beside) {
       const { root, path } = beside;
-      setOrigin({ beside: { root, path }, name: suggestedName });
+      next.origin = { beside: { root, path }, name: suggestedName };
     }
+    if (text !== undefined) next.draft = text;
+    addTab(next);
   }
 
   function newDocument(csv = false) {
@@ -1024,7 +1169,7 @@ export function App() {
       return;
     }
     void run(async () => {
-      if (await canLeave()) startDraft(csv);
+      if (await canLeave([])) startDraft(csv);
     });
   }
 
@@ -1051,6 +1196,13 @@ export function App() {
         );
       const target = inFolder(source.path, folder);
       const after = fullPath(target);
+      if (
+        before !== after &&
+        tabs.some((item) => item.file && fullPath(item.file) === after)
+      )
+        throw Error(
+          "A file at the destination is already open. Close it before moving this file.",
+        );
       await invoke("move_folder_file", {
         id: source.root.id,
         path: source.path,
@@ -1058,11 +1210,20 @@ export function App() {
       });
       if (file && current === before) {
         selectFolder(undefined);
-        setFile({ ...file, ...target, bookPath: undefined });
         setJustSaved(after);
       }
-      if (origin && fullPath(origin.beside) === before)
-        setOrigin({ ...origin, beside: target });
+      setTabs((all) =>
+        all.map((item) => {
+          if (item.file && fullPath(item.file) === before)
+            return {
+              ...item,
+              file: { ...item.file, ...target, bookPath: undefined },
+            };
+          if (item.origin && fullPath(item.origin.beside) === before)
+            return { ...item, origin: { ...item.origin, beside: target } };
+          return item;
+        }),
+      );
       if (git?.root?.id === source.root.id) setGit(undefined);
       attachNotes(before, after);
       movePhotoFrames(before, after);
@@ -1075,9 +1236,27 @@ export function App() {
   });
 
   // Finder and native drops can arrive while a picker or save is running.
-  const openIncoming = useEffectEvent(() => {
-    if (pending.current || gitBlocked || creating || !incoming.current.length)
-      return;
+  const [dailyRoot, setDailyRoot] = useState<Location>();
+  useEffect(() => {
+    if (!dailyRoot || pending.current) return;
+    setDailyRoot(undefined);
+    if (!dirty && !reviewing && !incoming.current.length) daily(dailyRoot);
+  }, [dailyRoot, busy]);
+  const openIncoming = useEffectEvent((launch = false) => {
+    if (pending.current || gitBlocked || creating) return;
+    const resume =
+      launch &&
+      !file &&
+      !dirty &&
+      !reviewing &&
+      !session &&
+      !document.querySelector("dialog[open]");
+    const restored = resume ? workspace.openDocuments : [];
+    if (resume && !incoming.current.length)
+      setDailyRoot(
+        locations.find((item) => item.id === workspace.dailyLocation),
+      );
+    if (!incoming.current.length && !restored.length) return;
     const items = incoming.current.splice(0);
     void run(async () => {
       const folders = items.flatMap((item) =>
@@ -1109,17 +1288,7 @@ export function App() {
         revealDrop(folder);
         setShared(`Copied to ${folder.path || basename(folder.root.path)}`);
       }
-      if (files.length) await open(files[0]);
-      if (files.length > 1) {
-        const paths = new Set(files.map(fullPath));
-        showSidebar(true);
-        update({
-          recent: [
-            ...files,
-            ...recent.filter((item) => !paths.has(fullPath(item))),
-          ].slice(0, 10),
-        });
-      }
+      await openMany(files, restored);
       if (errors.length) setError(errors.join(" "));
     });
   });
@@ -1129,19 +1298,6 @@ export function App() {
   }, [gitBlocked, creating]);
   const launching = useRef(true);
   const receiving = useRef(Promise.resolve());
-  const openToday = useEffectEvent(() => {
-    const root = locations.find((item) => item.id === workspace.dailyLocation);
-    if (
-      root &&
-      !file &&
-      !dirty &&
-      !reviewing &&
-      !session &&
-      !pending.current &&
-      !document.querySelector("dialog[open]")
-    )
-      daily(root);
-  });
   const shareable = canShareDraft && !isMdx(name) && (!!id || !file);
   const { size } = workspace;
   const pin = file ? () => togglePin(file) : undefined;
@@ -1210,7 +1366,7 @@ export function App() {
         receiving.current = receiving.current
           .then(() => invoke<NativeItem[]>("incoming_files"))
           .then((files) => {
-            if (launching.current && !files.length) openToday();
+            const launch = launching.current;
             launching.current = false;
             for (const item of files) {
               const folder = item.position && drops.destination(item.position);
@@ -1223,7 +1379,7 @@ export function App() {
                 );
               }
             }
-            openIncoming();
+            openIncoming(launch);
           })
           .catch((cause) => setError(String(cause)));
       }
@@ -1232,6 +1388,8 @@ export function App() {
       if (action === "new" || action === "new-csv")
         newDocument(action === "new-csv");
       if (action === "open") pick();
+      if (action === "close-tab" && !document.querySelector("dialog[open]"))
+        closeTab(tab);
       if (action === "add-location") void run(addLocation);
       if (action === "settings" || action === "check-updates")
         setSettings(action === "check-updates" ? "System" : "Editor");
@@ -1246,14 +1404,12 @@ export function App() {
         );
       if (action === "welcome" || action === "help")
         void run(async () => {
-          if (!(await canLeave())) return;
+          if (!(await canLeave([]))) return;
           const note =
             action === "welcome"
               ? desktopWelcome
               : { name: "Beepky Help.md", content: guide };
-          show(undefined);
-          setTemplate(note);
-          setDraft(note.content);
+          addTab(newTab(undefined, note));
         });
       if (action === "find" && !reviewing) {
         setSearch(undefined);
@@ -1263,7 +1419,7 @@ export function App() {
       if (action === "search" || action === "files") setSearch(action);
       if (action === "quit")
         void run(async () => {
-          if (await canLeave()) await invoke("quit");
+          if (await canLeave(tabs)) await invoke("quit");
         });
     },
     setError,
@@ -1274,8 +1430,12 @@ export function App() {
 
   function pick() {
     void run(async () => {
-      const target = await invoke<Target | null>("open_file");
-      if (target) await open(target);
+      const files = await invoke<(Target | { error: string })[]>("open_file");
+      await openMany(files.filter((item) => "root" in item));
+      const errors = files.flatMap((item) =>
+        "error" in item ? [item.error] : [],
+      );
+      if (errors.length) setError(errors.join(" "));
     });
   }
   const toggle = sidebar ? "Hide locations" : "Show locations";
@@ -1519,7 +1679,7 @@ export function App() {
               value={draft}
               onChange={(next) => {
                 sharing.edited();
-                setDraft(next);
+                patchTab({ draft: next, placeholder: false });
               }}
               review={
                 live && reviewing
@@ -1532,13 +1692,20 @@ export function App() {
                         ? undefined
                         : () => {
                             if (live.newName) {
-                              startDraft(isCsv(live.newName), live.newName);
+                              startDraft(
+                                isCsv(live.newName),
+                                live.newName,
+                                reviewText,
+                              );
                               sharing.share(live.id);
                             } else {
                               sharing.reset();
+                              patchTab({
+                                draft: reviewText,
+                                placeholder: false,
+                              });
                               setSession((value) => value + 1);
                             }
-                            setDraft(reviewText);
                             setError("");
                           },
                     }
@@ -1546,6 +1713,40 @@ export function App() {
               }
               notice={
                 <>
+                  {tabs.length > 1 && (
+                    <div
+                      className="md-tabs"
+                      role="group"
+                      aria-label="Open documents"
+                    >
+                      {tabs.map((item, i) => {
+                        const label = tabName(item);
+                        const path = item.file ? fullPath(item.file) : label;
+                        return (
+                          <div key={item.temporary} data-active={index === i}>
+                            <button
+                              aria-pressed={i === index}
+                              aria-description={
+                                edited(item) ? "Unsaved changes" : undefined
+                              }
+                              title={`Switch to ${path}`}
+                              onClick={() => selectTab(i)}
+                            >
+                              {edited(item) && <i aria-hidden="true" />}
+                              <span>{label}</span>
+                            </button>
+                            <button
+                              aria-label={`Close ${label}`}
+                              title={`Close ${path}`}
+                              onClick={() => closeTab(item)}
+                            >
+                              <X />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                   {error && !creating && (
                     <div role="alert">
                       {error}
@@ -1641,6 +1842,9 @@ export function App() {
               fileActions={
                 <>
                   {narrow && agentActions}
+                  <button onClick={() => closeTab(tab)} title="Close tab (⌘W)">
+                    <X /> Close tab
+                  </button>
                   <button
                     onClick={toggleWindow}
                     title="Toggle small window (⇧⌘K)"
@@ -1823,7 +2027,7 @@ export function App() {
                 }
               : undefined
           }
-          locked={dirty || reviewing}
+          locked={anyDirty || reviewing}
           save={() => save("git")}
           open={(path, reviewGit) => {
             if (git.root) {
@@ -1834,20 +2038,24 @@ export function App() {
             }
           }}
           restore={async (text, copyPath) => {
-            if (!(await canLeave())) return;
+            if (!(await canLeave(copyPath ? [] : [tab]))) return;
             if (copyPath) {
-              show(undefined, isCsv(copyPath));
+              const next = newTab(
+                undefined,
+                isCsv(copyPath) ? blankCsv : undefined,
+              );
               if (git.root)
-                setOrigin({
+                next.origin = {
                   beside: { root: git.root, path: copyPath },
                   name: isMdx(copyPath) ? "Untitled.mdx" : undefined,
-                });
+                };
+              addTab({ ...next, draft: text });
             } else {
               sharing.reset();
+              patchTab({ draft: text });
               setSession((value) => value + 1);
               setGit(undefined);
             }
-            setDraft(text);
             setError("");
           }}
           updated={() => refreshOpenFile(git.root!.id)}
@@ -1868,7 +2076,7 @@ export function App() {
           icon={icon}
           version={version}
           updater={updater}
-          installLocked={dirty || reviewing || saving || busy || !!git}
+          installLocked={anyDirty || reviewing || saving || busy || !!git}
           install={() => void run(() => updater.perform("install"))}
           workspace={workspace}
           update={update}

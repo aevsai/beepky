@@ -45,7 +45,7 @@ Tap **+** at the bottom of this page for a blank draft. Use **⋯ → Open pages
 
 Tap the bottom path to search, jump to a parent folder or switch locations. **Back** retraces your visits without closing pages. Find the full Library under **⋯ → Library** or in the sidebar on larger screens.
 
-Your originals stay untouched. Edited drafts recover as private copies on this device after a restart. Recovery never updates an original or pushes to GitHub.
+Your originals stay untouched. After a restart, Beepky reopens your pages in order and returns to the selected page. Saved files reload from their locations. Open imports and edited drafts recover as private copies on this device. Recovery never updates an original or pushes to GitHub.
 
 In Files, tap **Beepky** in the document preview to open a copy. Choose **⋯ → Save copy** before quitting to keep your edits. **⋯ → Share a copy…** sends your draft through the iOS share sheet without marking it saved.
 

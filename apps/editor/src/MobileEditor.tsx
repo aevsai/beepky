@@ -84,7 +84,7 @@ import { usePageIcon } from "./Metadata";
 import { writingAttributes } from "./Writing";
 import { dateKey } from "./Notes";
 import { MobileStickies } from "./MobileStickies";
-import { edited, recoveredDrafts, useRecovery } from "./mobile-drafts";
+import { edited, openSession, useRecovery } from "./mobile-drafts";
 import { useWelcomeNote } from "./welcome";
 import { useEditorActions } from "./navigation-shortcuts";
 import "./mobile.css";
@@ -119,6 +119,7 @@ type Page = {
   saved: string;
   draft: string;
   recovered?: boolean;
+  copy?: boolean;
   stale?: string;
   reload?: number;
   pinned?: boolean;
@@ -133,6 +134,25 @@ const blank: Page = {
   draft: "",
   placeholder: true,
 };
+async function readPage(
+  id: number,
+  root: Location,
+  path: string[],
+  bookPath?: string,
+): Promise<Page> {
+  const { content, version } = await location<Snapshot>({
+    action: "read",
+    id: root.id,
+    path,
+  });
+  return {
+    id,
+    name: path[path.length - 1],
+    saved: content,
+    draft: content,
+    file: { root, path, version, bookPath },
+  };
+}
 const iconModes = ["Line icons", "Emoji", "No icons"] as const;
 
 export function MobileEditor() {
@@ -176,9 +196,12 @@ export function MobileEditor() {
   useLayoutEffect(() => {
     if (review) comparison.current?.showModal();
   }, [review]);
+  const [session, setSession] = useState<
+    ReturnType<typeof openSession> | undefined
+  >(openSession);
+  const restoring = !!session?.files.length;
   const [pages, setPages] = useState<Page[]>(() => {
-    const recovered = recoveredDrafts();
-    if (recovered.length) return recovered;
+    if (session?.drafts.length) return session.drafts;
     const id = Date.now();
     return [
       welcome
@@ -191,14 +214,27 @@ export function MobileEditor() {
         : { ...blank, id },
     ];
   });
-  const recoveryFailed = useRecovery(pages);
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(() =>
+    Math.max(
+      0,
+      pages.findIndex((page) => page.id === session?.active),
+    ),
+  );
+  const recoveryFailed = useRecovery(pages, pages[index].id, restoring);
   const [roots, setRoots] = useState<Location[]>([]);
   const [revision, setRevision] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const source = useMemo(() => mobileLibrary(roots), [roots, revision]);
-  const nextId = useRef(Math.max(Date.now(), pages.at(-1)!.id) + 1);
-  const [busy, setBusy] = useState(false);
+  const nextId = useRef(0);
+  if (!nextId.current)
+    nextId.current =
+      Math.max(
+        Date.now(),
+        ...pages.map((page) => page.id),
+        ...(session?.files.map((file) => file.id) ?? []),
+      ) + 1;
+  const [working, setBusy] = useState(false);
+  const busy = restoring || working;
   const [error, setError] = useState("");
   const [icons, setIcons] = useState<(typeof iconModes)[number]>("Line icons");
   const [recent, setRecent] = useState<number[]>([]);
@@ -324,11 +360,40 @@ export function MobileEditor() {
   useEffect(() => {
     let mounted = true;
     location<{ entries: Location[] }>({ action: "locations" })
-      .then((result) => {
-        if (mounted && result?.entries) setRoots(result.entries);
+      .then(async (result) => {
+        if (!mounted || !result?.entries) return;
+        if (session?.files.length) {
+          const opened: Page[] = [];
+          for (const { id, root, path, bookPath } of session.files) {
+            const provider = result.entries.find((item) => item.id === root);
+            if (!provider) continue;
+            try {
+              opened.push(await readPage(id, provider, path, bookPath));
+            } catch {
+              // A missing file must not block other pages or recovered edits.
+            }
+            if (!mounted) return;
+          }
+          if (opened.length !== session.files.length)
+            setError("Some pages couldn’t be reopened. Check their locations.");
+          if (opened.length) {
+            const all = [...session.drafts, ...opened].sort(session.sort);
+            setPages(all);
+            setIndex(
+              Math.max(
+                0,
+                all.findIndex((page) => page.id === session.active),
+              ),
+            );
+          }
+        }
+        setRoots(result.entries);
       })
       .catch((cause) => {
         if (mounted) setError(String(cause));
+      })
+      .finally(() => {
+        if (mounted) setSession(undefined);
       });
     return () => {
       mounted = false;
@@ -693,18 +758,7 @@ export function MobileEditor() {
           if (target.find) sharing.setFind({ query: target.find });
           return;
         }
-        const { content, version } = await location<Snapshot>({
-          action: "read",
-          id: root.id,
-          path,
-        });
-        const page = {
-          id: nextId.current++,
-          name: path[path.length - 1],
-          saved: content,
-          draft: content,
-          file: { root, path, version, bookPath },
-        };
+        const page = await readPage(nextId.current++, root, path, bookPath);
         rememberListing(target);
         openPages([page], action.anchor);
         if (target.find) sharing.setFind({ query: target.find });
@@ -722,7 +776,7 @@ export function MobileEditor() {
           })) &&
           !file
         )
-          update({ saved: draft, recovered: false });
+          update({ saved: draft, recovered: false, copy: true });
         return;
       }
       if (action === "close") {
@@ -768,6 +822,7 @@ export function MobileEditor() {
         name,
         draft: text,
         saved: text,
+        copy: true,
       })),
     );
   }
@@ -810,16 +865,16 @@ export function MobileEditor() {
     setIncoming([]);
   });
   useEffect(() => {
-    if (!launchLocation || !roots.length) return;
+    if (!launchLocation || !roots.length || restoring) return;
     setLaunchLocation("");
     if (
-      current.placeholder &&
+      (current.placeholder || current.copy || file) &&
       !dirty &&
       !incoming.length &&
       roots.some((root) => root.id === launchLocation && !root.branch)
     )
       void run({ action: "daily", id: launchLocation });
-  }, [roots, launchLocation]);
+  }, [roots, launchLocation, restoring]);
   const blocked =
     busy ||
     !!sharing.review ||

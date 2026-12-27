@@ -107,6 +107,8 @@ export const defaultWorkspace = {
   locations: [] as (Location & { icon?: string })[],
   pins: [] as Target[],
   recent: [] as (Target & { scrollTop?: number })[],
+  openDocuments: [] as (Target & { bookPath?: string })[],
+  activeDocument: "",
   books: [] as Bookmark[],
   sidebar: false,
   expanded: {} as Record<string, boolean>,
@@ -193,6 +195,16 @@ export function useWorkspace(
         ...defaultWorkspace,
         ...defaults,
         ...stored,
+        openDocuments: Array.isArray(stored.openDocuments)
+          ? stored.openDocuments.filter(
+              (item: OpenTarget) =>
+                typeof item?.root?.id === "string" &&
+                typeof item.root.path === "string" &&
+                typeof item.path === "string" &&
+                (item.bookPath === undefined ||
+                  typeof item.bookPath === "string"),
+            )
+          : [],
         sidebar: window.innerWidth >= 760 && !!stored.sidebar,
       };
     } catch {

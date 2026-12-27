@@ -186,6 +186,40 @@ textarea,
   padding-left: 86px;
   z-index: 1;
 }
+.md-tabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding: 0 12px 6px;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scroll-padding-inline: 12px;
+  color: var(--muted-foreground);
+  font-size: var(--type-meta-size);
+}
+.md-tabs > div {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+}
+.md-tabs > div[data-active="true"] {
+  color: var(--foreground);
+  background: var(--selected);
+}
+.md-tabs span {
+  max-width: min(185px, 42vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.md-tabs i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
 .md-page header {
   padding: 0 14px;
   position: relative;

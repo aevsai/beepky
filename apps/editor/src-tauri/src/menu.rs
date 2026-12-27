@@ -63,7 +63,7 @@ pub fn install(app: &App, bundled: bool) -> tauri::Result<()> {
         .item(&action("new", "New Document", "CmdOrCtrl+N")?)
         .item(&action("new-csv", "New CSV", "CmdOrCtrl+Shift+N")?)
         .separator()
-        .item(&action("open", "Open File…", "CmdOrCtrl+O")?)
+        .item(&action("open", "Open Files…", "CmdOrCtrl+O")?)
         .item(&recent)
         .item(&action("files", "Find File…", "CmdOrCtrl+P")?)
         .item(&action(
@@ -82,13 +82,10 @@ pub fn install(app: &App, bundled: bool) -> tauri::Result<()> {
         .item(&control("history", "Version History…", None)?)
         .item(&control("publish", "Publish…", None)?)
         .item(&mcp.build()?)
-        .separator();
+        .separator()
+        .item(&action("close-tab", "Close Tab", "CmdOrCtrl+W")?);
     #[cfg(target_os = "linux")]
-    let file = file
-        .item(&action("close", "Close Window", "Ctrl+W")?)
-        .item(&action("quit", "Quit", "Ctrl+Q")?);
-    #[cfg(not(target_os = "linux"))]
-    let file = file.close_window();
+    let file = file.item(&action("quit", "Quit", "Ctrl+Q")?);
     #[cfg(target_os = "windows")]
     let file = file.quit();
     menu.append(&file.build()?)?;
@@ -298,13 +295,20 @@ pub fn dispatch(app: &AppHandle, event: MenuEvent) {
         .webview_windows()
         .into_values()
         .find(|w| w.is_focused().unwrap_or(false));
+    if id == "close-tab"
+        && let Some(window) = focused.as_ref().filter(|w| w.label() != "main")
+    {
+        if let Err(error) = window.close() {
+            eprintln!("Window action failed: {error}");
+        }
+        return;
+    }
     #[cfg(not(target_os = "macos"))]
     if let Some(window) = &focused {
         let result = match id {
             "fullscreen" => window
                 .is_fullscreen()
                 .and_then(|full| window.set_fullscreen(!full)),
-            "close" => window.close(),
             "minimize" => window.minimize(),
             "maximize" => window.is_maximized().and_then(|maximized| {
                 if maximized {
