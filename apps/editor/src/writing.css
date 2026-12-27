@@ -1,49 +1,19 @@
-@font-face {
-  font-family: "Shantell Sans";
-  src: url(./fonts/shantell-sans-latin-wght-normal.woff2);
-  font-weight: 300 800;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Patrick Hand";
-  src: url(./fonts/patrick-hand-latin-400-normal.woff2);
-}
-@font-face {
-  font-family: "Courier Prime";
-  src: url(./fonts/courier-prime-latin-400-normal.woff2);
-}
-@font-face {
-  font-family: "Newsreader";
-  src: url(./fonts/newsreader-latin-wght-normal.woff2);
-  font-weight: 200 800;
-}
-@font-face {
-  font-family: "IBM Plex Mono";
-  src: url(./fonts/ibm-plex-mono-latin-400-normal.woff2);
-}
-@font-face {
-  font-family: Lora;
-  src: url(./fonts/lora-latin-wght-normal.woff2);
-  font-weight: 400 700;
-}
-@font-face {
-  font-family: Kalam;
-  src: url(./fonts/kalam-latin-400-normal.woff2);
-}
+@import "./fonts/fonts.css";
+
 [data-typeface="Times New Roman"] {
   --writing-font: "Times New Roman", Times, serif;
 }
 [data-typeface="Shantell Sans"] {
-  --writing-font: "Shantell Sans", cursive;
+  --writing-font: "Shantell Sans", Kalam, cursive;
 }
 [data-typeface="Patrick Hand"] {
-  --writing-font: "Patrick Hand", cursive;
+  --writing-font: "Patrick Hand", "Shantell Sans", Kalam, cursive;
 }
 [data-typeface="Courier Prime"] {
-  --writing-font: "Courier Prime", monospace;
+  --writing-font: "Courier Prime", "IBM Plex Mono", monospace;
 }
 [data-typeface="Newsreader"] {
-  --writing-font: Newsreader, serif;
+  --writing-font: Newsreader, Lora, serif;
 }
 [data-typeface="IBM Plex Mono"] {
   --writing-font: "IBM Plex Mono", monospace;
@@ -52,7 +22,7 @@
   --writing-font: Lora, serif;
 }
 [data-typeface="Kalam"] {
-  --writing-font: Kalam, cursive;
+  --writing-font: Kalam, "Shantell Sans", cursive;
 }
 [data-typeface="Inter"] {
   --writing-font: var(--font-body);

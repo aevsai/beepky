@@ -7,7 +7,7 @@ The native workspace uses local, patched copies of two dependencies. Keep their 
 
 The editor uses [Inter](packages/ui/src/assets/fonts/Inter-OFL.txt). The website uses [Geist](packages/ui/src/assets/fonts/Geist-OFL.txt). Both font families are distributed under the SIL Open Font License 1.1.
 
-Desktop writing presets also bundle the Latin subsets of Shantell Sans, Patrick Hand, Courier Prime, Newsreader, IBM Plex Mono, Lora and Kalam via Fontsource (5.3.1; IBM Plex Mono 5.3.2). Their [SIL Open Font License notices](apps/editor/public/licenses/) ship with the editor.
+Editor writing presets bundle the available language subsets of Shantell Sans, Patrick Hand, Courier Prime, Newsreader, IBM Plex Mono, Lora and Kalam via Fontsource (5.3.1; IBM Plex Mono 5.3.2). Their [SIL Open Font License notices](apps/editor/public/licenses/) ship with the editor.
 
 The editor includes [Hugeicons Stroke Rounded](https://hugeicons.com/) under the [MIT license](apps/editor/public/licenses/hugeicons-MIT.txt).
 
