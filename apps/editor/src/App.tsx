@@ -1450,7 +1450,7 @@ export function App() {
         <DesktopMenu value={reviewing ? null : commands}>
           <FileImageLoader.Provider value={loadImage}>
             <DocumentEditor
-              key={session}
+              session={session}
               pageIcon={pageIcon}
               position={file && readingPosition(file)}
               notes={{
@@ -1493,6 +1493,7 @@ export function App() {
                 book &&
                 (!sidebar || both) && (
                   <PageNavigation
+                    key={`${book.root.id}\0${book.path}`}
                     disclosure={disclosure}
                     book={book}
                     currentIcon={pageIcon}

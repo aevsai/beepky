@@ -685,7 +685,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
         )}
         <FileImageLoader.Provider value={images}>
           <DocumentEditor
-            key={session}
+            session={session}
             pageIcon={pageIcon}
             name={draft.name}
             value={draft.text}
@@ -724,6 +724,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
             navigation={
               pageBook && (
                 <PageNavigation
+                  key={`${pageBook.root.id}\0${pageBook.path}`}
                   book={pageBook}
                   currentIcon={pageIcon}
                   disclosure={disclosure}

@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -7,6 +8,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { createPortal } from "react-dom";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
 import { createLowlight } from "lowlight";
 import {
@@ -339,8 +341,49 @@ type DocumentActions = {
   extra?: ReactNode;
 };
 
-/** Key by opened document, not by save version, to isolate selection and undo. */
+// Book navigation outlives individual editor sessions. Keep its rows, scroll
+// position and loaded subfolders when only the document changes.
 export function DocumentEditor({
+  session,
+  navigation,
+  ...props
+}: React.ComponentProps<typeof DocumentSession> & {
+  session?: string | number;
+}) {
+  const [rail] = useState(() => {
+    if (session === undefined || typeof document === "undefined") return;
+    const node = document.createElement("div");
+    node.style.display = "contents";
+    return node;
+  });
+  const attach = useCallback(
+    (slot: HTMLDivElement | null) => {
+      if (!rail || !slot) return;
+      slot.append(rail);
+      return () => rail.remove();
+    },
+    [rail],
+  );
+  return (
+    <>
+      <DocumentSession
+        key={session}
+        {...props}
+        navigation={
+          rail && navigation ? (
+            <div ref={attach} style={{ display: "contents" }} />
+          ) : (
+            navigation
+          )
+        }
+      />
+      {rail && navigation && createPortal(navigation, rail)}
+    </>
+  );
+}
+
+/** Key by opened document, not by save version, to isolate selection and undo. */
+function DocumentSession({
   name,
   pageIcon,
   photoKey,

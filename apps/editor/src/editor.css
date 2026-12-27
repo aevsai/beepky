@@ -1579,13 +1579,13 @@ textarea,
   flex-direction: column;
 }
 /* Scroll the lists, not their backdrops. Only the glass fades at the edges. */
-.md-workspace .md-body > :is(.md-docs, .md-outline) {
+.md-workspace .md-body :is(.md-docs, .md-outline) {
   --rail-padding: 8px;
   --rail-bleed: 10px;
   padding: var(--rail-padding);
   z-index: 2;
 }
-.md-workspace .md-body > :is(.md-docs, .md-outline)::before {
+.md-workspace .md-body :is(.md-docs, .md-outline)::before {
   content: "";
   position: absolute;
   inset: calc(-1 * var(--rail-bleed));
@@ -1604,7 +1604,7 @@ textarea,
   mask-composite: intersect;
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .md-workspace .md-body > :is(.md-docs, .md-outline)::before {
+  .md-workspace .md-body :is(.md-docs, .md-outline)::before {
     background: var(--background);
     mask-image: none;
     -webkit-backdrop-filter: none;
@@ -1641,7 +1641,7 @@ textarea,
   .md-workspace .md-body:has(.md-docs[data-collapsed]) {
     --minimum-gutter: 48px;
   }
-  .md-workspace .md-body > .md-docs[data-collapsed] {
+  .md-workspace .md-body .md-docs[data-collapsed] {
     left: 10px;
     width: auto;
     --rail-padding: 4px;
@@ -1728,10 +1728,10 @@ textarea,
     left: 10px;
     width: auto;
   }
-  .md-workspace .md-body > :is(.md-docs, .md-outline) {
+  .md-workspace .md-body :is(.md-docs, .md-outline) {
     --rail-bleed: 4px;
   }
-  .md-workspace .md-body > .md-docs[data-expanded="false"] {
+  .md-workspace .md-body .md-docs[data-expanded="false"] {
     --rail-padding: 4px;
   }
   .md-page .md-docs > button:not(.md-book-toggle) {
@@ -2127,7 +2127,7 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
     &:has(.md-outline:not([hidden]) nav) {
       --table-right: 244px;
     }
-    > .md-docs:not([data-collapsed]) {
+    .md-docs:not([data-collapsed]) {
       left: 12px;
     }
     > .md-outline {
@@ -2168,7 +2168,7 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
   }
 }
 .md-page .md-body:has([data-table-focus]) {
-  > :is(.md-docs, .md-outline, .md-outline-restore),
+  :is(.md-docs, .md-outline, .md-outline-restore),
   .note-margin,
   .note-marker,
   .rich-editor-surface > :not([data-table-focus]) {

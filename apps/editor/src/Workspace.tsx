@@ -1,8 +1,12 @@
 import {
+  createContext,
+  memo,
   useCallback,
+  useContext,
   useEffect,
   useEffectEvent,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -254,8 +258,9 @@ export function useWorkspace(
       );
     }
   }, [workspace, persisted]);
-  const update: Update = (values) =>
+  const update = useCallback<Update>((values) => {
     set((current) => ({ ...current, ...values }));
+  }, []);
   const setExpanded = useCallback((key: string, open: boolean) => {
     set((current) =>
       current.expanded[key] === open
@@ -904,6 +909,28 @@ export type OpenTarget = Target & {
   find?: string;
 };
 
+// A location watch fires for any sibling edit, not just listing changes.
+function reuseListing(previous: Listing | undefined, next: Listing) {
+  if (
+    previous &&
+    previous.truncated === next.truncated &&
+    previous.more === next.more &&
+    previous.entries.length === next.entries.length &&
+    previous.entries.every((entry, i) => {
+      const other = next.entries[i];
+      return (
+        entry.path === other.path &&
+        entry.directory === other.directory &&
+        entry.compactPath === other.compactPath &&
+        entry.title === other.title &&
+        entry.snippet === other.snippet
+      );
+    })
+  )
+    return previous;
+  return next;
+}
+
 // Keep the full listing for book discovery, search and real file paths.
 function folderReadme(listing: Listing) {
   for (const name of ["readme.md", "readme.markdown", "readme.mdx"]) {
@@ -1122,14 +1149,14 @@ export function useBook(
       .list(id, path, true, hideEmpty)
       .then((result) => {
         if (active)
-          setDirectory({
+          setDirectory((old) => ({
             id,
             path,
             revision,
             titles: true,
             hideEmpty,
-            listing: result,
-          });
+            listing: reuseListing(old?.listing, result),
+          }));
       })
       .catch(() => {
         /* An unavailable directory must not prevent reading the open document. */
@@ -1209,7 +1236,7 @@ export function PageNavigation({
   open: (target: OpenTarget) => void;
 }) {
   const { root, path, current, revision, listing, source } = book;
-  const readme = folderReadme(listing);
+  const readme = useMemo(() => folderReadme(listing), [listing]);
   const home = readme && fullPath({ root, path: readme });
   const label = pageLabel(path ? basename(path) : rootName(root));
   const key = `${encodeURIComponent(root.id)}/book-navigation`;
@@ -1340,15 +1367,21 @@ type Navigation = {
   revision: number;
 };
 
+// Watches invalidate visible metadata, not every button and Git badge.
+const DirectoryRevision = createContext(0);
+
 function FileIcon({
   file,
   nav,
   children,
 }: {
   file: Target;
-  nav: Navigation;
+  nav: Pick<Navigation, "source" | "current" | "currentIcon"> & {
+    revision?: number;
+  };
   children: ReactNode;
 }) {
+  const revision = useContext(DirectoryRevision);
   const source = nav.source ?? desktopLibrary;
   const active = source.key(file) === nav.current;
   const {
@@ -1373,7 +1406,7 @@ function FileIcon({
       cancelled = true;
       observer?.disconnect();
     };
-  }, [source, id, path, active, csv, nav.revision]);
+  }, [source, id, path, active, csv, nav.revision ?? revision]);
   const icon = active ? nav.currentIcon : stored;
   return (
     <>
@@ -1383,8 +1416,70 @@ function FileIcon({
   );
 }
 
-function Directory({
+const FileRow = memo(function FileRow({
   root,
+  path,
+  title,
+  docs,
+  source,
+  fileIcon,
+  current,
+  currentIcon,
+  tree,
+  active,
+  actions,
+}: Target &
+  Pick<Navigation, "docs" | "fileIcon" | "current" | "currentIcon"> & {
+    title?: string;
+    source: LibrarySource;
+    tree?: TeamTree;
+    active?: React.Ref<HTMLButtonElement>;
+    actions: React.RefObject<{ nav: Navigation; listing: Listing }>;
+  }) {
+  const target = { root, path };
+  const csv = isCsv(path);
+  return (
+    <button
+      data-nav-item=""
+      ref={active}
+      aria-current={active ? "page" : undefined}
+      title={fullPath(target)}
+      onPointerDown={(event) => actions.current.nav.drag?.(event, target)}
+      onClick={() =>
+        actions.current.nav.open({
+          ...target,
+          listing: actions.current.listing,
+        })
+      }
+    >
+      <FileIcon file={target} nav={{ source, current, currentIcon }}>
+        {!docs && fileIcon ? (
+          fileIcon(path)
+        ) : csv ? (
+          <FileSpreadsheet />
+        ) : (
+          !docs && <FileText />
+        )}
+      </FileIcon>
+      <span>
+        {docs && source.lazyTitles && !csv ? (
+          <SavedPageTitle file={target} source={source} />
+        ) : docs ? (
+          documentLabel(path, title)
+        ) : (
+          basename(path)
+        )}
+      </span>
+      {tree && <FileBadge tree={tree} path={path} />}
+      {root.branch && source.author && (
+        <PageAuthor id={root.id} path={path} load={source.author} />
+      )}
+    </button>
+  );
+});
+
+function Directory({
+  root: location,
   nav,
   listing,
   readme,
@@ -1394,7 +1489,14 @@ function Directory({
   listing: Listing;
   readme?: string;
 }) {
-  const docs = nav.docs;
+  const { id, path, branch } = location;
+  const root = useMemo(() => ({ id, path, branch }), [id, path, branch]);
+  const { docs, source = desktopLibrary } = nav;
+  // Rows need the latest draft guards when clicked, not a render per keystroke.
+  const actions = useRef({ nav, listing });
+  useLayoutEffect(() => {
+    actions.current = { nav, listing };
+  }, [nav, listing]);
   const tree = nav.team?.id === root.id ? nav.team : undefined;
   const entries = useMemo(() => orderedEntries(listing, docs), [docs, listing]);
   const { current, reveal } = nav;
@@ -1404,73 +1506,48 @@ function Directory({
       active.current?.scrollIntoView?.({ block: "nearest" });
   }, [current, reveal, listing]);
   return (
-    <div className="md-branch">
-      {entries.map((entry) => {
-        if (
-          entry.path === readme &&
-          !(tree?.only && tree.changed.has(entry.path))
-        )
-          return null;
-        if (
-          tree?.only &&
-          !(entry.directory ? tree.counts : tree.changed).has(entry.path)
-        )
-          return null;
-        const target = { root, path: entry.path };
-        const selected = current === (nav.source ?? desktopLibrary).key(target);
-        return entry.directory ? (
-          <Branch
-            key={entry.compactPath ?? entry.path}
-            {...target}
-            compactPath={entry.compactPath}
-            nav={nav}
-          />
-        ) : (
-          <button
-            key={entry.path}
-            data-nav-item=""
-            ref={selected ? active : undefined}
-            aria-current={selected ? "page" : undefined}
-            title={fullPath(target)}
-            onPointerDown={(event) => nav.drag?.(event, target)}
-            onClick={() => nav.open({ ...target, listing })}
-          >
-            <FileIcon file={target} nav={nav}>
-              {!docs && nav.fileIcon ? (
-                nav.fileIcon(entry.path)
-              ) : isCsv(entry.path) ? (
-                <FileSpreadsheet />
-              ) : (
-                !docs && <FileText />
-              )}
-            </FileIcon>
-            <span>
-              {docs && nav.source?.lazyTitles && !isCsv(entry.path) ? (
-                <SavedPageTitle
-                  file={target}
-                  revision={nav.revision}
-                  source={nav.source}
-                />
-              ) : docs ? (
-                documentLabel(entry.path, entry.title)
-              ) : (
-                basename(entry.path)
-              )}
-            </span>
-            {tree && <FileBadge tree={tree} path={entry.path} />}
-            {root.branch && nav.source?.author && (
-              <PageAuthor
-                id={root.id}
-                path={entry.path}
-                load={nav.source.author}
-              />
-            )}
-          </button>
-        );
-      })}
-      {!listing.entries.length && <p>No Markdown, MDX or CSV files</p>}
-      {listing.truncated && <p>Partial results</p>}
-    </div>
+    <DirectoryRevision value={nav.revision}>
+      <div className="md-branch">
+        {entries.map((entry) => {
+          if (
+            entry.path === readme &&
+            !(tree?.only && tree.changed.has(entry.path))
+          )
+            return null;
+          if (
+            tree?.only &&
+            !(entry.directory ? tree.counts : tree.changed).has(entry.path)
+          )
+            return null;
+          const target = { root, path: entry.path };
+          const selected = current === source.key(target);
+          return entry.directory ? (
+            <Branch
+              key={entry.compactPath ?? entry.path}
+              {...target}
+              compactPath={entry.compactPath}
+              nav={nav}
+            />
+          ) : (
+            <FileRow
+              key={entry.path}
+              {...target}
+              title={entry.title}
+              docs={docs}
+              source={source}
+              fileIcon={nav.fileIcon}
+              current={selected ? current : undefined}
+              currentIcon={selected ? nav.currentIcon : undefined}
+              active={selected ? active : undefined}
+              tree={tree}
+              actions={actions}
+            />
+          );
+        })}
+        {!listing.entries.length && <p>No Markdown, MDX or CSV files</p>}
+        {listing.truncated && <p>Partial results</p>}
+      </div>
+    </DirectoryRevision>
   );
 }
 
@@ -1730,7 +1807,7 @@ function Branch({
   // refreshing the tree must never navigate away from the editor.
   const visit = useRef(false);
   const loaded = useEffectEvent((result: Listing) => {
-    setListing(result);
+    setListing((old) => reuseListing(old, result));
     setError("");
     if (!visit.current) return;
     visit.current = false;
@@ -2572,9 +2649,10 @@ export function SavedPageTitle({
   source,
 }: {
   file: Target;
-  revision: number;
+  revision?: number;
   source: LibrarySource;
 }) {
+  const directoryRevision = useContext(DirectoryRevision);
   const {
     root: { id },
     path,
@@ -2595,7 +2673,7 @@ export function SavedPageTitle({
       active = false;
       observer?.disconnect();
     };
-  }, [id, path, revision, source]);
+  }, [id, path, revision ?? directoryRevision, source]);
   const text = documentLabel(path, title);
   return source.lazyTitles ? <span ref={row}>{text}</span> : text;
 }

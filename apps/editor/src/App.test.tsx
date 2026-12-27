@@ -2647,7 +2647,12 @@ test("rich editing keeps the raw header, line endings and nested tasks; switchin
     "---\r\ntitle: One\r\n---\r\n\r\n# One\r\n\r\n- [ ] Parent\r\n  - [x] Child\r\n";
   const change = vi.fn();
   const view = render(
-    <DocumentEditor key="a" name="a.md" value={initial} onChange={change} />,
+    <DocumentEditor
+      session="a"
+      name="a.md"
+      value={initial}
+      onChange={change}
+    />,
   );
   await waitFor(() =>
     expect(
@@ -2663,7 +2668,7 @@ test("rich editing keeps the raw header, line endings and nested tasks; switchin
   await screen.findByText("Source");
   expect(change).toHaveBeenCalledTimes(count);
   view.rerender(
-    <DocumentEditor key="b" name="b.md" value="# Two" onChange={change} />,
+    <DocumentEditor session="b" name="b.md" value="# Two" onChange={change} />,
   );
   await screen.findByText("Two");
   expect(screen.queryByText("One")).toBeNull();
@@ -6472,8 +6477,20 @@ test("four Markdown siblings select the book and show titled navigation beside t
   expect(
     navigation().getByRole("button", { current: "page" }).textContent,
   ).toBe("Introduction");
+  const appendix = navigation().getByText("Appendix");
+  const iconReads = () =>
+    vi
+      .mocked(invoke)
+      .mock.calls.filter(
+        ([cmd, args]) =>
+          cmd === "file_icon_header" &&
+          (args as { path: string }).path === "chapters/10.md",
+      ).length;
+  const before = iconReads();
   fireEvent.click(navigation().getByText("Setup"));
   await screen.findByText("Reading chapters/02.markdown");
+  expect(navigation().getByText("Appendix")).toBe(appendix);
+  expect(iconReads()).toBe(before);
   fireEvent.click(screen.getByText("Source"));
   const draft = screen.getByLabelText("Markdown source") as HTMLTextAreaElement;
   fireEvent.change(draft, { target: { value: "unsaved" } });
@@ -6808,6 +6825,12 @@ test("location changes refresh the tree and clean file, but protect edits made d
   addLocation();
   fireEvent.click(await screen.findByText("draft.md"));
   await screen.findByText("Original");
+  const selected = within(screen.getByLabelText("Locations")).getByTitle(
+    "/docs/draft.md",
+  );
+  selected.scrollIntoView = vi.fn();
+  await act(async () => notify(root.id));
+  expect(selected.scrollIntoView).not.toHaveBeenCalled();
   files = ["new.csv"];
   act(() => notify(root.id));
   await screen.findByText(/Missing file/);
