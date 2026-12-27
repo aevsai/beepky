@@ -450,13 +450,19 @@ test('web editor uses shared location preferences, search, pins and private note
   await page.getByLabel('Use a separate style for this location').check();
   await choose('Accent color', 'Teal');
   assert.equal(await page.locator('.writing-sample u').evaluate(el => getComputedStyle(el).textDecorationColor), 'rgb(117, 217, 220)');
-  await choose('Writing style', 'Journal');
+  await choose('Writing style', 'Editorial');
   await page.getByRole('textbox', { name: 'Emoji', exact: true }).fill('🐝');
   await button('Set emoji').click();
   await page.reload();
   const editor = page.locator('.web-editor');
-  assert.equal(await editor.getAttribute('data-typeface'), 'Lora');
-  assert.equal(await editor.getAttribute('data-paper'), 'Warm');
+  assert.equal(await editor.getAttribute('data-typeface'), 'Source Serif 4');
+  assert.equal(await editor.getAttribute('data-paper'), null);
+  const body = page.locator('.rich-editor-surface p').first();
+  assert.deepEqual(await body.evaluate(async el => {
+    const {fontFamily, fontSize, lineHeight} = getComputedStyle(el);
+    const [italic] = await document.fonts.load(`italic ${fontSize} ${fontFamily}`);
+    return [italic.family.replaceAll('"', ''), italic.style, fontSize, lineHeight];
+  }), ['Source Serif 4', 'italic', '17px', '28px']);
   assert.equal(await button('Change icon for Beepky').innerText(), '🐝');
   assert.equal(await underline(), 'rgb(117, 217, 220)');
   await button('Location settings for Beepky').click();
@@ -467,10 +473,10 @@ test('web editor uses shared location preferences, search, pins and private note
   await choose('Accent color', 'None');
   assert.equal(await underline(), await page.locator('.rich-editor-surface a').first().evaluate(a => getComputedStyle(a).color));
   await choose('Accent color', 'Purple');
-  await choose('Paper', 'Grid');
+  await choose('Spacing', 'Compact');
   await choose('Text size', 'Large');
   await button('Close settings').click();
-  assert.equal(await editor.getAttribute('data-paper'), 'Grid');
+  assert.equal(await editor.getAttribute('data-spacing'), 'Compact');
   assert.equal(await editor.getAttribute('data-size'), 'Large');
   assert.equal(await underline(), 'rgb(185, 162, 255)');
   assert.equal(await page.getByText('Edited', { exact: true }).count(), 0);
@@ -481,7 +487,8 @@ test('web editor uses shared location preferences, search, pins and private note
   await page.getByRole('searchbox').fill('blogs-as-code');
   await page.getByRole('option', { name: /blogs-as-code/ }).click();
   await page.getByRole('heading', { name: 'Blogs as code', exact: true }).waitFor();
-  assert.equal(await editor.getAttribute('data-paper'), 'Warm');
+  assert.equal(await editor.getAttribute('data-spacing'), 'Spacious');
+  assert.equal(await editor.getAttribute('data-typeface'), 'Source Serif 4');
   assert.equal(page.url(), url + 'editor/use-cases/blogs-as-code/');
   assert.equal(await underline(), 'rgb(117, 217, 220)');
   await page.keyboard.press('Control+Shift+f');
@@ -512,7 +519,7 @@ test('web editor uses shared location preferences, search, pins and private note
   await button('New document').click();
   await reminder.waitFor({ state: 'detached' });
   assert.equal(await page.getByRole('complementary', { name: 'GitHub sticky' }).count(), 0);
-  assert.equal(await editor.getAttribute('data-paper'), 'Plain');
+  assert.equal(await editor.getAttribute('data-spacing'), 'Comfortable');
   assert.deepEqual(errors, []);
 });
 

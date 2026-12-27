@@ -10,7 +10,7 @@ Open a folder of docs, blog posts or notes. Beepky uses page titles as chapter n
 
 ## Styles for folders and files
 
-Use **Notebook** for handwriting on ruled paper or **Technical** for a monospace font on a grid. [Compare all ten styles](Features/writing-styles.md) and customize them without changing your Markdown.
+Try **Editorial** for essays, **Handwritten** for your journal or **Technical** for project notes. [Compare all four styles](Features/writing-styles.md) and customize them without changing your Markdown.
 
 ## Review and publish with Git
 

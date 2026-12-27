@@ -43,6 +43,7 @@
     "marked": "^17.0.1",
     "react": "catalog:",
     "react-dom": "catalog:",
+    "roughjs": "^4.6.6",
     "tailwind-merge": "^3.3.0",
     "turndown": "^7.2.2"
   },

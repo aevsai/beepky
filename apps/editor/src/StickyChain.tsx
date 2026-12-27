@@ -150,7 +150,6 @@ export function StickyChain({
           <article
             className="sticky-sheet"
             aria-label={`Sticky ${i + 1} of ${sheets.length}`}
-            data-paper={note.paper}
             onFocusCapture={() => turn(i)}
             key={compact ? 0 : i}
           >

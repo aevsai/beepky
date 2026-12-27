@@ -5,9 +5,9 @@ The native workspace uses local, patched copies of two dependencies. Keep their 
 - Tao 0.35.3 — [Apache-2.0](vendor/tao-0.35.3/LICENSE), [attribution](vendor/tao-0.35.3/LICENSE.spdx).
 - swift-rs 1.0.7 — [MIT](vendor/swift-rs-1.0.7/LICENSE-MIT) or [Apache-2.0](vendor/swift-rs-1.0.7/LICENSE-APACHE).
 
-The editor uses [Inter](packages/ui/src/assets/fonts/Inter-OFL.txt). The website uses [Geist](packages/ui/src/assets/fonts/Geist-OFL.txt). Both font families are distributed under the SIL Open Font License 1.1.
+The editor and website bundle [Geist Sans and Geist Mono](apps/editor/public/licenses/geist-OFL.txt) from Vercel’s `geist` 1.10.0, [Source Serif 4](apps/editor/public/licenses/source-serif-4-OFL.txt) from [Adobe’s 4.005R release](https://github.com/adobe-fonts/source-serif/releases/tag/4.005R) and [Shantell Sans](apps/editor/public/licenses/shantell-sans-OFL.txt) from Fontsource 5.3.1. All four are distributed under the SIL Open Font License 1.1.
 
-Editor writing presets bundle the available language subsets of Shantell Sans, Patrick Hand, Courier Prime, Newsreader, IBM Plex Mono, Lora and Kalam via Fontsource (5.3.1; IBM Plex Mono 5.3.2). Their [SIL Open Font License notices](apps/editor/public/licenses/) ship with the editor.
+Handwritten diagrams use [Rough.js](https://roughjs.com/) 4.6.6 under the [MIT license](apps/editor/public/licenses/roughjs-MIT.txt).
 
 The editor includes [Hugeicons Stroke Rounded](https://hugeicons.com/) under the [MIT license](apps/editor/public/licenses/hugeicons-MIT.txt).
 

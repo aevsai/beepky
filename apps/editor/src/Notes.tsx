@@ -272,7 +272,6 @@ export function NoteCard({
       id={note.id}
       data-active={active}
       data-pinned={note.pinned || undefined}
-      data-paper={note.paper}
       onPointerDownCapture={raise}
       onFocusCapture={raise}
     >

@@ -1453,10 +1453,10 @@ test("the phone location bar browses, creates siblings, and returns to a draft w
   };
   fireEvent.click(await go().findByRole("button", { name: "Notes" }));
   fireEvent.click(screen.getByLabelText("Style for Notes"));
-  choose("Writing style", "Journal");
+  choose("Writing style", "Editorial");
   fireEvent.click(screen.getByLabelText("Close location style"));
   expect(screen.getByRole("region", { name: "Notes" }).dataset.typeface).toBe(
-    "Lora",
+    "Source Serif 4",
   );
   fireEvent.click(await screen.findByRole("button", { name: "Plans" }));
   fireEvent.keyDown(window, { key: "s", metaKey: true });
@@ -1470,7 +1470,7 @@ test("the phone location bar browses, creates siblings, and returns to a draft w
   fireEvent.change(field, { target: { value: "Trip" } });
   fireEvent.click(screen.getByText("Create file"));
   await screen.findByRole("region", { name: "Trip.md" });
-  expect(screen.getByRole("main").dataset.typeface).toBe("Lora");
+  expect(screen.getByRole("main").dataset.typeface).toBe("Source Serif 4");
   const target = { id: "files", path: ["Plans", "Trip.md"] };
   expect(invoke).toHaveBeenCalledWith("mobile_location", {
     request: { ...target, action: "create", content: "" },
@@ -1514,7 +1514,7 @@ test("the phone location bar browses, creates siblings, and returns to a draft w
   fireEvent.click(go().getByRole("button", { name: "Other" }));
   await screen.findByRole("heading", { name: "Other" });
   expect(screen.getByRole("region", { name: "Other" }).dataset.typeface).toBe(
-    "Inter",
+    "Geist Sans",
   );
   const back = () => fireEvent.click(screen.getByLabelText("Back"));
   back();
@@ -2714,7 +2714,14 @@ test("rich editing keeps the raw header, line endings and nested tasks; switchin
 
 test("writing styles and private stickies follow their own scopes, never the saved file body", async () => {
   const root = { id: "notes", path: "/notes" };
-  localStorage.setItem("workspace", JSON.stringify({ locations: [root] }));
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({
+      locations: [root],
+      typeface: "Geist Serif",
+      paper: "Ruled",
+    }),
+  );
   vi.mocked(invoke).mockImplementation(async (cmd) => {
     if (cmd === "incoming_files" || cmd === "git_repositories") return [];
     if (cmd === "open_file") return [{ root, path: "First.md" }];
@@ -2724,11 +2731,12 @@ test("writing styles and private stickies follow their own scopes, never the sav
       return { entries: [], content: "Public", version: "v" };
   });
   render(<App />);
+  expect(screen.getByRole("main").dataset.typeface).toBe("Source Serif 4");
+  expect(screen.getByRole("main").dataset.paper).toBeUndefined();
   fireEvent.click(screen.getByLabelText("Settings"));
   choose("Writing style", "Handwritten");
   expect(screen.getByRole("main").dataset.typeface).toBe("Shantell Sans");
-  choose("Paper", "Grid");
-  expect(screen.getByRole("main").dataset.paper).toBe("Grid");
+  expect(screen.queryByLabelText("Paper")).toBeNull();
   fireEvent.click(screen.getByLabelText("Close settings"));
   fireEvent.click(screen.getByLabelText("Add sticky"));
   expect(screen.queryByLabelText("Note view")).toBeNull();
@@ -2791,35 +2799,35 @@ test("files inherit their location’s writing style unless they have an overrid
     screen.getByLabelText("Use a separate style for this location"),
   );
   choose("Accent color", "Blue");
-  choose("Writing style", "Journal");
+  choose("Writing style", "Editorial");
   fireEvent.click(screen.getByLabelText("Close location settings"));
   const accent = () => screen.getByRole("main").dataset.accent;
   expect(accent()).toBe("Blue");
   const style = () => screen.getByRole("main").dataset.typeface;
-  expect(style()).toBe("Lora");
+  expect(style()).toBe("Source Serif 4");
   fireEvent.click(screen.getByLabelText("Settings"));
   fireEvent.click(screen.getByLabelText("Use a separate style for this file"));
-  expect(style()).toBe("Lora");
+  expect(style()).toBe("Source Serif 4");
   choose("Accent color", "Coral");
-  choose("Writing style", "Typewriter");
-  expect(style()).toBe("Courier Prime");
+  choose("Writing style", "Technical");
+  expect(style()).toBe("Geist Mono");
   expect(accent()).toBe("Coral");
   first.unmount();
   path = "sub/Second.md";
   const second = render(<App />);
   await screen.findByRole("heading", { name: "Page" });
-  expect(style()).toBe("Lora");
+  expect(style()).toBe("Source Serif 4");
   fireEvent.click(screen.getByLabelText("Settings"));
   fireEvent.click(
     screen.getByLabelText("Use a separate style for this location"),
   );
-  expect(style()).toBe("Inter");
+  expect(style()).toBe("Geist Sans");
   expect(accent()).toBe("Auto");
   second.unmount();
   path = "First.md";
   render(<App />);
   await screen.findByRole("heading", { name: "Page" });
-  expect(style()).toBe("Courier Prime");
+  expect(style()).toBe("Geist Mono");
   expect(accent()).toBe("Coral");
 });
 

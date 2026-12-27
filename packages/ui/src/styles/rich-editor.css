@@ -150,7 +150,7 @@
 }
 
 .rich-editor-surface code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 0.9em;
   padding: 0.1em 0.35em;
   border-radius: var(--radius-sm, 6px);
@@ -202,20 +202,14 @@
   margin: 1em 0;
 }
 
-.rich-editor-surface .tiptap-mathematics-render[data-type="inline-math"] {
-  display: inline;
-  padding: 0.1em 0.25em;
-  border-radius: 4px;
-  background: var(--muted);
+.rich-editor-surface .tiptap-mathematics-render[data-type="block-math"] {
+  overflow-x: auto;
+  padding-block: 0.5lh;
 }
 
-.rich-editor-surface .tiptap-mathematics-render[data-type="block-math"] {
-  display: flex;
-  width: 100%;
-  justify-content: center;
-  overflow-x: auto;
-  padding: 1rem 0;
-  margin: 1rem 0;
+.rich-editor-surface .katex-display {
+  width: max-content;
+  margin: 0 auto;
 }
 
 /* Placeholder shown when the document is empty. */

@@ -32,7 +32,7 @@ Open [beepky.app](https://beepky.app/) in the built-in **Beepky** location with 
 
 **Page icons:** In the browser or desktop editor, choose **File actions (⋯) → Page icon** or click an existing icon beside the heading. Pick an emoji, a color and symbol, or a PNG, JPEG or WebP. Save the Markdown file to keep the icon with it. Beepky uses a YAML field such as `beepky-icon: "book:purple"`; uploaded images become small embedded PNGs. The icon is part of the file, including shared copies.
 
-**Link accents:** Choose **Settings → Writing → Accent color** in the browser or desktop editor. **Auto** matches the page icon’s background, or uses gold for pages without a colored icon. Pick a fixed color or **None** for standard links. Like paper and typeface, this preference can be overridden for a location or file and doesn’t change the Markdown.
+**Link accents:** Choose **Settings → Writing → Accent color** in the browser or desktop editor. **Auto** matches the page icon’s background, or uses gold for pages without a colored icon. Pick a fixed color or **None** for standard links. Like spacing and typeface, this preference can be overridden for a location or file and doesn’t change the Markdown.
 
 Built-in guides have permanent [editor URLs](https://beepky.app/editor/use-cases/what-is-git/). Click an outline heading to link to that section. Back and Forward also work for local files, but their addresses use random IDs that only work in the current tab until reload or disconnection. Copying an editor URL never includes unsaved edits.
 

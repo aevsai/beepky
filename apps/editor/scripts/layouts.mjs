@@ -80,7 +80,16 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
                   : { name: "Plans", directory: true },
               ],
             };
-          if (action === "read") return { content: "# Lisbon", version: "one" };
+          if (action === "read")
+            return {
+              content: [
+                "# Lisbon",
+                "$x^2$",
+                "$$\\frac{x}{2} \\in \\mathbb{R}$$",
+                "```mermaid\nflowchart LR\nArrival --> Departure\n```",
+              ].join("\n\n"),
+              version: "one",
+            };
           if (action === "version") return { version: "one" };
           return { entries: [] };
         }
@@ -433,22 +442,47 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         "Go to should fit its contents",
       );
       await goTo.getByRole("button", { name: "Style for Notes" }).click();
-      await page.getByRole("combobox", { name: "Writing style" }).click();
-      await page.getByRole("option", { name: "Notebook" }).click();
+      const styles = page.getByRole("combobox", { name: "Writing style" });
+      await styles.click();
+      const options = page.getByRole("listbox", { name: "Writing style" });
+      await options.waitFor();
+      assert.deepEqual(await options.getByRole("option").allTextContents(), [
+        "Default",
+        "Editorial",
+        "Handwritten",
+        "Technical",
+      ]);
+      for (const [name, family] of [
+        ["Default", "Geist"],
+        ["Editorial", "Source Serif 4"],
+        ["Technical", "Geist Mono"],
+        ["Handwritten", "Shantell Sans"],
+      ]) {
+        await options.getByRole("option", { name }).click();
+        const loaded = await page
+          .locator(".writing-sample")
+          .evaluate(async (el) => {
+            const font = getComputedStyle(el).fontFamily;
+            const [face] = await document.fonts.load(`16px ${font}`);
+            return face?.family.replaceAll('"', "");
+          });
+        assert.equal(loaded, family);
+        if (name !== "Handwritten") await styles.click();
+      }
       await button("Close location style").click();
       const notes = goTo.getByRole("button", { name: "Notes", exact: true });
       const font = (element) =>
         element.evaluate((el) => getComputedStyle(el).fontFamily);
-      assert.match(await font(notes), /Patrick Hand/);
+      assert.match(await font(notes), /Shantell Sans/);
       await notes.click();
       await button("Plans").click();
-      assert.match(await font(button("Trip.md")), /Patrick Hand/);
-      assert.match(await font(button("Go to")), /Patrick Hand/);
-      assert.match(
+      assert.match(await font(button("Trip.md")), /Shantell Sans/);
+      assert.match(await font(button("Go to")), /Shantell Sans/);
+      assert.equal(
         await page
           .locator(".md-browser")
           .evaluate((el) => getComputedStyle(el).backgroundImage),
-        /1px/,
+        "none",
       );
       await button("New document").click();
       await page.getByText("Notes / Plans").waitFor();
@@ -457,19 +491,51 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await page.getByRole("heading", { name: "Lisbon" }).waitFor();
       assert.match(
         await font(page.getByLabel("Document text")),
-        /Patrick Hand/,
+        /Shantell Sans/,
       );
+      const diagram = button("Expand Mermaid diagram");
+      const label = diagram.locator(".pele-label").first();
+      const ink = ".pele-node .sketch-ink path";
+      const strokes = diagram.locator(ink);
+      assert.match(await font(label), /Shantell Sans/);
+      await strokes.first().waitFor();
+      assert.equal(await strokes.count(), 4); // Hatching and outline for both boxes.
+      const hatching = await strokes.first().getAttribute("d");
+      assert.match(
+        await diagram.locator(".pele-edge > path").first().getAttribute("d"),
+        /C/,
+      );
+      for (const type of ["inline", "block"]) {
+        assert.match(
+          await font(page.locator(`[data-type="${type}-math"] .mathnormal`)),
+          /Shantell Sans/,
+        );
+      }
+      assert.match(await font(page.locator(".mathbb")), /KaTeX_AMS/);
+      await diagram.click();
+      assert.match(
+        await font(
+          page.locator(".editor-mermaid-expanded .pele-label").first(),
+        ),
+        /Shantell Sans/,
+      );
+      const enlarged = page.locator(`.editor-mermaid-expanded ${ink}`);
+      await enlarged.first().waitFor();
+      assert.equal(await enlarged.first().getAttribute("d"), hatching);
+      await button("Close diagram").click();
       await menu("Show library");
       const card = library.getByRole("group", { name: "Notes" });
-      assert.match(await font(card.locator("[data-nav-item]")), /Patrick Hand/);
+      assert.match(await font(card.locator("[data-nav-item]")), /Shantell Sans/);
       await card.getByRole("button", { name: "Style for Notes" }).click();
       await button("Use app default").click();
       await button("Close location style").click();
       await button("Close library").click();
       assert.doesNotMatch(
         await font(page.getByLabel("Document text")),
-        /Patrick Hand/,
+        /Shantell Sans/,
       );
+      assert.doesNotMatch(await font(label), /Shantell Sans/);
+      assert.equal(await strokes.count(), 0);
       await button("Go to").click();
       await goTo.getByText("Plans", { exact: true }).click();
       await button("Trip.md").waitFor();
@@ -566,7 +632,11 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         await field.evaluate((source) => source.parentElement.scrollTop),
         850,
       );
-      await page.getByLabel("Sticky paper").selectOption("Mint");
+      await page.getByLabel("Sticky typeface").selectOption("Source Serif 4");
+      assert.match(
+        await note.evaluate((el) => getComputedStyle(el).fontFamily),
+        /Source Serif 4/,
+      );
       await page.keyboard.press("Escape");
       assert.equal(await button("Delete note").isVisible(), false);
       await button("Note options").click();

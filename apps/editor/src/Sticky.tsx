@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Ellipsis, Pin, PinOff } from "lucide-react";
-import { papers, typefaces } from "./Writing";
+import { defaultWriting, typefaces, writingTypeface } from "./Writing";
 import { StickyChain } from "./StickyChain";
 import "./editor.css";
 import "./notes.css";
@@ -14,7 +14,6 @@ export type Note = {
   from?: number;
   text: string;
   more?: string[];
-  paper: string;
   typeface: string;
   created: number;
   position?: { x?: number; y: number };
@@ -31,8 +30,7 @@ export function newNote(
     scope,
     target,
     text,
-    paper: scope === "Scratchpad" ? "Plain" : "Yellow",
-    typeface: scope === "Scratchpad" ? "Inter" : "Shantell Sans",
+    typeface: scope === "Scratchpad" ? defaultWriting.typeface : "Shantell Sans",
     created: Date.now(),
   };
 }
@@ -98,7 +96,7 @@ export function attachNotes(temporary: string, path: string) {
     if (note.target === temporary) storeNote({ ...note, target: path }, note);
 }
 export function Paper({
-  note,
+  note: stored,
   children,
   autoFocus = false,
   desktop = false,
@@ -109,8 +107,9 @@ export function Paper({
   autoFocus?: boolean;
 }) {
   const menuId = useId();
+  const note = { ...stored, typeface: writingTypeface(stored.typeface) };
   function update(change: Partial<Note>) {
-    return storeNote({ ...note, ...change }, note);
+    return storeNote({ ...note, ...change }, stored);
   }
   const controls = (
     <>
@@ -139,18 +138,6 @@ export function Paper({
             event.currentTarget.hidePopover?.();
         }}
       >
-        <label>
-          Paper
-          <select
-            aria-label="Sticky paper"
-            value={note.paper}
-            onChange={(event) => update({ paper: event.target.value })}
-          >
-            {papers.map((p) => (
-              <option key={p}>{p}</option>
-            ))}
-          </select>
-        </label>
         <label>
           Font
           <select
@@ -181,7 +168,6 @@ export function Paper({
   return (
     <article
       className="md-note-paper"
-      data-paper={note.paper}
       data-typeface={note.typeface}
       data-note-text={note.text}
     >

@@ -24,7 +24,8 @@ body:has(.md-mobile) :is(button, summary) {
 .md-app.md-mobile {
   --menu-row: 44px;
   --minimum-gutter: 16px;
-  --type-body-size: max(1rem, 16px);
+  --writing-min: max(1rem, 16px);
+  --type-body-size: var(--writing-min);
   position: fixed;
   inset: 0;
   box-sizing: border-box;
@@ -288,7 +289,13 @@ dialog.md-library .md-library-tools {
   overflow: auto;
 }
 .md-app.md-mobile[data-size="Small"]
-  :is(.md-prose, textarea, .md-source-match) {
+  :is(
+    .md-prose,
+    textarea,
+    .md-source-match,
+    .editor-mermaid-expanded,
+    .writing-sample
+  ) {
   --type-body-size: 16px;
 }
 .md-mobile :is(.md-library, [popover]) button[aria-current] {
@@ -490,7 +497,7 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
 .md-mobile-frame:has(aside.md-library) {
   --panel: var(--library);
 }
-.md-mobile [data-paper] {
+.md-mobile [data-spacing] {
   /* A location’s Auto accent must not inherit the open note’s icon color. */
   --icon-accent: initial;
   --row-gap: 0px;
@@ -500,13 +507,6 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
 }
 .md-mobile [data-spacing="Spacious"] {
   --row-gap: 4px;
-}
-.md-mobile :is(.md-location-card, .md-go-location, .md-browser) {
-  background-image: linear-gradient(var(--wash), var(--wash)), var(--pattern);
-  background-size:
-    100% 100%,
-    calc(28px + var(--row-gap)) calc(28px + var(--row-gap));
-  background-attachment: local;
 }
 .md-mobile .md-locations [data-typeface] [data-nav-item],
 .md-mobile .md-mobile-path[data-typeface] .md-mobile-name,
@@ -790,7 +790,7 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
 .md-mobile .md-page:has(.md-accept) header {
   display: none;
 }
-/* The diagram viewer is portaled outside the editor. */
+/* The diagram viewer is portaled outside the writing column. */
 body:has(.md-mobile) .editor-mermaid-dialog {
   inset: calc(var(--top) + 8px) 0 0;
   max-width: none;

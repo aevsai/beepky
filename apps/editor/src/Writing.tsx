@@ -6,8 +6,7 @@ import { glyph, pageColors } from "./page-icons";
 import "./writing.css";
 
 export const defaultWriting = {
-  typeface: "Inter",
-  paper: "Plain",
+  typeface: "Geist Sans",
   spacing: "Comfortable",
   accent: "Auto",
 };
@@ -21,12 +20,11 @@ const accents = new Map(
 );
 
 export function writingAttributes(style: Writing, pageIcon?: string) {
-  const { typeface, paper, spacing, accent } = style;
+  const { typeface, spacing, accent } = style;
   const color =
     accent === "Auto" ? "var(--icon-accent, #efa51a)" : accents.get(accent);
   return {
     "data-typeface": typeface,
-    "data-paper": paper,
     "data-spacing": spacing,
     "data-accent": color ? accent : undefined,
     style: {
@@ -37,31 +35,31 @@ export function writingAttributes(style: Writing, pageIcon?: string) {
 }
 
 const presets: Record<string, string[]> = {
-  Default: ["Inter", "Plain", "Comfortable"],
-  Manuscript: ["Times New Roman", "Warm", "Spacious"],
-  Handwritten: ["Shantell Sans", "Warm", "Comfortable"],
-  Typewriter: ["Courier Prime", "Warm", "Spacious"],
-  Notebook: ["Patrick Hand", "Ruled", "Comfortable"],
-  Editorial: ["Newsreader", "Plain", "Spacious"],
-  Sticky: ["Shantell Sans", "Yellow", "Compact"],
-  Technical: ["IBM Plex Mono", "Grid", "Compact"],
-  Journal: ["Lora", "Warm", "Comfortable"],
-  "Field notes": ["Kalam", "Dotted", "Comfortable"],
+  Default: [defaultWriting.typeface, defaultWriting.spacing],
+  Editorial: ["Source Serif 4", "Spacious"],
+  Handwritten: ["Shantell Sans", "Comfortable"],
+  Technical: ["Geist Mono", "Compact"],
 };
-export const papers = [
-  "Plain",
-  "Warm",
-  "Ruled",
-  "Grid",
-  "Dotted",
-  "Yellow",
-  "Mint",
-  "Rose",
-  "Blue",
-];
-export const typefaces = [
-  ...new Set(Object.values(presets).map(([font]) => font)),
-];
+export const typefaces = Object.values(presets).map(([font]) => font);
+
+// Resolve old preferences at display time without rewriting stored notes.
+const retiredFonts = new Map([
+  ["Geist Serif", "Source Serif 4"],
+  ["Times New Roman", "Source Serif 4"],
+  ["Lora", "Source Serif 4"],
+  ["Newsreader", "Source Serif 4"],
+  ["Patrick Hand", "Shantell Sans"],
+  ["Kalam", "Shantell Sans"],
+  ["Courier Prime", "Geist Mono"],
+  ["IBM Plex Mono", "Geist Mono"],
+  ["JetBrains Mono", "Geist Mono"],
+]);
+export function writingTypeface(typeface: string) {
+  return typefaces.includes(typeface)
+    ? typeface
+    : (retiredFonts.get(typeface) ?? defaultWriting.typeface);
+}
+
 export function WritingOptions({
   value,
   change,
@@ -69,9 +67,9 @@ export function WritingOptions({
   value: Writing;
   change: (style: Writing) => void;
 }) {
-  const { typeface, paper, spacing } = value;
+  const { typeface, spacing } = value;
   const preset = Object.keys(presets).find(
-    (key) => presets[key].join() === [typeface, paper, spacing].join(),
+    (key) => presets[key][0] === typeface && presets[key][1] === spacing,
   );
   function field(
     label: string,
@@ -94,25 +92,23 @@ export function WritingOptions({
         className="md-note-paper writing-sample"
         {...writingAttributes(value)}
       >
-        A quiet morning at <u>the station</u>.
-        <br />
-        The first train arrives at seven.
+        <span>Morning train</span>
+        Meet me at <u>Gate 4</u>.
       </div>
       {field(
         "Writing style",
         preset ?? "Custom",
-        [...(preset ? [] : ["Custom"]), ...Object.keys(presets)],
+        Object.keys(presets),
         (key) => {
           if (presets[key]) {
-            const [typeface, paper, spacing] = presets[key];
-            change({ ...value, typeface, paper, spacing });
+            const [typeface, spacing] = presets[key];
+            change({ ...value, typeface, spacing });
           }
         },
       )}
       {field("Typeface", typeface, typefaces, (typeface) =>
         change({ ...value, typeface }),
       )}
-      {field("Paper", paper, papers, (paper) => change({ ...value, paper }))}
       {field(
         "Spacing",
         spacing,

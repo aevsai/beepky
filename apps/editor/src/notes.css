@@ -50,10 +50,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   tab-size: 4;
-  font:
-    var(--type-ui-size)/1.75 ui-monospace,
-    Menlo,
-    monospace;
+  font: var(--type-ui-size)/1.75 var(--font-mono);
 }
 .md-page .md-body[data-margin-source]::before {
   content: attr(data-margin-source) " ";
@@ -105,10 +102,8 @@
   padding: 27px 16px 0;
   position: relative;
   rotate: var(--tilt, 0deg);
-  background-color: var(--background);
-  background-image: linear-gradient(var(--wash), var(--wash)), var(--pattern);
-  background-size: 24px 24px;
-  color: var(--foreground);
+  background-color: #fff59d;
+  color: #3d2f00;
   border-radius: 8px;
   --shade: rgb(0 0 0 / 19%);
   --lift: 2px 9px 13px -6px;
@@ -120,15 +115,9 @@
 .sticky-sheet:is(:hover, :focus-within) {
   --lift: 3px 13px 20px -6px;
 }
-.sticky-sheet[data-paper="Yellow"] {
-  background: #fff59d;
-  color: #3d2f00;
-}
-.dark .sticky-sheet[data-paper="Yellow"] {
-  background: oklch(0.32 0.13 295);
-  color: oklch(0.97 0.13 295);
-}
 .dark .sticky-sheet {
+  background-color: oklch(0.32 0.13 295);
+  color: oklch(0.97 0.13 295);
   --shade: rgb(0 0 0 / 55%);
 }
 .sticky-sheet + .sticky-sheet {
@@ -268,10 +257,10 @@
 .md-app .note-margin button.note-grip:active {
   cursor: grabbing;
 }
-.note-item[data-paper="Yellow"] > :is(.note-handle, .note-quote) {
+.note-item > :is(.note-handle, .note-quote) {
   color: #3d2f00;
 }
-.dark .note-item[data-paper="Yellow"] > :is(.note-handle, .note-quote) {
+.dark .note-item > :is(.note-handle, .note-quote) {
   color: oklch(0.97 0.13 295);
 }
 .md-app .note-margin button.note-quote {

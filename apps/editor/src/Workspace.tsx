@@ -23,6 +23,7 @@ import { SelectField } from "@beepky/ui/select";
 import {
   defaultWriting,
   writingAttributes,
+  writingTypeface,
   WritingOptions,
   type Writing,
 } from "./Writing";
@@ -380,15 +381,12 @@ export function writingStyle(
   locationPath?: string,
   documentPath?: string,
 ): Writing {
-  const { typeface, paper, spacing, accent } = workspace;
-  return {
-    typeface,
-    paper,
-    spacing,
-    accent,
+  const { typeface, spacing, accent } = {
+    ...workspace,
     ...(locationPath && workspace.locationStyles[locationPath]),
     ...(documentPath && workspace.pageStyles[documentPath]),
   };
+  return { typeface: writingTypeface(typeface), spacing, accent };
 }
 
 export function styleOverride(

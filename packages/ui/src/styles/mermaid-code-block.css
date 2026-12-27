@@ -1,6 +1,10 @@
 /* Mermaid code blocks keep the source in the TipTap content DOM. */
 .editor-mermaid-block {
-  margin: 1em 0;
+  --diagram-tools: 24px;
+  position: relative;
+}
+
+.editor-mermaid-block:not([data-preview]) {
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -19,6 +23,31 @@
   color: var(--muted-foreground);
 }
 
+.editor-mermaid-block[data-preview] .editor-mermaid-header {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 32px;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+@media (pointer: coarse) {
+  .editor-mermaid-block {
+    --diagram-tools: 36px;
+  }
+}
+
+@media (hover: hover) {
+  .editor-mermaid-block[data-preview]:not(:hover, :focus-within)
+    :is(.editor-mermaid-header, .editor-mermaid-expand-icon) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
 .editor-mermaid-action,
 .editor-mermaid-preview {
   border: none;
@@ -30,7 +59,7 @@
 .editor-mermaid-action {
   display: inline-flex;
   min-width: 28px;
-  min-height: 28px;
+  min-height: var(--diagram-tools, 28px);
   align-items: center;
   justify-content: center;
   padding: 0 6px;
@@ -74,8 +103,8 @@
 
 .editor-mermaid-expand-icon {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: calc(var(--diagram-tools) / 2 - 7px);
+  right: 9px;
   color: var(--muted-foreground);
 }
 
@@ -83,14 +112,17 @@
   --pele-bg: var(--background);
   --pele-fg: var(--foreground);
   --pele-muted: var(--muted-foreground);
-  --pele-line: var(--muted-foreground);
-  --pele-border: var(--border);
-  --pele-surface: var(--muted);
-  --pele-surface-alt: var(--accent);
-  --pele-font: var(--font-body);
+  --ink: var(--link-accent, var(--foreground));
+  --pele-accent: color-mix(in srgb, var(--ink) 55%, var(--foreground));
+  --pele-line: color-mix(in srgb, var(--foreground) 78%, transparent);
+  --pele-border: color-mix(in srgb, var(--pele-accent) 76%, transparent);
+  --pele-surface: color-mix(in srgb, var(--ink) 12%, transparent);
+  --pele-surface-alt: color-mix(in srgb, var(--ink) 22%, transparent);
+  --pele-font: var(--writing-font, var(--font-body));
   --pele-font-mono: var(--font-mono);
   display: block;
-  padding: 16px;
+  font-size: var(--type-body-size);
+  padding-block: var(--diagram-tools, 0px) 0.25em;
 }
 
 .editor-mermaid-drawing > svg {
@@ -136,6 +168,7 @@
   height: min(72vh, 48rem);
   place-items: center;
   overflow: hidden;
+  padding: 16px;
 }
 
 .editor-mermaid-expanded > svg {

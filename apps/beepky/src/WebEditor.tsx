@@ -101,7 +101,6 @@ function GitHubSticky({
     <aside
       aria-label="GitHub sticky"
       className="sticky-sheet"
-      data-paper={note.paper}
       data-typeface={note.typeface}
     >
       <button className="note-options" aria-label="Dismiss GitHub sticky" onClick={dismiss}>

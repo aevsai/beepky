@@ -76,7 +76,8 @@ textarea,
 :is(.md-app, .md-page) * {
   box-sizing: border-box;
 }
-:is(.md-app, .md-page) button:where(:not(.editor-mermaid-block button)),
+:is(.md-app, .md-page)
+  button:where(:not(.editor-mermaid-block button, .editor-mermaid-dialog button)),
 .md-app summary {
   display: inline-flex;
   align-items: center;
@@ -98,7 +99,7 @@ textarea,
   width: 24px;
   padding: 0;
 }
-:is(.md-app, .md-page) svg:where(:not(.editor-mermaid-drawing svg)) {
+:is(.md-app, .md-page) svg:where(:not(.editor-mermaid-drawing svg, .katex svg)) {
   width: 14px;
   height: 14px;
   flex: none;
@@ -1528,12 +1529,14 @@ textarea,
 .md-app[data-width="Wide"] {
   --content-max-width: 960px;
 }
-.md-app[data-size="Small"] :is(.md-prose, textarea, .md-source-match) {
+.md-app[data-size="Small"]
+  :is(.md-prose, textarea, .md-source-match, .editor-mermaid-expanded, .writing-sample) {
   --type-body-size: 13px;
   --type-body-line: 22px;
   --type-ui-size: 12px;
 }
-.md-app[data-size="Large"] :is(.md-prose, textarea, .md-source-match) {
+.md-app[data-size="Large"]
+  :is(.md-prose, textarea, .md-source-match, .editor-mermaid-expanded, .writing-sample) {
   --type-body-size: 18px;
   --type-body-line: 30px;
   --type-ui-size: 16px;
@@ -2074,10 +2077,7 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
 .md-page :is(textarea, .md-source-match) {
   border: 0;
   resize: none;
-  font:
-    var(--type-ui-size)/1.75 ui-monospace,
-    Menlo,
-    monospace;
+  font: var(--type-ui-size)/1.75 var(--font-mono);
   tab-size: 4;
 }
 .md-page :is(textarea, .rich-editor-surface):focus-visible {
@@ -2093,20 +2093,18 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
 .md-page .rich-editor-surface > * + * {
   margin-top: 0.5em;
 }
-.md-page .rich-editor-surface > h1:first-child {
-  font-size: 1.75rem;
-  line-height: 1.25;
-  text-wrap: balance;
+.md-page .rich-editor-surface > h1:first-child,
+.md-page .rich-editor-surface > :first-child:has(.file-image) + h1 {
+  font-size: 2em;
 }
 .md-page .rich-editor-surface > * + h1 {
   margin-top: 2em;
 }
 .md-page .rich-editor-surface > :first-child:has(.file-image) + h1 {
   margin-top: 12px;
-  font-size: 1.75rem;
 }
 .md-page .rich-editor-surface > * + h2 {
-  margin-top: 1.75em;
+  margin-top: 1.375em;
 }
 .md-page .rich-editor-surface > * + h3 {
   margin-top: 1.5em;

@@ -63,7 +63,7 @@ Choose **Library → Search locations…** for filenames and paths, or switch to
 
 In Library, tap a chevron to browse without switching pages. Tap a folder name to open its README or resume a book. Folders with four or more Markdown pages get a chapter list in Library. Beside **Locations**, tap the book for page titles or the filter to hide empty folders.
 
-Tap **Style** next to a location in **Go to** or **Library** to change its paper, typeface, spacing and accent color. The location and its notes share the style unless a note has its own. Tap **Use app default** to reset the location.
+Tap **Style** next to a location in **Go to** or **Library** to change its typeface, spacing and accent color. The location and its notes share the style unless a note has its own. Tap **Use app default** to reset the location.
 
 Tap the **icon next to a location** in Library to set an emoji or choose a logo. Choose **⋯ → Settings** for focus, colors and layout. Choose **⋯ → Page icon…** for a document icon. Tap a photo to find its frame control or tap a table cell for **Wide table** and **Focus table**.
 

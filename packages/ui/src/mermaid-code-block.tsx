@@ -10,7 +10,7 @@ import {
 } from "@tiptap/react";
 import { Maximize2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { Mounted } from "pele/lazy";
+import type { Mounted, MountOptions } from "pele/lazy";
 
 const diagramLabel = "Mermaid diagram";
 
@@ -32,6 +32,7 @@ function MermaidDrawing({
     if (!host) return;
     let cancelled = false;
     let drawing: Mounted | undefined;
+    let observer: MutationObserver | undefined;
     const fail = (error: unknown) => {
       const message =
         error instanceof Error ? error.message : "Unable to render diagram.";
@@ -49,7 +50,9 @@ function MermaidDrawing({
           if (cancelled) return;
           await pele.load(pele.detectType(source));
           if (cancelled) return;
-          drawing = pele.mount(host, source, {
+          const page = host.closest<HTMLElement>("[data-typeface]");
+          const options = (): MountOptions => ({
+            fontSize: parseFloat(getComputedStyle(host).fontSize) || 16,
             autoDirection: false,
             links: false,
             images: false,
@@ -62,9 +65,31 @@ function MermaidDrawing({
                 FORBID_ATTR: ["href", "xlink:href", "src", "srcset"],
                 RETURN_DOM_FRAGMENT: true,
               }),
-            onRender: () => onResult?.({ source }),
+            onRender: () => {
+              onResult?.({ source });
+              if (page?.dataset.typeface !== "Shantell Sans") return;
+              const svg = host.querySelector<SVGSVGElement>("svg.pele");
+              if (!svg) return;
+              void import("./lib/sketch-mermaid")
+                .then(({ sketchMermaid }) => {
+                  if (!cancelled && host.contains(svg)) sketchMermaid(svg);
+                })
+                .catch(() => {
+                  // Keep the original diagram if the optional sketch chunk is unavailable.
+                });
+            },
             onError: fail,
           });
+          drawing = pele.mount(host, source, options());
+          // Changing the page font can change label widths without resizing the host.
+          if (page) {
+            observer = new MutationObserver(() =>
+              drawing?.update(source, options()),
+            );
+            observer.observe(page, {
+              attributeFilter: ["data-typeface", "data-size"],
+            });
+          }
         } catch (error) {
           if (!cancelled) fail(error);
         }
@@ -75,6 +100,7 @@ function MermaidDrawing({
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      observer?.disconnect();
       drawing?.destroy();
       host.replaceChildren();
     };
@@ -108,9 +134,12 @@ function MermaidCodeBlock({ editor, node }: NodeViewProps) {
   const showPreview = available && !showCode && !selectionInCode;
 
   return (
-    <NodeViewWrapper className="editor-mermaid-block">
+    <NodeViewWrapper
+      className="editor-mermaid-block"
+      data-preview={showPreview || undefined}
+    >
       <div contentEditable={false} className="editor-mermaid-header">
-        <span>Mermaid</span>
+        {!showPreview && <span>Mermaid</span>}
         {available && (
           <button
             type="button"
@@ -151,7 +180,11 @@ function MermaidCodeBlock({ editor, node }: NodeViewProps) {
                 aria-hidden
               />
             </Dialog.Trigger>
-            <Dialog.Portal>
+            <Dialog.Portal
+              container={editor.view.dom.closest<HTMLElement>(
+                "[data-typeface]",
+              )}
+            >
               <Dialog.Backdrop className="editor-mermaid-backdrop" />
               <Dialog.Popup className="editor-mermaid-dialog">
                 <div className="editor-mermaid-header">

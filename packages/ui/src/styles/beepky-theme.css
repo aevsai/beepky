@@ -14,9 +14,9 @@
 
   /* Typography */
   --font-body:
-    "Inter", system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text",
+    Geist, system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text",
     "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", "Fira Code", "Courier New", monospace;
+  --font-mono: "Geist Mono", ui-monospace, Menlo, monospace;
   --type-badge-size: 9px;
   --type-badge-line: 14px;
   --type-meta-size: 11px;
