@@ -1063,6 +1063,51 @@ impl FolderStore {
         })
         .await
     }
+    pub async fn move_folder_file(
+        &self,
+        id: String,
+        path: String,
+        folder: String,
+    ) -> io::Result<()> {
+        let store = self.clone();
+        run(move || {
+            // Pin one folder grant for both sides, never a loose-file grant.
+            let (_, root) = store.authorized(&id, None)?;
+            #[cfg(unix)]
+            let destination = root.try_clone()?;
+            #[cfg(windows)]
+            let destination = root.clone();
+            let (from, name) = Folder::open(root)?.parent(&path)?;
+            let to = Folder::open(destination)?.resolve(&folder)?;
+            if !crate::is_editor_file(name) || !to.allowed(name, false) {
+                return Err(io::Error::other("Invalid or ignored document"));
+            }
+            child(&from.dir, name, false)?;
+            #[cfg(unix)]
+            let result = rustix::fs::renameat_with(
+                &from.dir,
+                name,
+                &to.dir,
+                name,
+                rustix::fs::RenameFlags::NOREPLACE,
+            )
+            .map_err(io::Error::from);
+            #[cfg(windows)]
+            let result = path::move_at(&from.dir, &to.dir, name);
+            result.map_err(|error| {
+                if error.kind() == io::ErrorKind::AlreadyExists {
+                    io::Error::new(
+                        error.kind(),
+                        format!("{name} already exists in that folder."),
+                    )
+                } else {
+                    error
+                }
+            })
+        })
+        .await
+    }
+
     pub async fn save_folder_file(
         &self,
         id: String,

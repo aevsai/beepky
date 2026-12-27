@@ -96,6 +96,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             commands::set_git_trust,
             commands::file_git,
             commands::project_git,
+            commands::move_folder_file,
             commands::save_folder_file,
             commands::quit
         ])

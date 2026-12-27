@@ -15,11 +15,12 @@ use uuid::Uuid;
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileInformationByHandle,
-    MoveFileW, ReplaceFileW,
+    MoveFileExW, MoveFileW, ReplaceFileW,
 };
 
 // Keep every ancestor open without FILE_SHARE_DELETE so it cannot be renamed
 // or replaced with a junction between checking a grant and using it.
+#[derive(Clone)]
 pub(super) struct Directory {
     path: PathBuf,
     pins: Vec<Arc<File>>,
@@ -155,6 +156,16 @@ pub(super) fn status(dir: &Directory, name: &str) -> io::Result<Option<(bool, u6
 
 fn wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
+}
+
+pub(super) fn move_at(from: &Directory, to: &Directory, name: &str) -> io::Result<()> {
+    let source = wide(&child_path(from, name)?);
+    let destination = wide(&child_path(to, name)?);
+    // Both paths are pinned and NUL-terminated. No overwrite or copy/delete fallback.
+    if unsafe { MoveFileExW(source.as_ptr(), destination.as_ptr(), 0) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 pub(super) fn write_at(

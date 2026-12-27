@@ -279,6 +279,38 @@ export function useWorkspace(
     workspace,
     update,
     remember,
+    moved(source: Target, target: Target) {
+      const before = pageKey(source);
+      const after = pageKey(target);
+      set((current) => {
+        function rebind<T extends Target>(items: T[]) {
+          if (!items.some((item) => pageKey(item) === before)) return items;
+          return items
+            .filter((item) => pageKey(item) !== after)
+            .map((item) =>
+              pageKey(item) === before ? { ...item, ...target } : item,
+            );
+        }
+        const pageStyles = { ...current.pageStyles };
+        if (pageStyles[before]) {
+          pageStyles[after] = pageStyles[before];
+          delete pageStyles[before];
+        }
+        const books = current.books.map((book) => {
+          if (book.id !== source.root.id || book.page !== source.path)
+            return book;
+          const inside = !book.path || target.path.startsWith(`${book.path}/`);
+          return { ...book, page: inside ? target.path : "" };
+        });
+        return {
+          ...current,
+          pins: rebind(current.pins),
+          recent: rebind(current.recent),
+          books,
+          pageStyles,
+        };
+      });
+    },
     readingPosition(file: Target) {
       const key = pageKey(file);
       return {
@@ -1115,7 +1147,7 @@ export function useBook(
         (entry) => !entry.directory && entry.path === page,
       );
       const target =
-        available || pages.truncated
+        available || (pages.truncated && page)
           ? page
           : orderedEntries(listing, true).find((entry) => !entry.directory)
               ?.path;
@@ -1278,6 +1310,7 @@ type Navigation = {
   docs: boolean;
   hideEmpty: boolean;
   open: (target: OpenTarget) => void;
+  drag?: (event: React.PointerEvent<HTMLElement>, file: Target) => void;
   revision: number;
 };
 
@@ -1373,6 +1406,7 @@ function Directory({
             ref={selected ? active : undefined}
             aria-current={selected ? "page" : undefined}
             title={fullPath(target)}
+            onPointerDown={(event) => nav.drag?.(event, target)}
             onClick={() => nav.open({ ...target, listing })}
           >
             <FileIcon file={target} nav={nav}>
@@ -1743,7 +1777,11 @@ function Branch({
       !nav.docs && (expanded ? <FolderOpen /> : <Folder />)
     );
   const header = (
-    <div className="md-row md-folder">
+    <div
+      className="md-row md-folder"
+      data-root={nav.drag && root.id}
+      data-folder={nav.drag && path}
+    >
       {icon}
       <button
         ref={row}
@@ -2686,6 +2724,10 @@ export function Sidebar({
               aria-current={
                 nav.current === source.key(file) ? "page" : undefined
               }
+              onPointerDown={(event) => {
+                if (workspace.locations.some(({ id }) => id === file.root.id))
+                  nav.drag?.(event, file);
+              }}
               onClick={() => nav.open(file)}
             >
               <FileIcon file={file} nav={nav}>

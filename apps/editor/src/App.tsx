@@ -52,6 +52,7 @@ import {
 } from "./Versions";
 import { ShareDialog, useSharedDraft } from "./SharedDraft";
 import { useEditorActions } from "./navigation-shortcuts";
+import { inFolder, useFileDrops, type DropPoint } from "./file-drag";
 import { useUpdater } from "./useUpdater";
 import { desktopWelcome, useWelcomeNote } from "./welcome";
 import guide from "../../../docs/editor.md?raw";
@@ -83,7 +84,10 @@ import {
   type Target,
 } from "./Workspace";
 
-type IncomingItem = Target | { location: Location } | { error: string };
+type IncomingItem =
+  | (Target & { position?: DropPoint })
+  | { location: Location }
+  | { error: string };
 type FileData = { content: string; version: string };
 type Document = Target & FileData & { bookPath?: string };
 
@@ -97,6 +101,7 @@ export function App() {
     update,
     disclosure,
     remember,
+    moved,
     readingPosition,
     isPinned,
     togglePin,
@@ -274,7 +279,9 @@ export function App() {
   }
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
-  const incoming = useRef<IncomingItem[]>([]);
+  const incoming = useRef<(IncomingItem | { copy: Target; folder: Target })[]>(
+    [],
+  );
   const [origin, setOrigin] = useState<{ beside: Target; name?: string }>();
   const [saving, setSaving] = useState(false);
   const dirty =
@@ -334,10 +341,13 @@ export function App() {
     path: string;
     reload: boolean;
   }>();
-  const changed = useEffectEvent((rootId: string) => {
+  function refreshLocation(rootId: string) {
     setLocationRevisions((old) =>
       new Map(old).set(rootId, (old.get(rootId) ?? 0) + 1),
     );
+  }
+  const changed = useEffectEvent((rootId: string) => {
+    refreshLocation(rootId);
     if (current && rootId === id) setDiskCheck({ path: current, reload: true });
   });
   // Fall back to focus checks for unavailable watches and cloud providers that miss events.
@@ -997,6 +1007,45 @@ export function App() {
     });
   }
 
+  function revealDrop(folder: Target) {
+    setReveal(folder);
+    showSidebar(true);
+    refreshLocation(folder.root.id);
+    const team = teams.find((item) => item.id === folder.root.id);
+    if (team) refreshProject(team);
+  }
+
+  const drops = useFileDrops(locations, (source, folder) => {
+    if (gitBlocked || pending.current) return;
+    void run(async () => {
+      const before = fullPath(source);
+      if (current === before && reviewing)
+        throw Error(
+          "Finish reviewing assistant changes before moving this file.",
+        );
+      const target = inFolder(source, folder);
+      const after = fullPath(target);
+      await invoke("move_folder_file", {
+        id: source.root.id,
+        path: source.path,
+        folder: folder.path,
+      });
+      if (file && current === before) {
+        setFile({ ...file, ...target, bookPath: undefined });
+        setJustSaved(after);
+      }
+      if (origin && fullPath(origin.beside) === before)
+        setOrigin({ ...origin, beside: target });
+      if (git?.root?.id === source.root.id) setGit(undefined);
+      attachNotes(before, after);
+      moved(source, target);
+      revealDrop(folder);
+      setShared(
+        `Moved ${basename(source.path)} to ${folder.path || basename(folder.root.path)}`,
+      );
+    });
+  });
+
   // Finder and native drops can arrive while a picker or save is running.
   const openIncoming = useEffectEvent(() => {
     if (pending.current || gitBlocked || !incoming.current.length) return;
@@ -1007,6 +1056,30 @@ export function App() {
       );
       const files = items.filter((item) => "root" in item);
       if (folders.length) addLocations(folders);
+      const copied = new Map<string, Target>();
+      const errors: string[] = [];
+      for (const item of items) {
+        if ("error" in item) errors.push(item.error);
+        if (!("copy" in item)) continue;
+        const { copy, folder } = item;
+        try {
+          const { content } = await readFile(copy);
+          const { root, path } = inFolder(copy, folder);
+          await invoke("save_folder_file", {
+            id: root.id,
+            path,
+            content,
+            version: null,
+          });
+          copied.set(root.id, folder);
+        } catch (cause) {
+          errors.push(`Couldn’t copy ${copy.path}. ${String(cause)}`);
+        }
+      }
+      for (const folder of copied.values()) {
+        revealDrop(folder);
+        setShared(`Copied to ${folder.path || basename(folder.root.path)}`);
+      }
       if (files.length) await open(files[0]);
       if (files.length > 1) {
         const paths = new Set(files.map(fullPath));
@@ -1018,8 +1091,7 @@ export function App() {
           ].slice(0, 10),
         });
       }
-      const failure = items.find((item) => "error" in item);
-      if (failure) setError(failure.error);
+      if (errors.length) setError(errors.join(" "));
     });
   });
 
@@ -1107,7 +1179,16 @@ export function App() {
           .then((files) => {
             if (launching.current && !files.length) openToday();
             launching.current = false;
-            incoming.current.push(...files);
+            for (const item of files) {
+              if (!("root" in item)) incoming.current.push(item);
+              else {
+                const { root, path, position } = item;
+                const folder = position && drops.destination(position);
+                incoming.current.push(
+                  folder ? { copy: { root, path }, folder } : { root, path },
+                );
+              }
+            }
             openIncoming();
           })
           .catch((cause) => setError(String(cause)));
@@ -1307,6 +1388,7 @@ export function App() {
               reveal,
               clearReveal: () => setReveal(undefined),
               reconnect: (root) => void run(() => addLocation(root)),
+              drag: drops.start,
               team: tree,
               history: activity,
               toggleChanges: () =>

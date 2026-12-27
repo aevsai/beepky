@@ -175,7 +175,7 @@ pub async fn incoming_files(
 ) -> Result<Vec<Value>, String> {
     let files = incoming.take()?;
     let mut targets = Vec::new();
-    for path in files {
+    for (path, position) in files {
         let target = if path.is_dir() {
             // A whole folder grants more access than opening a single document.
             if !app
@@ -194,7 +194,12 @@ pub async fn incoming_files(
                 .await
                 .map(|location| json!({"location": location}))
         } else {
-            file_target(&store, path).await
+            file_target(&store, path).await.map(|mut file| {
+                if let Some(point) = position {
+                    file["position"] = json!(point);
+                }
+                file
+            })
         };
         // One unsupported drop must not swallow the rest of the batch.
         targets.push(target.unwrap_or_else(|error| json!({"error": error})));
@@ -373,6 +378,19 @@ pub async fn read_image(
         .read_image(id, path)
         .await
         .map(tauri::ipc::Response::new)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn move_folder_file(
+    store: State<'_, FolderStore>,
+    id: String,
+    path: String,
+    folder: String,
+) -> Result<(), String> {
+    store
+        .move_folder_file(id, path, folder)
+        .await
         .map_err(|e| e.to_string())
 }
 

@@ -530,6 +530,43 @@ textarea,
 .md-locations .md-folder:active {
   background: var(--selected);
 }
+.md-app .md-locations .md-location-card:has([data-drop]),
+.md-app .md-locations .md-branch .md-folder[data-drop] {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+  background: var(--sidebar-item-selected);
+  color: var(--sidebar-item-selected-foreground);
+}
+.md-folder[data-drop]::after {
+  content: attr(data-drop);
+  position: absolute;
+  right: 4px;
+  z-index: 2;
+  pointer-events: none;
+  background: var(--surface-2);
+  color: var(--foreground);
+  border-radius: 4px;
+  padding: 2px 6px;
+  white-space: nowrap;
+  font-size: var(--type-meta-size);
+}
+.md-file-drag {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 1000;
+  pointer-events: none;
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--foreground);
+  box-shadow: 0 3px 12px #0002;
+  font-size: var(--type-body-size);
+}
 .md-locations .md-folder:has(> [data-nav-item]:focus-visible) {
   outline: 2px solid var(--ring);
   outline-offset: -2px;

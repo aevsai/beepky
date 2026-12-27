@@ -70,7 +70,7 @@ async fn incoming_documents(
     locations: tauri::State<'_, tauri::plugin::PluginHandle<tauri::Wry>>,
 ) -> Result<Value, String> {
     // Only the OS event queue supplies these paths, never the WebView.
-    let paths = incoming.take()?;
+    let paths: Vec<_> = incoming.take()?.into_iter().map(|(path, _)| path).collect();
     if paths.is_empty() {
         return Ok(json!({"files":[], "errors":[]}));
     }

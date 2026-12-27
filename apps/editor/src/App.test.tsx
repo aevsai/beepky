@@ -40,6 +40,7 @@ const { invoke, updateMenu } = vi.hoisted(() => ({
   updateMenu: vi.fn().mockResolvedValue(undefined),
 }));
 let menu: (event: { payload: string }) => void;
+const dragEvents = new Map<string, (event: { payload: unknown }) => void>();
 vi.mock("@tauri-apps/api/app", () => ({ getVersion: vi.fn() }));
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({
@@ -55,9 +56,10 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: async (_: string, handler: typeof menu) => {
-    menu = handler;
-    return () => {};
+  listen: async (name: string, handler: typeof menu) => {
+    if (name === "editor-action") menu = handler;
+    else dragEvents.set(name, handler as (event: { payload: unknown }) => void);
+    return () => dragEvents.delete(name);
   },
 }));
 beforeEach(() => {
@@ -98,6 +100,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  Reflect.deleteProperty(document, "elementFromPoint");
   vi.unstubAllGlobals();
 });
 
@@ -5878,6 +5881,141 @@ test("desktop drops open files, add locations and temporarily fold the other roo
   await act(async () => menu({ payload: "incoming" }));
   expect(confirm).toHaveBeenCalledOnce();
   expect(screen.getByDisplayValue("Keep my edits")).toBeTruthy();
+});
+
+test("a sidebar move keeps the dirty draft, pin and next save on the new path", async () => {
+  const root = { id: "one", path: "/one" };
+  const file = { root, path: "a.md" };
+  const folder = "docs/guide";
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({
+      sidebar: true,
+      locations: [root, { id: "two", path: "/two" }],
+      pins: [file],
+    }),
+  );
+  let path = file.path;
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [file];
+    if (cmd === "git_repositories") return [];
+    if (cmd === "folder_files") {
+      const request = args as { path: string; read: boolean };
+      if (request.read) return { content: "# Original", version: "1" };
+      return {
+        entries: [
+          ...(!request.path
+            ? [{ path: "docs", compactPath: folder, directory: true }]
+            : []),
+          ...((path === file.path ? !request.path : request.path === folder)
+            ? [{ path }]
+            : []),
+        ],
+      };
+    }
+    if (cmd === "move_folder_file") path = `${folder}/a.md`;
+    if (cmd === "save_folder_file") return { version: "2" };
+  });
+  render(<App />);
+  await screen.findByText("Original");
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "Unsaved" },
+  });
+  const tree = screen.getByLabelText("Locations");
+  const source = tree.querySelector<HTMLElement>(
+    '.md-branch [title="/one/a.md"]',
+  )!;
+  const destination = within(tree).getByTitle("/one/docs/guide");
+  const row = destination.parentElement!;
+  fireEvent.click(within(tree).getByText("Other locations"));
+  const hit = vi.fn(() => within(tree).getByTitle("/two"));
+  document.elementFromPoint = hit;
+  tree.setPointerCapture = vi.fn();
+  const down = { pointerId: 1, clientX: 20, clientY: 40, button: 0 };
+  const over = { ...down, clientY: 90 };
+  fireEvent.pointerDown(source, down);
+  fireEvent.pointerMove(tree, over);
+  fireEvent.pointerUp(tree, over);
+  expect(invoke).not.toHaveBeenCalledWith(
+    "move_folder_file",
+    expect.anything(),
+  );
+  hit.mockReturnValue(destination);
+  fireEvent.pointerDown(source, down);
+  fireEvent.pointerMove(tree, over);
+  expect(row.dataset.drop).toBe("Move here");
+  fireEvent.keyDown(window, { key: "Escape" });
+  fireEvent.pointerUp(tree, over);
+  expect(row.dataset.drop).toBeUndefined();
+  expect(invoke).not.toHaveBeenCalledWith(
+    "move_folder_file",
+    expect.anything(),
+  );
+  fireEvent.pointerDown(source, down);
+  fireEvent.pointerMove(tree, over);
+  await act(async () => fireEvent.pointerUp(tree, over));
+  expect(invoke).toHaveBeenCalledWith("move_folder_file", {
+    id: root.id,
+    path: "a.md",
+    folder,
+  });
+  expect(within(tree).getAllByTitle("/one/docs/guide/a.md")).toHaveLength(2);
+  expect(JSON.parse(localStorage.getItem("workspace")!).recent[0].path).toBe(
+    path,
+  );
+  expect(screen.getByDisplayValue("Unsaved")).toBeTruthy();
+  await act(async () => menu({ payload: "save" }));
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: root.id,
+    path,
+    content: "Unsaved",
+    version: "1",
+  });
+});
+
+test("native drops copy into the exact hovered location, not the editor or another root", async () => {
+  const one = { id: "one", path: "/one" };
+  const two = { id: "two", path: "/two" };
+  const position = { x: 65, y: 120 };
+  const loose = { root: { id: "os", path: "/os" }, path: "from.md" };
+  let batch: unknown[] = [];
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ sidebar: true, locations: [one, two] }),
+  );
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return batch.splice(0);
+    if (cmd === "git_repositories") return [];
+    if (cmd === "folder_files")
+      return (args as { read: boolean }).read
+        ? { content: "# Dropped", version: "1" }
+        : { entries: [] };
+  });
+  await act(async () => {
+    render(<App />);
+  });
+  const destination = screen.getByTitle("/two");
+  const hit = vi.fn(() => destination);
+  document.elementFromPoint = hit;
+  const payload = { position, paths: ["/os/from.md"] };
+  dragEvents.get("tauri://drag-enter")!({ payload });
+  expect(destination.parentElement!.dataset.drop).toBe("Copy here");
+  dragEvents.get("tauri://drag-drop")!({ payload });
+  hit.mockReturnValue(screen.getByTitle("/one"));
+  batch = [{ ...loose, position }];
+  await act(async () => menu({ payload: "incoming" }));
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: two.id,
+    path: "from.md",
+    content: "# Dropped",
+    version: null,
+  });
+  expect(screen.queryByText("Dropped")).toBeNull();
+  expect(destination.parentElement!.dataset.drop).toBeUndefined();
+  batch = [loose];
+  await act(async () => menu({ payload: "incoming" }));
+  await screen.findByText("Dropped");
 });
 
 test("sidebar disclosures survive navigation, hiding, parent collapse and restart", async () => {

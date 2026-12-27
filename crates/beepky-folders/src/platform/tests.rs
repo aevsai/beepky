@@ -168,6 +168,45 @@ async fn wiki_pages_prefer_siblings_then_the_nearest_matching_subtree() -> io::R
 }
 
 #[tokio::test]
+async fn moves_stay_inside_a_folder_grant_and_never_replace_a_file() -> io::Result<()> {
+    let base = std::env::temp_dir()
+        .canonicalize()?
+        .join(Uuid::new_v4().to_string());
+    let docs = base.join("docs");
+    fs::create_dir_all(docs.join("a/b"))?;
+    fs::write(docs.join("note.md"), "original")?;
+    fs::write(docs.join("a/note.md"), "existing")?;
+    fs::write(docs.join("a/b/.gitignore"), "note.md\n")?;
+    let store = FolderStore::new(base.join("grants"));
+    let id = display_path(&docs);
+    store.register(&id)?;
+    let loose = store.remember_file(docs.join("note.md")).await?;
+    let attempt =
+        |id: &str, folder: &str| store.move_folder_file(id.into(), "note.md".into(), folder.into());
+    assert!(attempt(loose["id"].as_str().unwrap(), "a").await.is_err());
+    assert_eq!(
+        attempt(&id, "a").await.unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    assert!(attempt(&id, "..").await.is_err());
+    assert!(attempt(&id, "a/b").await.is_err());
+    #[cfg(unix)]
+    {
+        symlink(&base, docs.join("link"))?;
+        assert!(attempt(&id, "link").await.is_err());
+    }
+    assert_eq!(fs::read_to_string(docs.join("a/note.md"))?, "existing");
+    fs::remove_file(docs.join("a/b/.gitignore"))?;
+    attempt(&id, "a/b").await?;
+    assert!(!docs.join("note.md").exists());
+    store
+        .move_folder_file(id, "a/b/note.md".into(), String::new())
+        .await?;
+    assert_eq!(fs::read_to_string(docs.join("note.md"))?, "original");
+    fs::remove_dir_all(base)
+}
+
+#[tokio::test]
 async fn loose_file_never_authorizes_its_parent_or_siblings() -> io::Result<()> {
     let root = std::env::temp_dir()
         .canonicalize()?
