@@ -18,7 +18,7 @@ body:has(.md-mobile) :is(button, summary) {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
 }
-.md-mobile :is(.md-library, .md-comments) {
+.md-mobile .md-comments {
   overscroll-behavior: none;
 }
 .md-app.md-mobile {
@@ -36,76 +36,8 @@ body:has(.md-mobile) :is(button, summary) {
   position: relative;
   flex: 1;
   min-height: 0;
-  --library: var(--drag-width, var(--library-width));
+  transform-origin: top left;
 }
-.md-mobile .md-library {
-  flex: none;
-  width: var(--library);
-  color: inherit;
-  background: var(--sidebar);
-  padding: 0 8px 16px;
-  border: 0;
-  border-right: 1px solid var(--border);
-  overflow: auto;
-  scroll-padding-top: 68px;
-}
-.md-mobile dialog.md-library {
-  margin: 0;
-  max-height: none;
-  height: 100dvh;
-  width: 100%;
-  max-width: none;
-  border: none;
-  padding: 0 calc(12px + var(--right)) calc(16px + var(--bottom))
-    calc(12px + var(--left));
-  scroll-padding-top: calc(68px + var(--top));
-}
-.md-library > header {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--sidebar);
-}
-.md-library-tools {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding-block: 12px;
-  container-type: inline-size;
-}
-dialog.md-library .md-library-tools {
-  padding-top: calc(12px + var(--top));
-}
-.md-library-tools strong {
-  padding-left: 8px;
-  font-size: 17px;
-}
-@container (width < 268px) {
-  .md-library-tools strong {
-    display: none;
-  }
-}
-.md-library-tools > div {
-  display: flex;
-  margin-left: auto;
-}
-.md-mobile .md-library-tools button[aria-label] {
-  flex: 0 0 44px;
-  min-width: 44px;
-  height: 44px;
-  border-radius: 50%;
-}
-.md-library-tools span,
-.md-library .md-group button span {
-  display: none;
-}
-.md-library h2 {
-  font: 500 13px/1.5 var(--font-body);
-  color: var(--muted-foreground);
-  margin: 20px 8px 4px;
-}
-.md-mobile .md-library > button,
-.md-mobile .md-library .md-locations > .md-sidebar-scroll > button,
 .md-mobile.md-app .md-page [popover] button {
   justify-content: flex-start;
   gap: 8px;
@@ -114,81 +46,23 @@ dialog.md-library .md-library-tools {
   padding: 0 8px;
   border-radius: 9px;
 }
-.md-mobile .md-library .md-locations > .md-sidebar-scroll > button {
-  white-space: normal;
-  text-align: left;
-  height: auto;
-}
-.md-mobile .md-library .md-locations .md-folder button[data-nav-item] {
-  height: auto;
-  padding-inline: 8px;
-}
-.md-mobile .md-library .md-folder > button[data-nav-item] > span,
-.md-library .md-folder-error {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.md-library .md-locations {
-  display: block;
-  container-type: inline-size;
-  margin: 0;
-  padding: 0;
-  border: none;
-}
-.md-library .md-locations .md-sidebar-scroll {
-  max-height: none;
-  overflow: visible;
-}
-.md-app.md-mobile .md-library .md-locations[data-docs] button:has(> span),
-.md-mobile
-  .md-library
-  :is(.md-locations, .md-docs)
-  :is(button, summary, .md-group) {
-  min-height: 44px;
-}
-.md-mobile .md-library :is(.md-folder, .md-group) button[aria-label] {
-  min-width: 44px;
-  opacity: 1;
-}
-.md-mobile .md-library .md-locations .md-group button {
-  width: 44px;
-  margin: 0;
-}
-.md-mobile .md-library .md-locations .md-group {
-  height: auto;
-  flex-wrap: wrap;
-  gap: 0;
-}
-@container (width < 254px) {
-  .md-mobile .md-library .md-locations .md-group > span {
-    flex-basis: 100%;
-  }
-  .md-mobile .md-library .md-locations .md-group {
-    padding-inline: 0;
-  }
-}
-.md-mobile .md-library .md-location-card .md-location-icon :is(svg, img, span) {
-  width: 20px;
-  height: 20px;
-  font-size: 18px;
-}
-.md-library .md-docs {
+.md-go-list .md-docs {
   position: static;
   width: auto;
   max-height: 44dvh;
   margin-bottom: 12px;
   border-bottom: 1px solid var(--border);
 }
-.md-library .md-docs > button {
+.md-go-list .md-docs > button {
   display: none;
 }
-.md-mobile .md-library .md-docs nav {
+.md-mobile .md-go-list .md-docs nav {
   display: block;
 }
-.md-library .md-docs h2 {
+.md-go-list .md-docs h2 {
   margin: 0;
 }
-.md-mobile .md-library .md-docs nav button {
+.md-mobile .md-go-list .md-docs nav button {
   display: flex;
   width: 100%;
   min-width: 0;
@@ -199,37 +73,9 @@ dialog.md-library .md-library-tools {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.md-mobile .md-library .md-docs nav button[aria-label] {
+.md-mobile .md-go-list .md-docs nav button[aria-label] {
   width: 44px;
   flex: none;
-}
-.md-mobile
-  .md-library
-  :is(.md-docs, .md-locations[data-docs="true"])
-  button
-  span:not([aria-hidden]) {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.md-mobile .md-library .md-locations .md-folder .md-location-icon span {
-  flex: none;
-}
-.md-library > button small {
-  max-width: 42%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.md-mobile
-  :is(.md-library, #mobile-pages)
-  button
-  > :is(img, span[aria-hidden]) {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  object-fit: contain;
-  border-radius: 4px;
-  font-size: 16px;
-  line-height: 18px;
 }
 .md-mobile .md-settings {
   inset: var(--top) var(--right) var(--bottom) var(--left);
@@ -298,39 +144,13 @@ dialog.md-library .md-library-tools {
   ) {
   --type-body-size: 16px;
 }
-.md-mobile :is(.md-library, [popover]) button[aria-current] {
+.md-mobile :is(.md-docs, [popover]) button[aria-current] {
   background: var(--sidebar-item-selected);
   color: var(--sidebar-item-selected-foreground);
 }
-.md-mobile :is(.md-library, [popover]) small {
+.md-mobile :is(.md-go-list, [popover]) small {
   color: var(--muted-foreground);
   margin-left: auto;
-}
-.md-mobile .md-divider {
-  left: calc(var(--library) - 22px);
-  width: 44px;
-  height: 100px;
-  top: 50%;
-  transform: translateY(-50%);
-  border-radius: 14px;
-}
-.md-mobile .md-divider::before {
-  position: absolute;
-  content: "";
-  inset: 22px 19px;
-  border-radius: 8px;
-  background: var(--muted-foreground);
-  box-shadow: 0 0 0 3px var(--sidebar);
-}
-.md-mobile .md-divider:is(:active, :focus-visible)::before {
-  background: var(--foreground);
-}
-.md-mobile .md-divider:focus-visible {
-  outline: 2px solid var(--ring);
-}
-
-.md-editor-view:not([hidden]) {
-  display: contents;
 }
 .md-mobile.md-app .md-page > header {
   order: 1;
@@ -340,12 +160,33 @@ dialog.md-library .md-library-tools {
   background: transparent;
   z-index: 1;
 }
+/* Let the page scroll behind the controls and home indicator. Keep the
+   keyboard toolbar in flow so the editing viewport ends above it. */
+html:not([data-keyboard]) .md-mobile .md-page:has(> header .md-mobile-bar) {
+  position: relative;
+  height: calc(100% + var(--bottom));
+  --bar-clearance: calc(84px + var(--bottom));
+}
+html:not([data-keyboard]) .md-mobile .md-page > header:has(.md-mobile-bar) {
+  position: absolute;
+  inset: auto 0 var(--bottom);
+  pointer-events: none;
+}
+.md-mobile .md-page header :is(.md-bubble, [popover]) {
+  pointer-events: auto;
+}
+.md-mobile
+  .md-page
+  :is(.md-prose, textarea, .md-source-match, .md-folder-contents) {
+  padding-bottom: max(25vh, var(--bar-clearance, 0px));
+  scroll-padding-bottom: var(--bar-clearance, 16px);
+}
 .md-mobile-bar {
   display: flex;
   width: min(100%, 560px);
   gap: 9px;
   align-items: center;
-  /* Anchor to the bottom so the header can release space without moving the bar. */
+  /* Keep the controls anchored as the bar contracts while reading. */
   align-self: flex-end;
   transform: translateY(-14px);
 }
@@ -383,7 +224,7 @@ dialog.md-library .md-library-tools {
   max-width: 440px;
 }
 [data-keyboard] body:has(.md-mobile),
-body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
+body:has(.md-mobile .md-page[data-reading]) {
   --bar-height: 52px;
 }
 [data-keyboard] .md-mobile .md-page :is(.md-prose, textarea, .md-source-match) {
@@ -398,9 +239,7 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
     padding-block: 0;
   }
 }
-.md-mobile
-  :is(.md-library, .md-page header, [popover], .md-go-list, .md-folder-contents)
-  svg {
+.md-mobile :is(.md-page header, [popover], .md-go-list) svg {
   width: 18px;
   height: 18px;
 }
@@ -438,8 +277,12 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
     backdrop-filter: none;
   }
 }
-.md-mobile-path {
+.md-mobile .md-mobile-bar > button:disabled {
+  color: var(--muted-foreground);
+}
+.md-mobile .md-mobile-path {
   display: flex;
+  height: 48px;
   flex: 1;
   min-width: 0;
   align-items: center;
@@ -452,7 +295,7 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
 }
 .md-mobile .md-page .md-mobile-path .md-mobile-name {
   flex: 1;
-  padding-inline: 4px;
+  padding-inline: 12px 0;
   font-size: 14px;
 }
 .md-mobile-name :is(.md-parent-name, [aria-hidden="true"]:not(svg)) {
@@ -461,7 +304,7 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
 .md-mobile-name .md-parent-name {
   max-width: 38%;
 }
-.md-mobile :is(.md-library, [popover]) button span,
+.md-mobile [popover] button span,
 .md-mobile .md-mobile-name span {
   white-space: nowrap;
   overflow: hidden;
@@ -489,13 +332,10 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
   max-width: calc(100vw - var(--left) - var(--right) - 16px);
   max-height: calc(100dvh - var(--top) - var(--bottom) - 84px);
 }
-.md-mobile .md-page :is(#mobile-pages, #mobile-icons) {
-  left: calc(var(--left) + var(--panel, 0px));
+.md-mobile .md-page #mobile-icons {
+  left: var(--left);
   margin-inline: auto;
   width: min(290px, 90cqi);
-}
-.md-mobile-frame:has(aside.md-library) {
-  --panel: var(--library);
 }
 .md-mobile [data-spacing] {
   /* A location’s Auto accent must not inherit the open note’s icon color. */
@@ -508,50 +348,145 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
 .md-mobile [data-spacing="Spacious"] {
   --row-gap: 4px;
 }
-.md-mobile .md-locations [data-typeface] [data-nav-item],
 .md-mobile .md-mobile-path[data-typeface] .md-mobile-name,
-.md-go-list nav,
+.md-go-tools[data-typeface] :is(h3, .md-go-up),
 .md-go-location,
 .md-folder-contents {
   font-family: var(--writing-font);
 }
-.md-mobile .md-locations [data-spacing] button[data-nav-item] {
-  min-height: calc(48px + var(--row-gap));
-}
-.md-go-location,
-.md-folder-title {
+.md-go-tools {
   display: flex;
-  gap: 8px;
   align-items: center;
-  border-radius: 10px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-2);
+  padding-block: 4px;
+  margin-right: -8px;
+  border-bottom: 1px solid var(--border);
 }
-.md-go-location {
-  padding-inline: 8px;
-  margin-block: 4px;
+.md-mobile .md-go-tools > button {
+  color: var(--status-info-fg);
 }
-.md-folder-title h1 {
+.md-mobile .md-go-tools > button svg {
+  width: 21px;
+  height: 21px;
+}
+.md-mobile .md-go-tools .md-go-up {
+  flex: 0 0 88px;
+  justify-content: flex-start;
+  padding: 0;
+  gap: 2px;
+  margin-left: -6px;
+  font-size: 15px;
+}
+.md-go-up span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.md-go-up + h3 {
+  text-align: center;
+}
+.md-go-list .md-go-tools h3 {
   flex: 1;
-  line-height: 1.15;
-}
-.md-mobile.md-app button.md-style-button {
-  flex: none;
-  width: auto;
-  min-height: 44px;
-  margin: 0 0 0 auto;
-  padding-inline: 8px;
-  gap: 6px;
-  font: 500 14px/1 var(--font-body);
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
   color: var(--foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.md-mobile .md-style-button svg {
-  width: 17px;
-  height: 17px;
+.md-mobile .md-go-list summary {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  padding: 0;
+  font-size: 16px;
+  font-weight: 600;
 }
-.md-mobile
-  :is(.md-location-card, .md-go-location, .md-browser)[data-accent]
-  .md-style-button
-  svg {
-  color: color-mix(in srgb, var(--link-accent) 65%, var(--foreground));
+.md-go-list summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid var(--muted-foreground);
+  border-width: 0 1.5px 1.5px 0;
+  margin-inline-end: 6px;
+  transform: rotate(-45deg);
+}
+.md-go-list details[open] > summary::after {
+  transform: rotate(45deg);
+}
+.md-go-list summary::-webkit-details-marker {
+  display: none;
+}
+.md-go-list > details {
+  border-top: 1px solid var(--border);
+}
+.md-mobile .md-go-menu summary {
+  padding-inline: 10px;
+  font-weight: 500;
+  min-height: 44px;
+}
+.md-go-root small {
+  display: block;
+  font-size: 12px;
+}
+.md-go-list button small {
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.md-go-list .md-go-root small {
+  max-width: 100%;
+  margin: 0;
+}
+.md-mobile .md-go-menu {
+  position: fixed;
+  inset: auto;
+  top: max(
+    calc(var(--top) + 8px),
+    min(var(--anchor-bottom), 100dvh - var(--bottom) - 320px)
+  );
+  margin: 0;
+  width: min(248px, 100vw - var(--left) - var(--right) - 72px);
+  max-height: min(312px, 100dvh - var(--top) - var(--bottom) - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--surface-2);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  border-radius: 16px;
+  padding: 5px;
+}
+.md-mobile .md-go-menu button {
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  gap: 10px;
+  padding: 8px 10px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.md-go-menu strong {
+  display: block;
+  padding: 8px 10px 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.md-go-menu hr {
+  margin: 4px 8px;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.md-go-menu button[aria-pressed="true"] svg:last-child {
+  margin-left: auto;
+  color: var(--status-info-fg);
 }
 .md-mobile .md-location-style h2 {
   flex: 1;
@@ -562,53 +497,224 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
 .md-location-style .md-options {
   margin-block: 12px 4px;
 }
-.md-mobile .md-folder-contents {
-  min-height: 0;
-  flex: 1;
-  overflow: auto;
-  padding: 12px 20px;
+/* Compact screens zoom the live page into the active card. */
+@media (width < 660px), (height < 540px) {
+  .md-mobile[data-overview] {
+    background: color-mix(in srgb, var(--foreground) 7%, var(--background));
+  }
+  .md-mobile[data-overview] .md-mobile-frame {
+    transform: var(--preview-transform, none);
+    background: var(--background);
+    border-radius: 32px;
+    overflow: hidden;
+    box-shadow:
+      0 0 0 2px var(--border),
+      var(--shadow-lg);
+  }
+  .md-mobile[data-overview] .md-mobile-bar {
+    visibility: hidden;
+  }
+  .md-go-preview[aria-current] .md-go-thumbnail > span {
+    display: none;
+  }
 }
-.md-folder-contents h1 {
-  font-size: 30px;
-  letter-spacing: -0.03em;
-  overflow-wrap: anywhere;
-}
-.md-mobile .md-search-dialog[data-go] {
-  top: auto;
-  margin: 0 auto;
-  border-radius: 24px 24px 0 0;
-  height: fit-content;
-  max-width: 100%;
-  width: min(520px, calc(100vw - var(--left) - var(--right)));
-}
-.md-mobile [data-go] .md-search-panel {
-  padding: 10px 14px 14px;
-  max-height: calc(100dvh - var(--top) - var(--bottom) - 20px);
+.md-mobile .md-search-dialog[data-go][open] {
+  display: grid;
+  --scale: 0.34;
+  grid-template: calc(100% * var(--scale) + 60px) minmax(0, 1fr) / minmax(
+      0,
+      1fr
+    );
+  width: auto;
   height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
-.md-mobile [data-go] .md-search-results {
-  flex: auto;
+.md-mobile [data-go]::backdrop {
+  background: transparent;
 }
-.md-mobile [data-go] .md-search-input {
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--border);
+.md-go-pages {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+.md-mobile [data-go] .md-go-preview {
+  flex: 0 0 calc(100% * var(--scale));
+  height: 100%;
+  flex-direction: column;
+  gap: 0;
+  padding: 14px 0 0;
+  background: transparent;
+  scroll-snap-align: center;
+}
+.md-go-pages::before,
+.md-go-pages::after {
+  content: "";
+  flex: 1 0 0;
+}
+.md-go-thumbnail {
+  flex: 1;
+  width: 100%;
   border-radius: 12px;
-  flex: none;
+  overflow: hidden;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 400 max(6px, calc(18px * var(--scale)))/1.6 var(--font-body);
 }
-.md-go-title {
+.md-go-thumbnail > span {
+  display: block;
+  padding: 6%;
+}
+.md-go-thumbnail > span::first-line {
+  font-size: 1.55em;
+  font-weight: 650;
+}
+.md-go-preview:not([aria-current]) .md-go-thumbnail {
+  background: var(--background);
+  box-shadow: var(--shadow-md);
+}
+.md-go-preview[aria-current] .md-go-thumbnail {
+  box-shadow: 0 0 0 2px var(--status-info-fg);
+}
+.md-go-caption {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  font-size: 19px;
-  padding-left: 8px;
+  gap: 4px;
+  max-width: 100%;
+  flex: 0 0 46px;
+  font-size: 13px;
 }
-.md-mobile .md-go-title svg {
-  width: 18px;
-  height: 18px;
+.md-go-caption svg {
+  width: 15px;
+  height: 15px;
+}
+.md-go-caption small {
+  color: var(--status-info-fg);
+}
+.md-go-preview strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.md-mobile [data-go] .md-search-panel {
+  width: min(100% - 24px, 540px);
+  margin: 0 auto;
+  min-height: 0;
+  padding-bottom: 10px;
+  gap: 12px;
+}
+.md-mobile [data-go] .md-search-input {
+  margin: 0;
+  background: var(--surface-2);
+  border-radius: 24px;
+  box-shadow: var(--shadow-sm);
+}
+.md-mobile [data-go] .md-search-input button {
+  font-size: 15px;
+  color: var(--status-info-fg);
+}
+.md-mobile [data-go] .md-search-input:focus-within {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+.md-go-list,
+.md-mobile [data-go] .md-search-results:not([hidden]) {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 14px;
+  background: var(--surface-2);
+  border-radius: 20px;
 }
 .md-go-list {
-  overflow: auto;
-  padding-inline: 6px;
+  padding: 0 16px 6px;
+  scroll-padding-top: 54px;
+}
+@media (min-width: 600px) {
+  .md-mobile .md-search-dialog[data-go][open] {
+    --scale: 0.25;
+  }
+}
+@media (min-width: 1000px), (max-height: 500px) {
+  .md-mobile .md-search-dialog[data-go][open] {
+    --scale: 0.2;
+  }
+}
+@media (min-width: 660px) and (min-height: 540px) {
+  .md-mobile .md-search-dialog[data-go][open] {
+    --scale: 0.28;
+    width: 572px;
+    height: min(704px, 84dvh, 100dvh - var(--top) - var(--bottom) - 24px);
+    margin: auto auto 12px;
+    border-radius: 28px;
+    background: var(--surface-1);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+  }
+  .md-mobile [data-go]::backdrop {
+    background: rgb(0 0 0 / 24%);
+  }
+  .md-mobile [data-go]::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    left: calc(50% - 18px);
+    width: 36px;
+    height: 5px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--foreground) 24%, transparent);
+    pointer-events: none;
+  }
+  .md-mobile [data-go] .md-go-pages {
+    padding-top: 10px;
+  }
+  .md-go-preview[aria-current] .md-go-thumbnail {
+    background: var(--background);
+  }
+  .md-mobile [data-go] .md-search-panel {
+    padding-bottom: 16px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .md-mobile .md-search-dialog[data-go][open] {
+      transition:
+        translate 220ms cubic-bezier(0.23, 1, 0.32, 1),
+        opacity 150ms ease-out;
+      @starting-style {
+        translate: 0 40px;
+        opacity: 0;
+      }
+    }
+  }
+}
+[data-keyboard] .md-mobile .md-search-dialog[data-go][open] {
+  grid-template: minmax(0, 1fr) / 100%;
+  background: var(--surface-1);
+  padding-top: 8px;
+}
+[data-keyboard] .md-mobile [data-go] .md-search-panel {
+  height: 100%;
+  margin-block: 0;
+}
+[data-keyboard] .md-mobile [data-go]::before,
+[data-keyboard] .md-mobile [data-go] .md-go-pages {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .md-mobile-frame {
+    transition: transform 250ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .md-mobile [data-go][open] .md-search-panel {
+    transition: opacity 180ms ease-out;
+    @starting-style {
+      opacity: 0;
+    }
+  }
 }
 .md-mobile [data-go] .md-search-options[hidden] {
   display: none;
@@ -619,28 +725,19 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
   font-weight: 500;
   margin: 12px 0 2px;
 }
-.md-go-list nav {
-  display: flex;
-  overflow: auto;
-}
-.md-mobile .md-go-list nav button {
-  flex: none;
-  padding-inline: 2px;
-}
-.md-mobile .md-go-list nav button:not([aria-current]),
-.md-mobile .md-go-location button[aria-current] svg:last-child,
+.md-mobile .md-go-location .md-location-icon,
+.md-mobile .md-go-current > svg:first-child,
 .md-mobile .md-folder-contents button:has(> svg:last-child) > svg:first-child {
   color: var(--status-info-fg);
 }
-.md-go-list nav button[aria-current] {
-  font-weight: 600;
-}
-.md-go-list nav svg {
-  color: var(--muted-foreground);
+.md-go-location + .md-go-location,
+.md-go-current + .md-go-location {
+  border-top: 1px solid var(--border);
 }
 .md-mobile
-  :is(.md-folder-contents, .md-go-list, .md-go-location)
-  > button:where(:not(.md-style-button)) {
+  :is(.md-folder-contents, .md-go-list, .md-go-list > details)
+  > button,
+.md-mobile .md-go-location > button.md-go-root {
   display: flex;
   width: 100%;
   min-height: 48px;
@@ -652,15 +749,14 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
   font-size: 16px;
   font-weight: 400;
 }
-.md-mobile .md-go-location > button:first-child {
-  min-width: 0;
-  min-height: calc(48px + var(--row-gap));
+.md-mobile .md-go-location > button.md-go-root {
+  min-height: calc(50px + var(--row-gap));
 }
 .md-mobile .md-folder-contents > button {
   min-height: calc(56px + 2 * var(--row-gap));
 }
 .md-mobile
-  :is(.md-folder-contents, .md-go-list, .md-go-location)
+  :is(.md-folder-contents, .md-go-list, .md-go-location, .md-go-list > details)
   > button
   > span:not([aria-hidden]) {
   flex: 1;
@@ -670,7 +766,7 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
 .md-mobile
   :is(.md-folder-contents, .md-go-list, .md-go-location)
   > button
-  > svg:last-child {
+  > svg:last-child:not(:only-child) {
   color: var(--muted-foreground);
   width: 16px;
 }
@@ -691,8 +787,16 @@ body:has(.md-editor-view:not([hidden]) .md-page[data-reading]) {
   font-size: 16px;
 }
 .md-mobile .md-search-input {
-  margin: 4px 6px;
-  padding: 0 4px;
+  flex: none;
+  margin: 8px;
+  padding: 2px 8px 2px 16px;
+  gap: 8px;
+  background: var(--surface-1);
+  border-radius: 14px;
+}
+.md-mobile .md-search-input > svg {
+  width: 18px;
+  height: 18px;
 }
 .md-mobile .md-search-options {
   padding: 0 8px 4px;
@@ -856,7 +960,7 @@ body:has(.md-mobile) :is(.selection-menu, .table-menu) button {
   height: 44px;
 }
 body:has(.md-mobile):has(> .selection-menu) > .table-menu,
-body:has(.md-browser) > :is(.selection-menu, .table-menu) {
+body:has(.md-mobile[data-overview]) > :is(.selection-menu, .table-menu) {
   display: none;
 }
 body:has(> :is(.selection-menu, .table-menu)) .md-mobile .md-body {
@@ -924,10 +1028,7 @@ body:has(.md-mobile [data-table-focus]) {
   .rich-editor
   .rich-editor-surface
   > [data-table-wide] {
-  --room: max(
-    0px,
-    (100vw - var(--panel, 0px) - var(--left) - var(--right) - 100cqi) / 2 - 12px
-  );
+  --room: max(0px, (100vw - var(--left) - var(--right) - 100cqi) / 2 - 12px);
 }
 .md-mobile
   .md-page[data-table-tools]

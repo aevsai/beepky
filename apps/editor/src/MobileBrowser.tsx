@@ -1,22 +1,34 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import {
+  BookOpen,
   Check,
+  ChevronLeft,
   ChevronRight,
+  Ellipsis,
+  ListFilter,
+  RefreshCw,
   Folder,
-  FolderPlus,
-  GitBranch,
+  Palette,
+  Plus,
+  Settings,
   X,
 } from "lucide-react";
 import { isCsv } from "@beepky/ui/csv";
 import {
   basename,
+  FileIcon,
+  fullPath,
+  LocationSettings,
   orderedEntries,
+  parentFolder,
+  PageAuthor,
   SavedPageTitle,
   writingStyle,
   type Workspace,
@@ -77,97 +89,252 @@ export function LocationStyleDialog({
   );
 }
 
-export function LocationPicker({
-  current,
-  workspace,
-  styleButton,
-  locations,
-  browse,
+function OverviewMenu({
+  label,
   icon,
-  add,
-  close,
+  children,
 }: {
-  current?: Target;
-  workspace: Workspace;
-  styleButton: (root: Location) => ReactNode;
-  locations: Location[];
-  browse: (folder: Target) => void;
-  icon: (id: string) => ReactNode;
-  add: (action: "add" | "github") => void;
-  close: () => void;
+  label: string;
+  icon: ReactNode;
+  children: ReactNode;
 }) {
-  const parts = current?.path.split("/").filter(Boolean) ?? [];
+  const id = useId();
   return (
     <>
-      {current && (
-        <>
-          <h3>Current path</h3>
-          <nav
-            aria-label="Current path"
-            {...writingAttributes(writingStyle(workspace, current.root.id))}
-            ref={(node) => {
-              if (node) node.scrollLeft = node.scrollWidth;
-            }}
+      <button aria-label={label} popoverTarget={id}>
+        {icon}
+      </button>
+      <div
+        id={id}
+        className="md-go-menu"
+        popover="auto"
+        onBeforeToggle={(event) => {
+          if (event.newState !== "open") return;
+          const menu = event.currentTarget;
+          const anchor = menu.previousElementSibling!.getBoundingClientRect();
+          menu.style.setProperty("--anchor-bottom", `${anchor.bottom + 4}px`);
+          menu.style.right = `${window.innerWidth - anchor.right}px`;
+        }}
+        onClick={(event) => {
+          if ((event.target as Element).closest("button"))
+            event.currentTarget.hidePopover?.();
+        }}
+      >
+        {children}
+      </div>
+    </>
+  );
+}
+
+export function LocationPicker({
+  current,
+  folder,
+  workspace,
+  update,
+  style,
+  locations,
+  browse,
+  up,
+  icon,
+  add,
+  create,
+  source,
+  remove,
+  refresh,
+  children,
+}: {
+  current?: Target;
+  folder?: Target;
+  workspace: Workspace;
+  update: (patch: Partial<Workspace>) => void;
+  style: (root: Location) => void;
+  locations: (Location & { icon?: string; readOnly?: boolean })[];
+  browse: (folder: Target) => void;
+  up: () => void;
+  icon: (id: string) => ReactNode;
+  add: ReactNode;
+  create: ReactNode;
+  source: LibrarySource;
+  remove: (id: string) => void;
+  refresh: () => void;
+  children: ReactNode;
+}) {
+  const [editing, setEditing] = useState<(typeof locations)[number]>();
+  const active = locations.find((root) => root.id === folder?.root.id);
+  const parent = folder?.path
+    ? basename(parentFolder(folder).path) || folder.root.path
+    : "Locations";
+  return (
+    <>
+      <nav
+        className="md-go-tools"
+        aria-label="Current path"
+        {...(folder &&
+          writingAttributes(writingStyle(workspace, folder.root.id)))}
+      >
+        {folder && (
+          <button
+            className="md-go-up"
+            aria-label={`Back to ${parent}`}
+            onClick={up}
           >
-            {[current.root.path, ...parts].map((part, i) => (
-              <button
-                key={i}
-                aria-current={i === parts.length ? "page" : undefined}
-                onClick={() =>
-                  i === parts.length
-                    ? close()
-                    : browse({
-                        root: current.root,
-                        path: parts.slice(0, i).join("/"),
-                      })
-                }
+            <ChevronLeft />
+            <span>{parent}</span>
+          </button>
+        )}
+        <h3 title={folder?.path || folder?.root.path}>
+          {folder ? basename(folder.path) || folder.root.path : "Locations"}
+        </h3>
+        <OverviewMenu label="Create or import" icon={<Plus />}>
+          {create}
+        </OverviewMenu>
+        {!!locations.length && (
+          <OverviewMenu label="Browse options" icon={<Ellipsis />}>
+            <button onClick={refresh}>
+              <RefreshCw />
+              {folder ? "Refresh folder" : "Refresh locations"}
+            </button>
+            <button
+              aria-pressed={workspace.docs}
+              onClick={() => update({ docs: !workspace.docs })}
+            >
+              <BookOpen />
+              Documentation view{workspace.docs && <Check />}
+            </button>
+            <button
+              aria-pressed={workspace.hideEmpty}
+              onClick={() => update({ hideEmpty: !workspace.hideEmpty })}
+            >
+              <ListFilter />
+              Hide empty folders{workspace.hideEmpty && <Check />}
+            </button>
+            {active && (
+              <>
+                <hr />
+                <button onClick={() => style(active)}>
+                  <Palette />
+                  Style for {active.path}
+                </button>
+                <button
+                  aria-label={`Location settings for ${active.path}`}
+                  onClick={() => setEditing(active)}
+                >
+                  <Settings />
+                  <span>Location settings…</span>
+                </button>
+              </>
+            )}
+            <hr />
+            <details>
+              <summary>Add location</summary>
+              {add}
+            </details>
+          </OverviewMenu>
+        )}
+      </nav>
+      {editing && (
+        <LocationSettings
+          location={editing}
+          source={source}
+          name={editing.path}
+          icon={icon(editing.id)}
+          mcpEnabled={false}
+          close={() => setEditing(undefined)}
+          save={(icon) => {
+            update({
+              locations: locations.map(({ id, path, branch, icon: saved }) => ({
+                id,
+                path,
+                branch,
+                icon: id === editing.id ? icon : saved,
+              })),
+            });
+            setEditing(undefined);
+          }}
+          remove={() => {
+            setEditing(undefined);
+            remove(editing.id);
+          }}
+        />
+      )}
+      {folder ? (
+        children
+      ) : (
+        <>
+          {current?.path && (
+            <button
+              className="md-go-current"
+              data-nav-item=""
+              title={fullPath(current)}
+              onClick={() => browse(current)}
+            >
+              <Folder />
+              <span>{basename(current.path)}</span>
+              <small>{current.root.path}</small>
+              <ChevronRight />
+            </button>
+          )}
+          {locations.map((root, i) => {
+            return (
+              <div
+                className="md-go-location"
+                role="group"
+                aria-label={root.path}
+                key={root.id}
+                {...writingAttributes(writingStyle(workspace, root.id))}
               >
-                {!!i && <ChevronRight />}
-                {part}
-              </button>
-            ))}
-          </nav>
+                <button
+                  className="md-go-root"
+                  data-nav-item=""
+                  aria-current={
+                    root.id === current?.root.id ? "location" : undefined
+                  }
+                  onClick={() =>
+                    browse({
+                      root: {
+                        id: root.id,
+                        path: root.path,
+                        branch: root.branch,
+                      },
+                      path: "",
+                    })
+                  }
+                >
+                  <span className="md-location-icon" aria-hidden="true">
+                    {icon(root.id)}
+                  </span>
+                  <span>
+                    {root.path}
+                    {locations.some(
+                      (other) => other !== root && other.path === root.path,
+                    ) && ` · ${i + 1}`}
+                    {root.readOnly && (
+                      <small aria-hidden="true">
+                        {root.branch} · Read only
+                      </small>
+                    )}
+                  </span>
+                  <ChevronRight />
+                </button>
+              </div>
+            );
+          })}
+          {!locations.length && (
+            <>
+              <h3>Add location</h3>
+              {add}
+            </>
+          )}
         </>
       )}
-      <h3>Locations</h3>
-      {locations.map((root, i) => {
-        const active = root.id === current?.root.id;
-        return (
-          <div
-            className="md-go-location"
-            key={root.id}
-            {...writingAttributes(writingStyle(workspace, root.id))}
-          >
-            <button
-              aria-current={active ? "location" : undefined}
-              onClick={() => browse({ root, path: "" })}
-            >
-              {icon(root.id)}
-              <span>
-                {root.path}
-                {locations.some(
-                  (other) => other !== root && other.path === root.path,
-                ) && ` · ${i + 1}`}
-              </span>
-              {active && <Check />}
-            </button>
-            {styleButton(root)}
-          </div>
-        );
-      })}
-      <button onClick={() => add("add")}>
-        <FolderPlus /> Add location…
-      </button>
-      <button onClick={() => add("github")}>
-        <GitBranch /> Add GitHub repository…
-      </button>
     </>
   );
 }
 
 export function FolderContents({
   folder,
-  styleButton,
+  current,
+  currentIcon,
   source,
   docs,
   hideEmpty,
@@ -178,7 +345,8 @@ export function FolderContents({
   refresh,
 }: {
   folder: Target & { top?: number };
-  styleButton: ReactNode;
+  current?: string;
+  currentIcon?: string;
   source: LibrarySource;
   docs: boolean;
   hideEmpty: boolean;
@@ -211,16 +379,17 @@ export function FolderContents({
   }, [source, root.id, path, docs, hideEmpty]);
   useLayoutEffect(() => {
     if (listing && !restored.current) {
-      panel.current!.scrollTop = folder.top ?? 0;
+      panel.current!.closest(".md-go-list")!.scrollTop = folder.top ?? 0;
       restored.current = true;
     }
   }, [listing, folder.top]);
   return (
-    <div className="md-folder-contents" ref={panel}>
-      <div className="md-folder-title">
-        <h1>{path ? basename(path) : root.path}</h1>
-        {styleButton}
-      </div>
+    <div
+      className="md-folder-contents"
+      role="region"
+      aria-label={basename(path) || root.path}
+      ref={panel}
+    >
       {error ? (
         <p role="alert">
           {error} <button onClick={refresh}>Retry</button>
@@ -236,13 +405,23 @@ export function FolderContents({
               <button
                 key={entry.path}
                 data-nav-item=""
+                title={fullPath(target)}
                 onClick={() =>
                   entry.directory
                     ? browse(target)
                     : open({ ...target, listing })
                 }
               >
-                {entry.directory ? <Folder /> : icon(path)}
+                {entry.directory ? (
+                  <Folder />
+                ) : (
+                  <FileIcon
+                    file={target}
+                    nav={{ source, revision, current, currentIcon }}
+                  >
+                    {icon(path)}
+                  </FileIcon>
+                )}
                 <span>
                   {entry.directory ? (
                     path.slice(folder.path ? folder.path.length + 1 : 0)
@@ -256,7 +435,14 @@ export function FolderContents({
                     basename(path)
                   )}
                 </span>
-                {entry.directory && <ChevronRight />}
+                {entry.directory ? (
+                  <ChevronRight />
+                ) : (
+                  root.branch &&
+                  source.author && (
+                    <PageAuthor id={root.id} path={path} load={source.author} />
+                  )
+                )}
               </button>
             );
           })}

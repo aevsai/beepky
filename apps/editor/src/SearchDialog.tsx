@@ -46,6 +46,7 @@ export function SearchDialog({
   locations,
   current,
   home,
+  preview,
   mode,
   source = desktopLibrary,
   wikiFrom,
@@ -57,6 +58,7 @@ export function SearchDialog({
   locations: Root[];
   current?: string;
   home?: ReactNode;
+  preview?: ReactNode;
   mode: SearchMode;
   source?: LibrarySource;
   wikiFrom?: string;
@@ -227,7 +229,7 @@ export function SearchDialog({
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === "Escape") {
-          if (picker.current?.matches(":popover-open")) return;
+          if (event.currentTarget.querySelector(":popover-open")) return;
           event.preventDefault();
           close();
           return;
@@ -250,15 +252,8 @@ export function SearchDialog({
         }
       }}
     >
+      {preview}
       <div className="md-search-panel">
-        {home && (
-          <div className="md-go-title">
-            <strong>Go to</strong>
-            <button aria-label="Close navigation" onClick={close}>
-              <X />
-            </button>
-          </div>
-        )}
         <div className="md-search-input">
           <Search />
           <input
@@ -270,7 +265,9 @@ export function SearchDialog({
             aria-label={files ? "Find files" : "Search locations"}
             placeholder={
               home
-                ? "Search all locations"
+                ? selected
+                  ? `Search ${selected.path}`
+                  : "Search all locations"
                 : files
                   ? "Find files by name or path"
                   : "Search text"
@@ -283,7 +280,15 @@ export function SearchDialog({
               count && !pending ? `md-result-${index}` : undefined
             }
           />
-          {!home && (
+          {home ? (
+            <button
+              aria-label="Close navigation"
+              aria-keyshortcuts="Meta+E Meta+L"
+              onClick={close}
+            >
+              Done
+            </button>
+          ) : (
             <button
               aria-label="Close search"
               title="Close (Esc)"

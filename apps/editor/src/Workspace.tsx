@@ -1380,7 +1380,7 @@ type Navigation = {
 // Watches invalidate visible metadata, not every button and Git badge.
 const DirectoryRevision = createContext(0);
 
-function FileIcon({
+export function FileIcon({
   file,
   nav,
   children,
@@ -1512,7 +1512,7 @@ function Directory({
   const { current, reveal } = nav;
   const active = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (current && !reveal && !active.current?.closest("[inert]"))
+    if (current && !reveal && !active.current?.closest("[inert], [data-go]"))
       active.current?.scrollIntoView?.({ block: "nearest" });
   }, [current, reveal, listing]);
   return (
@@ -2614,7 +2614,7 @@ function whenVisible(row: Element | null, load: () => void) {
   return observer;
 }
 
-function PageAuthor({
+export function PageAuthor({
   id,
   path,
   load,

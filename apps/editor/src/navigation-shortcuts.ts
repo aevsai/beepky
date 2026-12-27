@@ -38,9 +38,6 @@ export function useEditorActions(
 // A shortcut clicks the actual control so it keeps the same draft and grant checks.
 function navigationRows(workspace: HTMLElement) {
   const rows: HTMLButtonElement[] = [];
-  const libraryTop = workspace
-    .querySelector(".md-library > header")
-    ?.getBoundingClientRect().bottom;
   for (const button of workspace.querySelectorAll<HTMLButtonElement>(
     "button[data-nav-item], .md-outline nav button",
   )) {
@@ -49,19 +46,21 @@ function navigationRows(workspace: HTMLElement) {
       button.closest("[inert], [hidden], details:not([open])")
     )
       continue;
-    const panel =
-      button.closest(".md-library") ??
-      button.closest(
-        ".md-sidebar-scroll, .md-docs nav, .md-outline, .md-folder-contents",
-      );
+    const panel = button.closest(
+      ".md-go-pages, .md-go-list, .md-sidebar-scroll, .md-docs nav, .md-outline",
+    );
     if (!panel) continue;
     const row = button.getBoundingClientRect();
     const bounds = panel.getBoundingClientRect();
     const center = row.top + row.height / 2;
-    const top = panel.matches(".md-library")
-      ? (libraryTop ?? bounds.top)
-      : bounds.top;
-    if (row.width < 32 || center < top || center >= bounds.bottom) continue;
+    if (
+      row.width < 32 ||
+      center < bounds.top ||
+      center >= bounds.bottom ||
+      row.right <= bounds.left ||
+      row.left >= bounds.right
+    )
+      continue;
     rows.push(button);
     if (rows.length === 9) break;
   }
@@ -74,8 +73,9 @@ function navigationShortcuts(
 ) {
   const mobile = workspace.classList.contains("md-mobile-frame");
   const scope = () =>
-    workspace.querySelector<HTMLElement>("dialog.md-library[open]") ??
-    workspace;
+    workspace.parentElement?.querySelector<HTMLElement>(
+      "dialog[data-go][open]",
+    ) ?? workspace;
   let delay: number | undefined;
   const hints = document.createElement("div");
   hints.className = "md-key-hints";
@@ -85,7 +85,7 @@ function navigationShortcuts(
     !!workspace.closest("[inert]") ||
     !!workspace.querySelector(".md-accept") ||
     !!document.querySelector(
-      'dialog[open]:not(.md-library, .md-search-dialog), [role="dialog"], :popover-open',
+      'dialog[open]:not(.md-search-dialog), [role="dialog"], :popover-open',
     );
   const observer = new MutationObserver((records) => {
     if (records.some(({ target }) => !hints.contains(target))) refresh();
@@ -94,7 +94,7 @@ function navigationShortcuts(
     for (const row of numbered) row.removeAttribute("aria-keyshortcuts");
     numbered = [];
     hints.replaceChildren();
-    for (const control of workspace.querySelectorAll<HTMLElement>(
+    for (const control of scope().querySelectorAll<HTMLElement>(
       "[data-key-hint]",
     ))
       delete control.dataset.keyHint;
@@ -113,7 +113,11 @@ function navigationShortcuts(
     clear();
     // Opening a page briefly makes the workspace inert. Resume on the new page
     // if Command is still held.
-    if (blocked() || document.querySelector(".md-search-dialog[open]")) return;
+    if (
+      blocked() ||
+      document.querySelector(".md-search-dialog[open]:not([data-go])")
+    )
+      return;
     for (const control of scope().querySelectorAll<HTMLElement>(
       "[aria-keyshortcuts]:not(:disabled)",
     )) {
@@ -128,14 +132,13 @@ function navigationShortcuts(
     numbered.forEach((row, index) => {
       const rect = row.getBoundingClientRect();
       const hint = document.createElement("kbd");
-      const sidebar = row.closest(
-        ".md-locations, .md-library, .md-folder-contents",
-      );
-      const x = sidebar
-        ? 2
-        : row.closest(".md-outline")
-          ? rect.left - 30
-          : rect.right + 3;
+      const x = row.closest(".md-go-pages, .md-go-list")
+        ? Math.max(2, rect.left + 4)
+        : row.closest(".md-locations")
+          ? 2
+          : row.closest(".md-outline")
+            ? rect.left - 30
+            : rect.right + 3;
       hint.style.left = `${x}px`;
       hint.style.top = `${rect.top + rect.height / 2}px`;
       hint.textContent = `⌘${index + 1}`;
@@ -146,7 +149,7 @@ function navigationShortcuts(
   function show() {
     if (scope() === workspace) workspace.after(hints);
     else scope().append(hints);
-    observer.observe(workspace, {
+    observer.observe(scope(), {
       childList: true,
       subtree: true,
       attributes: true,
@@ -174,7 +177,10 @@ function navigationShortcuts(
         dispatch(key === "p" ? "files" : event.shiftKey ? "search" : "find");
       return hide();
     }
-    if (event.ctrlKey || document.querySelector(".md-search-dialog[open]"))
+    if (
+      event.ctrlKey ||
+      document.querySelector(".md-search-dialog[open]:not([data-go])")
+    )
       return hide();
     // Desktop's native menus already dispatch these actions. Use the actual
     // mobile buttons, including their disabled state and save/grant checks.
@@ -193,7 +199,7 @@ function navigationShortcuts(
     } else if (letter === "e" || (mobile && /^[a-z,]$/.test(letter))) {
       const chord = `${event.shiftKey ? "Shift+" : ""}Meta+${letter.toUpperCase()}`;
       button = scope().querySelector<HTMLButtonElement>(
-        `button[aria-keyshortcuts~="${chord}"]:not(.md-editor-view[hidden] *)`,
+        `button[aria-keyshortcuts~="${chord}"]`,
       );
     }
     if (!button) return hide();
