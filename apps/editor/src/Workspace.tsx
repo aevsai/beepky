@@ -62,7 +62,16 @@ import {
   ListTree,
   Plus,
 } from "@beepky/ui/icons";
-import { ImageIcon, Plug, Unplug, X } from "lucide-react";
+import {
+  ArrowDownAZ,
+  CalendarArrowDown,
+  CalendarArrowUp,
+  ImageIcon,
+  ListOrdered,
+  Plug,
+  Unplug,
+  X,
+} from "lucide-react";
 
 const platform = import.meta.env.TAURI_ENV_PLATFORM ?? "darwin";
 export const mac = platform === "darwin";
@@ -71,7 +80,19 @@ export type Location = { id: string; path: string; branch?: string };
 export const rootName = (root: Location) =>
   root.branch ? root.path : basename(root.path);
 export type Target = { root: Location; path: string };
-export type Bookmark = { id: string; path: string; page: string };
+const bookOrders = {
+  name: "Filename (A–Z)",
+  title: "Title (A–Z)",
+  newest: "Newest first",
+  oldest: "Oldest first",
+};
+type BookOrder = keyof typeof bookOrders;
+export type Bookmark = {
+  id: string;
+  path: string;
+  page: string;
+  order?: BookOrder;
+};
 export const fullPath = ({ root, path }: Target) => `${root.path}/${path}`;
 
 // A loose file can use an existing desktop location, never grant access to its parent.
@@ -903,12 +924,19 @@ export function documentLabel(path: string, title?: string | null) {
   return isCsv(path) ? basename(path) : title || pageLabel(basename(path));
 }
 
+export type PagePreview = {
+  title: string | null;
+  date?: string | null;
+  modified?: number;
+};
 export type Listing = {
   more?: () => Promise<Listing>;
   entries: {
     path: string;
     directory: boolean;
     title?: string;
+    date?: string;
+    modified?: number;
     compactPath?: string;
     snippet?: string | null;
   }[];
@@ -934,6 +962,8 @@ function reuseListing(previous: Listing | undefined, next: Listing) {
         entry.directory === other.directory &&
         entry.compactPath === other.compactPath &&
         entry.title === other.title &&
+        entry.date === other.date &&
+        entry.modified === other.modified &&
         entry.snippet === other.snippet
       );
     })
@@ -953,11 +983,40 @@ function folderReadme(listing: Listing) {
   }
 }
 
-export function orderedEntries(listing: Listing, docs: boolean) {
-  const priority = (entry: Listing["entries"][number]) =>
-    docs
-      ? Number(entry.directory || !landingPage.test(basename(entry.path)))
-      : Number(!entry.directory);
+function publicationTime(value?: string) {
+  if (!value) return;
+  if (/^\d{10}(?:\d{3})?$/.test(value))
+    return Number(value) * (value.length === 10 ? 1000 : 1);
+  if (!/^\d{4}-\d{2}-\d{2}(?:[T ]|$)/.test(value)) return;
+  const time = Date.parse(value.replace(" ", "T"));
+  if (Number.isFinite(time)) return time;
+}
+
+export function orderedEntries(
+  listing: Listing,
+  docs: boolean,
+  sort: BookOrder = "name",
+) {
+  type Entry = Listing["entries"][number];
+  const dated = sort === "newest" || sort === "oldest";
+  const times = new Map<Entry, number>();
+  if (dated) {
+    for (const entry of listing.entries) {
+      if (entry.directory) continue;
+      const time =
+        publicationTime(entry.date) ??
+        publicationTime(
+          basename(entry.path).match(/^\d{4}-\d{2}-\d{2}(?!\d)/)?.[0],
+        );
+      if (time !== undefined) times.set(entry, time);
+    }
+  }
+  function priority(entry: Entry) {
+    if (!docs) return Number(!entry.directory);
+    if (!entry.directory && landingPage.test(basename(entry.path))) return 0;
+    if (!dated || times.has(entry)) return 1;
+    return entry.modified !== undefined && !entry.directory ? 2 : 3;
+  }
   const order = new Intl.Collator(undefined, { numeric: true });
   const entries = [...listing.entries];
   if (entries.some((entry) => entry.compactPath)) {
@@ -979,10 +1038,52 @@ export function orderedEntries(listing: Listing, docs: boolean) {
     entry.directory || docs
       ? basename(entry.compactPath ?? entry.path)
       : entry.path;
+  function compare(a: Entry, b: Entry) {
+    if (sort === "title")
+      return order.compare(
+        documentLabel(sortName(a), a.title),
+        documentLabel(sortName(b), b.title),
+      );
+    if (!dated) return 0;
+    const diff =
+      (times.get(a) ?? a.modified ?? 0) - (times.get(b) ?? b.modified ?? 0);
+    return sort === "newest" ? -diff : diff;
+  }
   return entries.sort(
     (a, b) =>
-      priority(a) - priority(b) || order.compare(sortName(a), sortName(b)),
+      priority(a) - priority(b) ||
+      compare(a, b) ||
+      order.compare(sortName(a), sortName(b)),
   );
+}
+
+// Lazy providers only need offscreen previews when the chosen sort depends on them.
+async function bookPreviews(
+  source: LibrarySource,
+  id: string,
+  listing: Listing,
+  signal?: AbortSignal,
+) {
+  const load = source.preview;
+  if (!load) return listing;
+  const entries = [...listing.entries];
+  for (let i = 0; i < entries.length; i += 6) {
+    if (signal?.aborted) return listing;
+    await Promise.all(
+      entries.slice(i, i + 6).map(async (entry, j) => {
+        if (entry.directory || isCsv(entry.path)) return;
+        const preview = await load(id, entry.path).catch(() => undefined);
+        if (preview)
+          entries[i + j] = {
+            ...entry,
+            title: preview.title ?? undefined,
+            date: preview.date ?? undefined,
+            modified: preview.modified ?? entry.modified,
+          };
+      }),
+    );
+  }
+  return { ...listing, entries };
 }
 
 const parent = (path: string) =>
@@ -1011,6 +1112,7 @@ export type LibrarySource = {
   key: (target: Target) => string;
   expandRoots: boolean;
   lazyTitles?: boolean;
+  preview?: (id: string, path: string) => Promise<PagePreview>;
 };
 
 export const desktopLibrary: LibrarySource = {
@@ -1146,7 +1248,10 @@ export function useBook(
   useEffect(() => {
     if (!id || !page || !qualifies || saved?.page === page) return;
     update({
-      books: [{ id, path, page }, ...books.filter((b) => b !== saved)],
+      books: [
+        { ...saved, id, path, page },
+        ...books.filter((b) => b !== saved),
+      ],
     });
   }, [books, id, page, path, qualifies, saved, update]);
   const fresh =
@@ -1183,6 +1288,12 @@ export function useBook(
             root: file.root,
             path,
             listing: cached.listing,
+            order: saved?.order ?? "name",
+            setOrder(order: BookOrder) {
+              update({
+                books: books.map((b) => (b === saved ? { ...b, order } : b)),
+              });
+            },
             current: source.key(file),
             source,
             hideEmpty,
@@ -1191,7 +1302,7 @@ export function useBook(
         : undefined,
     async resumeBook(
       root: Location,
-      { path, page }: Bookmark,
+      { path, page, order = "name" }: Bookmark,
     ): Promise<OpenTarget> {
       const listing = await source.list(root.id, path, true, hideEmpty);
       const readme = folderReadme(listing);
@@ -1211,8 +1322,13 @@ export function useBook(
       const target =
         available || (pages.truncated && page)
           ? page
-          : orderedEntries(listing, true).find((entry) => !entry.directory)
-              ?.path;
+          : orderedEntries(
+              order === "name"
+                ? listing
+                : await bookPreviews(source, root.id, listing),
+              true,
+              order,
+            ).find((entry) => !entry.directory)?.path;
       if (!target)
         throw Error("No pages found. Expand the folder to choose a file.");
       return { root, path: target, bookPath: path, listing };
@@ -1248,7 +1364,14 @@ export function PageNavigation({
   currentIcon?: string;
   open: (target: OpenTarget) => void;
 }) {
-  const { root, path, current, revision, listing, source } = book;
+  const { root, path, current, revision, listing, source, order } = book;
+  const SortIcon =
+    {
+      name: ListOrdered,
+      title: ArrowDownAZ,
+      newest: CalendarArrowDown,
+      oldest: CalendarArrowUp,
+    }[order] ?? ListOrdered;
   const readme = useMemo(() => folderReadme(listing), [listing]);
   const home = readme && fullPath({ root, path: readme });
   const label = pageLabel(path ? basename(path) : rootName(root));
@@ -1313,27 +1436,48 @@ export function PageNavigation({
         <BookOpen />
       </button>
       <nav aria-label="Documentation">
-        <h2>
-          {readme ? (
-            <button
-              data-nav-item=""
-              title={home}
-              aria-description={
-                home && unsaved?.has(home) ? "Unsaved changes" : undefined
+        <div className="md-book-heading">
+          <h2>
+            {readme ? (
+              <button
+                data-nav-item=""
+                title={home}
+                aria-description={
+                  home && unsaved?.has(home) ? "Unsaved changes" : undefined
+                }
+                aria-current={
+                  current === source.key({ root, path: readme })
+                    ? "page"
+                    : undefined
+                }
+                onClick={() => select(readme)}
+              >
+                {label}
+              </button>
+            ) : (
+              label
+            )}
+          </h2>
+          <label
+            className="md-book-sort"
+            title={`Sort book pages · ${bookOrders[order]}`}
+          >
+            <SortIcon />
+            <select
+              aria-label="Sort book pages"
+              value={order}
+              onChange={(event) =>
+                book.setOrder(event.target.value as BookOrder)
               }
-              aria-current={
-                current === source.key({ root, path: readme })
-                  ? "page"
-                  : undefined
-              }
-              onClick={() => select(readme)}
             >
-              {label}
-            </button>
-          ) : (
-            label
-          )}
-        </h2>
+              {Object.entries(bookOrders).map(([key, text]) => (
+                <option key={key} value={key}>
+                  {text}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         <Directory
           root={root}
           readme={readme}
@@ -1346,6 +1490,7 @@ export function PageNavigation({
             source,
             revision,
             docs: true,
+            order,
             hideEmpty: book.hideEmpty,
             team,
             history,
@@ -1377,6 +1522,7 @@ type Navigation = {
   reveal?: Target;
   book?: Target;
   books?: Bookmark[];
+  order?: BookOrder;
   resume?: (root: Location, bookmark: Bookmark) => void;
   docs: boolean;
   hideEmpty: boolean;
@@ -1483,7 +1629,7 @@ const FileRow = memo(function FileRow({
         )}
       </FileIcon>
       <span title={docs ? title : undefined}>
-        {docs && source.lazyTitles && !csv ? (
+        {docs && source.lazyTitles && !title && !csv ? (
           <SavedPageTitle file={target} source={source} />
         ) : docs ? (
           documentLabel(path, title)
@@ -1521,7 +1667,24 @@ function Directory({
     actions.current = { nav, listing };
   }, [nav, listing]);
   const tree = nav.team?.id === root.id ? nav.team : undefined;
-  const ordered = useMemo(() => orderedEntries(listing, docs), [docs, listing]);
+  const [previews, setPreviews] = useState<{
+    listing: Listing;
+    result: Listing;
+  }>();
+  const loadPreviews = source.preview && nav.order && nav.order !== "name";
+  useEffect(() => {
+    if (!loadPreviews) return;
+    const controller = new AbortController();
+    void bookPreviews(source, id, listing, controller.signal).then((result) => {
+      if (!controller.signal.aborted) setPreviews({ listing, result });
+    });
+    return () => controller.abort();
+  }, [source, id, listing, loadPreviews]);
+  const pages = previews?.listing === listing ? previews.result : listing;
+  const ordered = useMemo(
+    () => orderedEntries(pages, docs, nav.order),
+    [docs, pages, nav.order],
+  );
   const entries = tree?.only
     ? ordered.filter((entry) =>
         (entry.directory ? tree.counts : tree.changed).has(entry.path),

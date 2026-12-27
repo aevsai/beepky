@@ -4,7 +4,7 @@
   display: grid;
   grid-template-columns:
     calc(var(--inset) - var(--locations-width)) minmax(0, 1fr)
-    var(--inset);
+    var(--right-inset, var(--inset));
   grid-auto-rows: max-content;
   align-content: start;
   padding: 0;

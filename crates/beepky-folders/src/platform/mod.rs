@@ -595,7 +595,20 @@ impl Folder {
                 && size <= MAX as u64
                 && let Ok(file) = child(&self.dir, name, false)
             {
-                title = page_title(file);
+                if scan.query.is_empty() {
+                    if let Ok(modified) = file.metadata().and_then(|m| m.modified())
+                        && let Ok(age) = modified.duration_since(std::time::UNIX_EPOCH)
+                    {
+                        entry["modified"] = json!(age.as_millis());
+                    }
+                    let (label, date) = page_preview(file);
+                    title = label;
+                    if let Some(date) = date {
+                        entry["date"] = Value::String(date);
+                    }
+                } else {
+                    title = page_title(file);
+                }
             }
             if let Some(title) = title {
                 entry["title"] = Value::String(title);
@@ -735,8 +748,43 @@ fn page_prefix(mut file: impl Read) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&prefix).into_owned())
 }
 
+// Book order uses the same bounded prefix as the title, never another file read.
+pub fn page_preview(file: impl Read) -> (Option<String>, Option<String>) {
+    let Ok(text) = page_prefix(file) else {
+        return (None, None);
+    };
+    let mut lines = text.trim_start_matches('\u{feff}').trim_start().lines();
+    let mut date = None;
+    if lines.next().is_some_and(|line| line.trim_end() == "---") {
+        for line in lines.take_while(|line| !matches!(line.trim_end(), "---" | "...")) {
+            let Some((key, raw)) = line.split_once(':') else {
+                continue;
+            };
+            if matches!(
+                key,
+                "pubDate" | "publishedAt" | "published" | "date" | "timestamp"
+            ) {
+                let value = raw
+                    .split('#')
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .trim_matches(['\'', '"']);
+                if value.len() <= 64 && value.starts_with(|c: char| c.is_ascii_digit()) {
+                    date = Some(value.to_owned());
+                    break;
+                }
+            }
+        }
+    }
+    (prefix_title(&text), date)
+}
+
 pub fn page_title(file: impl Read) -> Option<String> {
-    let text = page_prefix(file).ok()?;
+    prefix_title(&page_prefix(file).ok()?)
+}
+
+fn prefix_title(text: &str) -> Option<String> {
     let mut lines = text
         .trim_start_matches('\u{feff}')
         .lines()

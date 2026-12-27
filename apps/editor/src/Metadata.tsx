@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { locationEmoji } from "@beepky/ui/location-icon";
 import { glyph } from "./page-icons";
-import { isMap, isScalar, parseDocument } from "yaml";
+import { isMap, isScalar, parseDocument, stringify } from "yaml";
+import { FileSliders, Plus, Trash2, X } from "lucide-react";
 import { splitMarkdownFrontmatter } from "@beepky/ui/editor-markdown";
 
 // Edit the original YAML ranges, not a re-serialized object. Comments, quoting,
@@ -127,84 +128,180 @@ export function setPageIcon(value: string, icon?: string) {
   return result;
 }
 
+type Property = { id: number; name: string; value: string };
+
+// Keep offsets into the original mapping. A row owns its inline comment, but
+// never a comment or blank line introducing the next property.
+function properties(text: string) {
+  const fields = [];
+  if (!text.trim()) return [];
+  const doc = parseDocument(text, { prettyErrors: false });
+  if (doc.errors.length || !isMap(doc.contents) || doc.contents.flow) return;
+  for (const { key, value } of doc.contents.items) {
+    if (
+      !isScalar(key) ||
+      !key.range ||
+      typeof key.value !== "string" ||
+      !value?.range ||
+      key.anchor ||
+      key.tag ||
+      key.value.includes("\n")
+    )
+      return;
+    const [id, keyEnd] = key.range;
+    const [start, end, after] = value.range;
+    if (
+      (id && text[id - 1] !== "\n") ||
+      !/^\s*:/.test(text.slice(keyEnd, start))
+    )
+      return;
+    const raw = text.slice(start, end).replace(/\r?\n$/, "");
+    fields.push({
+      id,
+      name: key.value,
+      keyEnd,
+      start,
+      end: start + raw.length,
+      after,
+      value: raw,
+    });
+  }
+  return fields;
+}
+
+function editProperties(
+  text: string,
+  fields: NonNullable<ReturnType<typeof properties>>,
+  rows: Property[],
+  eol: string,
+) {
+  if (!rows.length) return "";
+  const names = new Set<string>();
+  for (const { name } of rows) {
+    if (!name.trim()) throw Error("Enter a name for each property.");
+    if (names.has(name))
+      throw Error(`“${name}” already exists. Choose a different name.`);
+    names.add(name);
+  }
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  let result = "";
+  let cursor = 0;
+  for (const field of fields) {
+    const { id, keyEnd, start, end, after } = field;
+    const row = byId.get(id);
+    result += text.slice(cursor, id);
+    if (!row) {
+      cursor = after;
+      continue;
+    }
+    result +=
+      row.name === field.name
+        ? text.slice(id, keyEnd)
+        : stringify(row.name).trimEnd();
+    result += text.slice(keyEnd, start);
+    if (row.value && start === end && text[start - 1] === ":") result += " ";
+    result += row.value;
+    if (row.value && start === end && text[end] === "#") result += " ";
+    cursor = end;
+  }
+  result += text.slice(cursor);
+  for (const row of rows) {
+    if (row.id >= 0) continue;
+    if (result && !result.endsWith("\n")) result += eol;
+    result += `${stringify(row.name).trimEnd()}: ${row.value}`;
+  }
+  return result.replace(/\r?\n$/, "");
+}
+
 export function Metadata({
   value,
   apply,
   close,
+  compact,
 }: {
   value: string;
   apply: (next: string) => void;
   close: () => void;
+  compact: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [original] = useState(() => metadata(value));
-  const [text, setText] = useState(original.yaml);
-  const [changes, setChanges] = useState<Record<number, string>>({});
+  const nextId = useRef(-1);
+  const current = useMemo(() => metadata(value), [value]);
+  const [draft, setDraft] = useState<{
+    base: string;
+    text: string;
+    rows?: Property[];
+  }>();
+  const text = draft?.text ?? current.yaml;
+  const fields = useMemo(() => properties(text), [text]);
+  const rows = draft?.rows ?? fields;
+  const [raw, setRaw] = useState(false);
+  const yaml = raw || !rows;
   const [error, setError] = useState("");
-  const doc = parseDocument(text, { prettyErrors: false });
-  const fields = isMap(doc.contents)
-    ? doc.contents.items.flatMap(({ key, value }) => {
-        if (!isScalar(key) || !isScalar(value) || !value.range) return [];
-        const [start, end] = value.range;
-        const raw = text.slice(start, end);
-        if (raw.includes("\n")) return [];
-        return [{ key: String(key.value), start, end, raw }];
-      })
-    : [];
-  const [raw, setRaw] = useState(!fields.length || !!doc.errors.length);
   useEffect(() => {
-    ref.current?.showModal();
-  }, []);
-  function edited() {
-    return fields.reduceRight(
-      (s, field) =>
-        changes[field.start] === undefined
-          ? s
-          : s.slice(0, field.start) + changes[field.start] + s.slice(field.end),
-      text,
-    );
+    if (compact) ref.current?.showModal();
+  }, [compact]);
+  function edit(next: string, rows?: Property[]) {
+    setError("");
+    setDraft({ base: draft?.base ?? current.yaml, text: next, rows });
   }
-  function submit() {
+  function submit(switchMode = false) {
     try {
-      const next = edited();
+      const next =
+        !yaml && draft?.rows && fields
+          ? editProperties(text, fields, draft.rows, current.eol)
+          : text;
       if (next.trim()) {
         const parsed = parseDocument(next);
         if (parsed.errors.length) throw parsed.errors[0];
         if (!isMap(parsed.contents))
           throw Error("Enter metadata as YAML keys and values.");
+        if (
+          !yaml &&
+          rows &&
+          (parsed.contents.items.length !== rows.length ||
+            rows.some((row) => !parsed.has(row.name)))
+        )
+          throw Error("Use one YAML value per property or choose Edit YAML.");
       }
-      apply(original.apply(next));
+      if (switchMode) {
+        if (yaml && !fields)
+          throw Error("Use a block mapping with text keys to edit fields.");
+        if (draft) edit(next);
+        setRaw(!yaml);
+        setError("");
+        return;
+      }
+      if (draft && draft.base !== current.yaml)
+        throw Error(
+          "Metadata changed in Source. Cancel and reopen to see the latest values.",
+        );
+      apply(current.apply(next));
+      setDraft(undefined);
+      setError("");
     } catch (cause) {
       setError(String(cause));
     }
   }
-  return (
-    <dialog
-      ref={ref}
-      className="md-settings md-inspector"
-      aria-label="Metadata"
-      onClose={close}
-    >
+  const body = (
+    <>
       <header>
-        <h2>Metadata</h2>
+        <h2>
+          <FileSliders /> Metadata
+        </h2>
+        <button onClick={() => submit(true)}>
+          {yaml ? "Fields" : "Edit YAML"}
+        </button>
         <button
-          onClick={() => {
-            setText(edited());
-            setChanges({});
-            setRaw(!raw);
-            setError("");
-          }}
-          disabled={raw && (!fields.length || !!doc.errors.length)}
+          aria-label="Close metadata"
+          title="Close metadata"
+          onClick={close}
         >
-          {raw ? "Fields" : "Edit YAML"}
+          <X />
         </button>
       </header>
-      {raw ? (
-        <>
-          <p>
-            YAML frontmatter. Add or remove properties here. Leave empty to
-            remove the header.
-          </p>
+      <div className="md-properties">
+        {yaml ? (
           <textarea
             aria-label="YAML frontmatter"
             spellCheck={false}
@@ -213,37 +310,117 @@ export function Metadata({
             rows={10}
             placeholder={"title: Untitled\ntags: [notes, draft]"}
             value={text}
-            onChange={(e) =>
-              setText(e.target.value.replaceAll("\n", original.eol))
-            }
+            onChange={(e) => edit(e.target.value.replaceAll("\n", current.eol))}
           />
-        </>
-      ) : (
-        <>
-          <p>
-            Edit values as YAML. Use Edit YAML for lists, nested properties and
-            new fields.
-          </p>
-          {fields.map(({ key, raw, start }) => (
-            <label key={start}>
-              {key}
-              <input
-                autoCapitalize="off"
-                autoCorrect="off"
-                value={changes[start] ?? raw}
-                onChange={(e) =>
-                  setChanges({ ...changes, [start]: e.target.value })
-                }
-              />
-            </label>
-          ))}
-        </>
-      )}
+        ) : (
+          <>
+            {!rows.length && (
+              <p>
+                {fields?.length
+                  ? "Apply to remove all metadata."
+                  : "No properties yet."}
+              </p>
+            )}
+            {rows.map(({ id, name, value }, index) => {
+              function change(update: Partial<Property>) {
+                edit(
+                  text,
+                  rows!.map((row) =>
+                    row.id === id ? { ...row, ...update } : row,
+                  ),
+                );
+              }
+              return (
+                <div key={id} className="md-property">
+                  <input
+                    aria-label={`Property name ${index + 1}`}
+                    title={name}
+                    placeholder="Name"
+                    autoFocus={id < 0}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    value={name}
+                    onChange={(e) => change({ name: e.target.value })}
+                  />
+                  <textarea
+                    aria-label={name || `Property value ${index + 1}`}
+                    placeholder="Value"
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    rows={Math.min(5, value.split("\n").length)}
+                    value={value}
+                    onChange={(e) =>
+                      change({
+                        value: e.target.value.replaceAll("\n", current.eol),
+                      })
+                    }
+                  />
+                  <button
+                    aria-label={`Remove ${name || `property ${index + 1}`}`}
+                    title="Remove property"
+                    onClick={() =>
+                      edit(
+                        text,
+                        rows.filter((row) => row.id !== id),
+                      )
+                    }
+                  >
+                    <Trash2 />
+                  </button>
+                </div>
+              );
+            })}
+          </>
+        )}
+      </div>
       {error && <p role="alert">{error}</p>}
       <footer>
-        <button onClick={close}>Cancel</button>
-        <button onClick={submit}>Apply</button>
+        {!yaml && (
+          <button
+            className="md-add-property"
+            onClick={() =>
+              edit(text, [
+                ...rows,
+                { id: nextId.current--, name: "", value: "" },
+              ])
+            }
+          >
+            <Plus /> Add property
+          </button>
+        )}
+        {(draft || yaml) && (
+          <>
+            <button onClick={close}>Cancel</button>
+            <button onClick={() => submit()}>Apply</button>
+          </>
+        )}
       </footer>
+    </>
+  );
+  const className = "md-settings md-inspector md-metadata";
+  return compact ? (
+    <dialog
+      ref={ref}
+      className={className}
+      aria-label="Metadata"
+      onClose={close}
+    >
+      {body}
     </dialog>
+  ) : (
+    <aside
+      className={className}
+      role="dialog"
+      aria-label="Metadata"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+          event.stopPropagation();
+          close();
+        }
+      }}
+    >
+      {body}
+    </aside>
   );
 }

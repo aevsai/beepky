@@ -171,9 +171,8 @@ async fn mobile_location(
     if title {
         // Use the desktop title rules without passing the document prefix to the WebView.
         let prefix = reply["content"].as_str().unwrap_or_default();
-        return Ok(serde_json::json!(beepky_folders::page_title(
-            prefix.as_bytes()
-        )));
+        let (title, date) = beepky_folders::page_preview(prefix.as_bytes());
+        return Ok(serde_json::json!({"title": title, "date": date}));
     }
     if let Some((query, titles)) = query {
         let body = reply["content"].as_str().ok_or("Missing file content")?;

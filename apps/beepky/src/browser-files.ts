@@ -1,3 +1,4 @@
+import { splitMarkdownFrontmatter } from "@beepky/ui/editor-markdown";
 import { iconPrefixSize, readPageIcon } from "../../editor/src/Metadata";
 import { folderLibrary } from "../../editor/src/mobile-library";
 import type { LibrarySource } from "../../editor/src/Workspace";
@@ -96,11 +97,11 @@ export function browserLibrary(roots: BrowserRoot[]): LibrarySource {
   }
   async function prefix(id: string, path: string) {
     const file = await snapshot(await lookup(root(id), path));
-    return file.slice(0, iconPrefixSize).text();
+    return { text: await file.slice(0, iconPrefixSize).text(), modified: file.lastModified };
   }
   return {
     async pageIcon(id, path) {
-      return readPageIcon(await prefix(id, path));
+      return readPageIcon((await prefix(id, path)).text);
     },
     ...folderLibrary(roots, {
       async entries(id, path, images) {
@@ -114,9 +115,22 @@ export function browserLibrary(roots: BrowserRoot[]): LibrarySource {
           )
           .map((item) => ({ name: item.name, directory: "list" in item }));
       },
-      async title(id, path) {
-        const text = await prefix(id, path);
-        return text.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? null;
+      async preview(id, path) {
+        const { text, modified } = await prefix(id, path);
+        const { body } = splitMarkdownFrontmatter(text);
+        const header = text.slice(0, text.length - body.length);
+        const date = header
+          .match(
+            /^(?:pubDate|publishedAt|published|date|timestamp):[ \t]*['"]?(\d[^'"#\r\n]*)/m,
+          )?.[1]
+          ?.trim();
+        const label = header.match(/^title:[ \t]*(.+)$/m)?.[1]?.trim();
+        const title =
+          label?.match(/^(['"])(.*)\1(?:\s+#.*)?$/)?.[2] ||
+          label?.replace(/\s+#.*$/, "") ||
+          body.match(/^#\s+(.+)$/m)?.[1]?.trim() ||
+          null;
+        return { title, date, modified };
       },
       async match(id, path, query) {
         const text = await read(await lookup(root(id), path));

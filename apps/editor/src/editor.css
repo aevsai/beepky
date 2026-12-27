@@ -1406,6 +1406,148 @@ textarea,
 .md-settings.md-git {
   width: min(680px, 92vw);
 }
+.md-app .md-metadata {
+  display: flex;
+  flex-direction: column;
+  width: min(320px, 100vw - 24px);
+  max-height: calc(100dvh - 72px);
+  padding: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--sidebar);
+  box-shadow: none;
+}
+.md-workspace > .md-metadata {
+  position: fixed;
+  top: 56px;
+  right: 12px;
+  z-index: 5;
+}
+@container (width >= 560px) {
+  .md-workspace:has(> .md-metadata) .md-body {
+    --right-inset: max(var(--inset), 352px);
+  }
+}
+@media (width < 560px) {
+  .md-workspace:has(> .md-metadata):not(:has(> .md-locations)) {
+    flex-direction: column;
+  }
+  .md-workspace > .md-metadata {
+    position: static;
+    align-self: flex-end;
+    margin: 0 12px 12px;
+    max-height: 48dvh;
+  }
+}
+@media (width < 760px) {
+  .md-workspace:has(> .md-locations) > .md-metadata {
+    display: none;
+  }
+}
+@container (width < 560px) {
+  .md-page .md-actions > .md-metadata-toggle {
+    display: none;
+  }
+}
+.md-metadata header,
+.md-metadata footer {
+  flex: none;
+  padding: 8px;
+  gap: 4px;
+}
+.md-app .md-metadata h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline: 6px auto;
+  font: inherit;
+  font-weight: 600;
+}
+.md-app .md-metadata button {
+  min-width: 28px;
+  min-height: 28px;
+  color: var(--muted-foreground);
+}
+.md-app .md-metadata button:hover {
+  color: var(--foreground);
+}
+.md-properties {
+  padding: 4px 8px;
+  overflow: auto;
+  border-block: 1px solid var(--border);
+  overscroll-behavior: contain;
+}
+.md-property {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr) auto;
+  align-items: start;
+  gap: 4px;
+  padding-block: 2px;
+}
+.md-metadata .md-property textarea,
+.md-metadata .md-property input:not([type="checkbox"]) {
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 6px;
+  background: transparent;
+  border: none;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+.md-metadata .md-property input:not([type="checkbox"]) {
+  text-overflow: ellipsis;
+  color: var(--muted-foreground);
+}
+.md-metadata .md-property :is(input, textarea):is(:hover, :focus, :placeholder-shown) {
+  background: var(--surface-2);
+  color: var(--foreground);
+}
+.md-metadata .md-property textarea {
+  field-sizing: content;
+  max-height: 110px;
+}
+.md-mobile .md-metadata .md-property :is(input, textarea) {
+  font-size: 16px;
+  min-height: 44px;
+  padding-block: 12px;
+}
+.md-properties > textarea {
+  margin-block: 4px;
+  resize: vertical;
+}
+.md-metadata p {
+  margin: 8px 6px;
+}
+.md-metadata p[role="alert"] {
+  display: block;
+  padding-inline: 8px;
+  margin-bottom: 0;
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 20dvh;
+}
+.md-app .md-property button:hover {
+  background: var(--status-danger-bg);
+  color: var(--status-danger-fg);
+}
+@media (hover: hover) {
+  .md-property:not(:hover, :focus-within) button {
+    opacity: 0;
+  }
+}
+.md-app .md-metadata footer {
+  margin: 0;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.md-app .md-metadata footer button {
+  padding-inline: 8px;
+}
+.md-app .md-metadata footer .md-add-property {
+  margin-inline-end: auto;
+}
 .md-inspector p,
 .md-mcp p {
   color: var(--muted-foreground);
@@ -1456,7 +1598,7 @@ textarea,
   height: 30px;
   padding: 0 12px;
 }
-.md-app .md-inspector footer button:last-child:enabled,
+.md-app .md-inspector footer button:last-child:enabled:not(.md-add-property),
 .md-mcp [aria-pressed="true"] {
   background: var(--selected);
   color: var(--selected-foreground);
@@ -1873,7 +2015,7 @@ textarea,
     top: 8px;
     right: 8px;
   }
-  .md-page .md-docs h2 {
+  .md-page .md-book-heading {
     margin-right: 28px;
   }
   .md-workspace .md-body:has(.md-docs[data-collapsed]) {
@@ -1901,8 +2043,43 @@ textarea,
   text-transform: uppercase;
   overflow-wrap: anywhere;
 }
+.md-book-heading {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 6px;
+}
 .md-docs h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
   color: var(--foreground);
+}
+.md-docs .md-book-sort {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.md-book-sort select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.md-book-sort:hover {
+  background: var(--hover);
+}
+.md-book-sort:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.md-mobile .md-docs .md-book-sort {
+  width: 44px;
+  height: 44px;
 }
 .md-docs nav > .md-branch {
   margin-left: 0;
@@ -2257,7 +2434,7 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
   overflow: auto;
   min-width: 0;
   scroll-padding-top: 40px;
-  padding: 48px var(--inset) 25vh calc(var(--inset) - var(--locations-width));
+  padding: 48px var(--right-inset, var(--inset)) 25vh calc(var(--inset) - var(--locations-width));
   scrollbar-gutter: stable both-edges;
   color: inherit;
   background: inherit;

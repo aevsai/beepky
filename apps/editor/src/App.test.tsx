@@ -1026,7 +1026,7 @@ test.each([390, 1024])(
       ).request;
       if (action === "locations") return { entries: [root] };
       if (action === "list") return { entries };
-      if (action === "title") return null;
+      if (action === "title") return { title: null };
       if (action === "read" || action === "snapshot")
         return { content: "# Today", version: "one" };
       if (action === "history") {
@@ -1682,7 +1682,10 @@ test("mobile shares the documentation tree, compact folders and book resume with
         })),
       };
     if (action === "title")
-      return path.at(-1) === "01-start.md" ? "Welcome aboard" : null;
+      return {
+        title: path.at(-1) === "01-start.md" ? "Welcome aboard" : null,
+        date: path.at(-1) === "10-end.md" ? "2026-03-10" : "2025-01-15",
+      };
     if (action === "read") {
       reads.push(key);
       return { content: `# Reading ${key}`, version: "v1" };
@@ -1719,6 +1722,17 @@ test("mobile shares the documentation tree, compact folders and book resume with
     target: { value: "Still editing" },
   });
   const pages = await book();
+  fireEvent.change(pages.getByLabelText("Sort book pages"), {
+    target: { value: "newest" },
+  });
+  await waitFor(() =>
+    expect(
+      pages
+        .getAllByRole("button")
+        .filter((b) => b.hasAttribute("data-nav-item"))
+        .map((b) => b.textContent),
+    ).toEqual(["index", "end", "Welcome aboard", "setup", "examples"]),
+  );
   fireEvent.click(pages.getByLabelText("Expand examples"));
   fireEvent.click(await pages.findByText("sample"));
   const sample = await screen.findByText(
@@ -1738,6 +1752,7 @@ test("mobile shares the documentation tree, compact folders and book resume with
       id: root.id,
       path: "shelf/manual",
       page: "shelf/manual/examples/sample.md",
+      order: "newest",
     },
   ]);
   view.unmount();
@@ -1751,7 +1766,10 @@ test("mobile shares the documentation tree, compact folders and book resume with
   await waitFor(() =>
     expect(resumed.closest(".md-prose")!.scrollTop).toBe(207),
   );
-  expect(await book()).toBeTruthy();
+  expect(
+    ((await book()).getByLabelText("Sort book pages") as HTMLSelectElement)
+      .value,
+  ).toBe("newest");
   fireEvent.click(
     within(screen.getByRole("group", { name: "Notes" })).getByRole("button"),
   );
@@ -1785,7 +1803,7 @@ test("mobile Library limits GitHub scans and isolates cached titles by location"
     const { action, id, path } = (
       args as { request: { action: string; id: string; path: string[] } }
     ).request;
-    if (action === "title") return id;
+    if (action === "title") return { title: id };
     if (action !== "list") throw Error(action);
     return { entries: path.length ? [] : folders };
   });
@@ -3303,6 +3321,78 @@ test.each(shells)(
     expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
   },
 );
+
+test("metadata island creates, renames and removes properties without reverting body edits", async () => {
+  const save = openDocument("desktop", "draft.md", "\ufeff# Original\r\n");
+  await screen.findByRole("heading", { name: "Original" });
+  fireEvent.click(screen.getByText("Source"));
+  const source = screen.getByLabelText(
+    "Markdown source",
+  ) as HTMLTextAreaElement;
+  fireEvent.click(screen.getByRole("button", { name: "Metadata" }));
+  const panel = within(screen.getByRole("dialog", { name: "Metadata" }));
+  function input(label: string, value: string) {
+    fireEvent.change(panel.getByLabelText(label), { target: { value } });
+  }
+  fireEvent.click(panel.getByText("Add property"));
+  fireEvent.click(panel.getByText("Apply"));
+  expect(panel.getByRole("alert").textContent).toContain("name");
+  input("Property name 1", "title");
+  input("title", "Trip");
+  fireEvent.click(panel.getByText("Add property"));
+  input("Property name 2", "title");
+  fireEvent.click(panel.getByText("Apply"));
+  expect(panel.getByRole("alert").textContent).toContain("already exists");
+  input("Property name 2", "tags");
+  input("tags", "[Paris, Lyon]");
+  fireEvent.change(source, { target: { value: "\ufeff# Edited\n" } });
+  fireEvent.click(panel.getByText("Apply"));
+  expect(source.value).toBe(
+    "\ufeff---\ntitle: Trip\ntags: [Paris, Lyon]\n---\n\n# Edited\n",
+  );
+  input("Property name 1", "description");
+  fireEvent.click(panel.getByLabelText("Remove tags"));
+  fireEvent.click(panel.getByText("Edit YAML"));
+  expect(
+    (panel.getByLabelText("YAML frontmatter") as HTMLTextAreaElement).value,
+  ).toBe("description: Trip");
+  fireEvent.click(panel.getByText("Fields"));
+  fireEvent.click(panel.getByText("Apply"));
+  await save("\ufeff---\r\ndescription: Trip\r\n---\r\n\r\n# Edited\r\n");
+  fireEvent.click(panel.getByLabelText("Remove description"));
+  fireEvent.click(panel.getByText("Apply"));
+  expect(source.value).toBe("\ufeff# Edited\n");
+});
+
+test("metadata edits preserve surrounding YAML and reject stale property changes", async () => {
+  const content =
+    "---\r\n# retain\r\n\"title\": 'Trip' # original\r\ntags:\r\n  - one\r\n  - two\r\n# next\r\nstatus: # blank\r\nnote: |\r\n  keep spaces\r\n...\r\n\r\n# Draft\r\n";
+  const save = openDocument("desktop", "page.mdx", content);
+  const source = (await screen.findByLabelText(
+    "MDX source",
+  )) as HTMLTextAreaElement;
+  fireEvent.click(screen.getByText("Metadata…"));
+  const panel = within(screen.getByRole("dialog", { name: "Metadata" }));
+  fireEvent.click(panel.getByLabelText("Remove tags"));
+  fireEvent.change(panel.getByLabelText("status"), {
+    target: { value: "draft" },
+  });
+  fireEvent.click(panel.getByText("Apply"));
+  await save(
+    content
+      .replace("tags:\r\n  - one\r\n  - two\r\n", "")
+      .replace("status: #", "status: draft #"),
+  );
+  fireEvent.change(panel.getByLabelText("title"), {
+    target: { value: "Notes" },
+  });
+  fireEvent.change(source, {
+    target: { value: source.value.replace("Trip", "Plans") },
+  });
+  fireEvent.click(panel.getByText("Apply"));
+  expect(panel.getByRole("alert").textContent).toContain("changed in Source");
+  expect(source.value).toContain("'Plans'");
+});
 
 async function openGitTools(name: string) {
   await waitFor(() =>
@@ -6752,6 +6842,13 @@ test("four Markdown siblings select the book and show titled navigation beside t
             ...pages.map((name, i) => ({
               path: `chapters/${name}`,
               directory: false,
+              date: [
+                "2025-04-04T20:00:00-05:00",
+                "2025-04-05",
+                "invalid",
+                undefined,
+              ][i],
+              modified: i + 1,
               title: titles
                 ? ["Appendix", "Review", "Introduction", "Setup"][i]
                 : undefined,
@@ -6784,16 +6881,44 @@ test("four Markdown siblings select the book and show titled navigation beside t
   expect(tree.getByTitle("/project").getAttribute("aria-expanded")).toBe(
     "true",
   );
-  expect(
-    navigation()
+  function pageNames() {
+    return navigation()
       .getAllByRole("button")
       .filter((button) => button.hasAttribute("data-nav-item"))
-      .map((button) => button.textContent),
-  ).toEqual(["Introduction", "Setup", "Review", "Appendix", "examples"]);
+      .map((button) => button.textContent);
+  }
+  expect(pageNames()).toEqual(["Introduction", "Setup", "Review", "Appendix", "examples"]);
   expect(
     navigation().getByRole("button", { current: "page" }).textContent,
   ).toBe("Introduction");
   const appendix = navigation().getByText("Appendix");
+  function sort(value: string) {
+    fireEvent.change(navigation().getByLabelText("Sort book pages"), {
+      target: { value },
+    });
+    return pageNames();
+  }
+  expect(sort("title")).toEqual([
+    "Appendix",
+    "examples",
+    "Introduction",
+    "Review",
+    "Setup",
+  ]);
+  expect(sort("oldest")).toEqual([
+    "Review",
+    "Appendix",
+    "Introduction",
+    "Setup",
+    "examples",
+  ]);
+  expect(sort("newest")).toEqual([
+    "Appendix",
+    "Review",
+    "Setup",
+    "Introduction",
+    "examples",
+  ]);
   const iconReads = () =>
     vi
       .mocked(invoke)
@@ -6805,6 +6930,9 @@ test("four Markdown siblings select the book and show titled navigation beside t
   const before = iconReads();
   fireEvent.click(navigation().getByText("Setup"));
   await screen.findByText("Reading chapters/02.markdown");
+  expect(
+    (navigation().getByLabelText("Sort book pages") as HTMLSelectElement).value,
+  ).toBe("newest");
   expect(navigation().getByText("Appendix")).toBe(appendix);
   expect(iconReads()).toBe(before);
   fireEvent.click(screen.getByText("Source"));

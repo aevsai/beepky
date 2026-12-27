@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { LibrarySource, Listing, Target } from "./Workspace";
+import type { LibrarySource, Listing, PagePreview, Target } from "./Workspace";
 import { hasMultipleAuthors, type Commit } from "./Versions";
 import { readPageIcon } from "./Metadata";
 
@@ -16,7 +16,7 @@ export const pageKey = ({ root, path }: Target) => `${root.id}/${path}`;
 export const location = async <T>(request: object) =>
   invoke<T>("mobile_location", { request });
 
-type Entry = { name: string; directory: boolean };
+type Entry = { name: string; directory: boolean; modified?: number };
 
 // One cache per Library refresh. Only metadata and page labels, never drafts.
 export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
@@ -67,7 +67,7 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
       }
       return result.entries;
     },
-    title: (id, path) =>
+    preview: (id, path) =>
       location({ action: "title", id, path: path.split("/") }),
     match: (id, path, query, titles) =>
       location({
@@ -207,7 +207,7 @@ export function folderLibrary(
   roots: MobileRoot[],
   files: {
     entries: (id: string, path: string, images?: boolean) => Promise<Entry[]>;
-    title: LibrarySource["title"];
+    preview: (id: string, path: string) => Promise<PagePreview>;
     match: (
       id: string,
       path: string,
@@ -218,7 +218,18 @@ export function folderLibrary(
 ): Omit<LibrarySource, "image"> {
   const { match: matchText } = files;
   const folders = new Map<string, Promise<Entry[]>>();
-  const titles = new Map<string, Promise<string | null>>();
+  const previews = new Map<string, Promise<PagePreview>>();
+  function preview(id: string, path: string) {
+    const key = `${id}/${path}`;
+    const pending = previews.get(key);
+    if (pending) return pending;
+    const result = files.preview(id, path).catch((cause) => {
+      previews.delete(key);
+      throw cause;
+    });
+    previews.set(key, result);
+    return result;
+  }
   function directory(id: string, path: string) {
     const key = `${id}/${path}`;
     const pending = folders.get(key);
@@ -315,16 +326,9 @@ export function folderLibrary(
     key: pageKey,
     expandRoots: false,
     lazyTitles: true,
-    title(id, path) {
-      const key = `${id}/${path}`;
-      const pending = titles.get(key);
-      if (pending) return pending;
-      const result = files.title(id, path).catch((cause) => {
-        titles.delete(key);
-        throw cause;
-      });
-      titles.set(key, result);
-      return result;
+    preview,
+    async title(id, path) {
+      return (await preview(id, path)).title;
     },
     async images(id, path) {
       const children = await files.entries(id, path, true);
@@ -373,6 +377,7 @@ export function folderLibrary(
           listing.entries.push({
             path: child,
             directory: entry.directory,
+            modified: entry.modified,
             compactPath: visible === child ? undefined : visible,
           });
       }

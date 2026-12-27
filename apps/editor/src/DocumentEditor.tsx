@@ -457,7 +457,6 @@ function DocumentSession({
   const [outline, setOutline] = useState<HTMLDivElement | null>(null);
   const [contents, setContents] = useState<HTMLElement | null>(null);
   const [localOutline, setLocalOutline] = useState(!compact);
-  const visible = outlinePreference?.visible ?? localOutline;
   const setVisible = outlinePreference?.change ?? setLocalOutline;
   const page = useRef<HTMLElement>(null);
   const [area, setArea] = useState<HTMLTextAreaElement | null>(null);
@@ -471,10 +470,21 @@ function DocumentSession({
   const photoTools = usePhotoFrames(photoKey ?? notes?.document);
   const [find, setFind] = useState(findRequest);
   const [inspector, setInspector] = useState<"metadata" | "icon">();
+  const metadataOpen = inspector === "metadata" && !review;
+  const visible = !metadataOpen && (outlinePreference?.visible ?? localOutline);
+  function toggleOutline() {
+    if (metadataOpen) setInspector(undefined);
+    setVisible(!visible);
+  }
+  const metadataButton = useRef<HTMLButtonElement>(null);
+  function closeMetadata() {
+    setInspector(undefined);
+    metadataButton.current?.focus();
+  }
   function applyMetadata(next: string) {
     if (!mdx) setRich(richSource(next));
     onChange(next);
-    setInspector(undefined);
+    if (compact || inspector === "icon") setInspector(undefined);
   }
   const [inTable, setInTable] = useState(false);
   const menuId = useId();
@@ -614,7 +624,7 @@ function DocumentSession({
     outline: !!contents &&
       !(writing && focus) && [
         visible ? "Hide Outline" : "Show Outline",
-        () => setVisible(!visible),
+        toggleOutline,
       ],
     focus: writing &&
       actions?.toggleFocus && [
@@ -641,7 +651,7 @@ function DocumentSession({
       aria-controls={outlineId}
       title="Toggle outline (⇧⌘L)"
       aria-keyshortcuts="Shift+Meta+L"
-      onClick={() => setVisible(!visible)}
+      onClick={toggleOutline}
     >
       <ListTree />
       {compact && (visible ? "Hide outline" : "Show outline")}
@@ -711,6 +721,20 @@ function DocumentSession({
             )}
             {!compact && writing && focus && (
               <button onClick={actions?.exitFocus}>Exit focus</button>
+            )}
+            {!compact && !csv && (
+              <button
+                ref={metadataButton}
+                className="md-metadata-toggle"
+                aria-label="Metadata"
+                title="Metadata"
+                aria-expanded={metadataOpen}
+                onClick={() =>
+                  setInspector(metadataOpen ? undefined : "metadata")
+                }
+              >
+                <FileSliders />
+              </button>
             )}
             {!compact && outlineButton}
             {!compact && source && !mdx && (
@@ -993,18 +1017,22 @@ function DocumentSession({
             </div>
           )}
           {navigation}
-          {!compact && !visible && contents && !(writing && focus) && (
-            <button
-              className="md-outline-restore"
-              aria-label="Expand page outline"
-              aria-controls={outlineId}
-              aria-expanded={false}
-              title="Expand page outline"
-              onClick={() => setVisible(true)}
-            >
-              <ListTree />
-            </button>
-          )}
+          {!compact &&
+            !metadataOpen &&
+            !visible &&
+            contents &&
+            !(writing && focus) && (
+              <button
+                className="md-outline-restore"
+                aria-label="Expand page outline"
+                aria-controls={outlineId}
+                aria-expanded={false}
+                title="Expand page outline"
+                onClick={() => setVisible(true)}
+              >
+                <ListTree />
+              </button>
+            )}
           <div
             id={outlineId}
             ref={setOutline}
@@ -1036,10 +1064,11 @@ function DocumentSession({
           )}
         </div>
       </section>
-      {inspector === "metadata" && (
+      {metadataOpen && (
         <Metadata
           value={value}
-          close={() => setInspector(undefined)}
+          compact={compact}
+          close={closeMetadata}
           apply={applyMetadata}
         />
       )}

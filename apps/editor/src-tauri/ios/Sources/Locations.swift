@@ -84,6 +84,7 @@ func isDocument(_ name: String) -> Bool {
 struct Entry: Encodable {
     let name: String
     var directory = false
+    var modified: Double?
     var id: String?
     var branch: String?
     var account: String?
@@ -152,7 +153,7 @@ private func accessFolder(_ root: URL, path: [String], request: Request) throws 
             }
             if listing {
                 let keys: Set<URLResourceKey> = [
-                    .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey,
+                    .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .contentModificationDateKey,
                 ]
                 let children = try FileManager.default.contentsOfDirectory(
                     at: url,
@@ -162,7 +163,8 @@ private func accessFolder(_ root: URL, path: [String], request: Request) throws 
                     guard values.isSymbolicLink != true, values.isPackage != true else { return nil }
                     let name = child.lastPathComponent
                     if values.isDirectory == true { return Entry(name: name, directory: true) }
-                    return values.isRegularFile == true && request.includes(name) ? Entry(name: name) : nil
+                    guard values.isRegularFile == true, request.includes(name) else { return nil }
+                    return Entry(name: name, modified: values.contentModificationDate.map { $0.timeIntervalSince1970 * 1000 })
                 }
                 return Reply(entries: entries)
             }

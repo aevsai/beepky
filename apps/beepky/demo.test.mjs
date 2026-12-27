@@ -383,15 +383,27 @@ test("the homepage edits local documents, protects external changes and shares o
   const folderInput = recipient.locator('input[webkitdirectory]');
   await folderInput.evaluate(input => {
     const transfer = new DataTransfer();
-    const file = new File(['# Fallback'], 'file.md');
-    Object.defineProperty(file, 'webkitRelativePath', { value: 'Project/Nested/file.md' });
-    transfer.items.add(file);
+    for (const [name, text] of [
+      ['file.md', '# Fallback'],
+      ['2026-01-02-winter.md', '# Winter'],
+      ['a.md', '---\ndate: 2025-03-01\n---\n# Spring'],
+      ['z.md', '---\ntitle: Summer\npubDate: "2026-06-14"\n---\n# Travel'],
+    ]) {
+      const file = new File([text], name);
+      Object.defineProperty(file, 'webkitRelativePath', { value: `Project/Nested/${name}` });
+      transfer.items.add(file);
+    }
     input.files = transfer.files;
     input.dispatchEvent(new Event('change', { bubbles: true }));
   });
   await recipient.getByRole('button', { name: 'Expand Nested' }).click();
   await recipient.getByRole('button', { name: 'Fallback', exact: true }).click();
   await recipient.getByRole('heading', { name: 'Fallback' }).waitFor();
+  await recipient.setViewportSize({ width: 1800, height: 800 });
+  await recipient.getByLabel('Sort book pages').selectOption('newest');
+  const chapters = recipient.locator('.md-docs [data-nav-item]');
+  await chapters.first().filter({ hasText: 'Summer' }).waitFor();
+  assert.deepEqual(await chapters.allTextContents(), ['Summer', 'Winter', 'Spring', 'Fallback']);
   await recipient.getByRole('button', { name: 'New document', exact: true }).click();
   assert.equal(recipient.url(), url + '#new=md');
   await recipient.getByRole('button', { name: 'Location settings for Project' }).click();
@@ -509,7 +521,7 @@ test('web editor uses shared location preferences, search, pins and private note
   await button('Note options').click();
   await button('Unpin from location').click();
   await reminder.waitFor({ state: 'detached' });
-  await page.getByRole('navigation', { name: 'Locations' }).getByRole('button', { name: 'Beepky', exact: true }).click();
+  await page.getByRole('group', { name: 'Pinned' }).getByRole('button', { name: 'Beepky', exact: true }).click();
   assert.equal(await reminder.inputValue(), 'Private reminder');
   await button('File actions').click();
   await button('Saved stickies…').click();

@@ -479,7 +479,7 @@ fn folder_scope_ignores_links_and_saves_only_reviewed_versions() -> io::Result<(
     scan.remaining = 10000;
     fs::write(
         root.join("docs/visible.md"),
-        "---\ntitle: 'Start here'\n---\n\n# Other",
+        "---\ntitle: 'Start here'\npublished: true\npubDate: '2026-03-09' # post\n---\n\n# Other",
     )?;
     fs::write(root.join("docs/guide.markdown"), "# Getting started\r\n")?;
     scan.kind = Listing::Editor {
@@ -508,7 +508,12 @@ fn folder_scope_ignores_links_and_saves_only_reviewed_versions() -> io::Result<(
     scan.results.clear();
     open()?.resolve("docs")?.scan(&mut scan, false)?;
     assert_eq!(scan.results.len(), 2);
-    assert!(scan.results.iter().any(|e| e["title"] == "Start here"));
+    assert!(
+        scan.results
+            .iter()
+            .any(|e| e["title"] == "Start here" && e["date"] == "2026-03-09")
+    );
+    assert!(scan.results.iter().all(|e| e["modified"].is_number()));
     assert!(scan.results.iter().any(|e| e["title"] == "Getting started"));
     scan.kind = Listing::Editor {
         titles: false,

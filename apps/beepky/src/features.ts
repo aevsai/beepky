@@ -35,6 +35,8 @@ Try it with [a folder of blog posts](../Use%20cases/blogs-as-code.md).`,
 2. Start each page with a title. Use filenames like \`01-arrival.md\` and \`02-trails.md\` to set the order.
 3. Add a \`README.md\` for the introduction. Select the folder name to open it, or use the arrow to browse its chapters.
 
+For a blog, choose **Newest first** from the sort icon beside the book title. Beepky uses dates like \`pubDate: 2026-06-14\` in frontmatter or a date at the start of the filename. You can also sort alphabetically by title or filename.
+
 Use the book icon beside **Locations** to switch between page titles and filenames. See [Documentation as code](../Use%20cases/documentation-as-code.md) for a larger example.`,
   },
   {

@@ -2,7 +2,8 @@
 
 mod platform;
 pub use platform::{
-    FolderStore, absolute_path, open_absolute, page_title, search_snippet, update_text_file,
+    FolderStore, absolute_path, open_absolute, page_preview, page_title, search_snippet,
+    update_text_file,
 };
 
 pub fn is_ignored_name(name: &str) -> bool {
