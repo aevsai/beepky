@@ -26,14 +26,14 @@
   overflow: auto;
   scrollbar-gutter: stable both-edges;
 }
-.md-page .md-body[data-margin-source] > :is(.md-docs, .md-outline) {
+.md-page .md-body[data-margin-source] :is(.md-docs, .md-outline) {
   position: sticky;
   grid-area: 1 / 1 / 2 / -1;
   align-self: start;
   margin: 48px var(--rail-bleed, 4px) 0;
   max-height: calc(100dvh - 128px);
 }
-.md-body[data-margin-source] > .md-docs {
+.md-body[data-margin-source] .md-docs {
   justify-self: start;
 }
 .md-body[data-margin-source] > .md-outline {
