@@ -84,6 +84,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
             return {
               content: [
                 "# Lisbon",
+                "- [x] Book tickets",
                 "$x^2$",
                 "$$\\frac{x}{2} \\in \\mathbb{R}$$",
                 "```mermaid\nflowchart LR\nArrival --> Departure\n```",
@@ -538,6 +539,8 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         assert.equal(loaded, family);
         if (name !== "Handwritten") await styles.click();
       }
+      await page.getByRole("combobox", { name: "Accent color" }).click();
+      await page.getByRole("option", { name: "Purple" }).click();
       await button("Close location style").click();
       await button("Back to Locations").click();
       const font = (element) =>
@@ -566,6 +569,16 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       assert.match(
         await font(page.getByLabel("Document text")),
         /Shantell Sans/,
+      );
+      const task = page.locator(
+        '.rich-editor-surface input[type="checkbox"]:checked',
+      );
+      assert.deepEqual(
+        await task.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return [style.backgroundColor, style.accentColor];
+        }),
+        ["rgb(185, 162, 255)", "rgb(185, 162, 255)"],
       );
       const diagram = button("Expand Mermaid diagram");
       const label = diagram.locator(".pele-label").first();

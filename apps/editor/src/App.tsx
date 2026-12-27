@@ -34,7 +34,12 @@ import { isCsv } from "@beepky/ui/csv";
 import { AskAgent } from "./AskAgent";
 import { attachNotes } from "./Sticky";
 import { dateKey, useStickies } from "./Notes";
-import { blankCsv, DocumentEditor, isMdx } from "./DocumentEditor";
+import {
+  blankCsv,
+  DocumentEditor,
+  isMdx,
+  type DocumentView,
+} from "./DocumentEditor";
 import { usePageIcon } from "./Metadata";
 import { movePhotoFrames, writingAttributes } from "./Writing";
 import { SearchDialog, type SearchMode } from "./SearchDialog";
@@ -95,6 +100,7 @@ type FileData = { content: string; version: string };
 type Document = Target & FileData & { bookPath?: string };
 type Tab = {
   temporary: string;
+  view: React.RefObject<DocumentView>;
   file?: Document;
   template?: { name: string; content: string };
   origin?: { beside: Target; name?: string };
@@ -104,6 +110,7 @@ type Tab = {
 function newTab(file?: Document, template?: Tab["template"]): Tab {
   return {
     temporary: `draft:${crypto.randomUUID()}`,
+    view: { current: {} },
     file,
     template,
     draft: file?.content ?? template?.content ?? "",
@@ -316,7 +323,13 @@ export function App() {
   const [creating, setCreating] = useState<Target & { csv: boolean }>();
   const [saving, setSaving] = useState(false);
   const dirty = edited(tab);
-  const anyDirty = tabs.some(edited);
+  const unsaved = new Set(
+    tabs
+      .filter(edited)
+      .map((item) => (item.file ? fullPath(item.file) : item.temporary)),
+  );
+  const anyDirty = unsaved.size > 0;
+  const drafts = tabs.filter((item) => !item.file);
   const name = tabName(tab);
   const newCsv = !file && !origin?.name && isCsv(name);
   const current = file && fullPath(file);
@@ -347,11 +360,6 @@ export function App() {
       })),
     });
   }, [tabs, current, session]);
-  useEffect(() => {
-    workspaceElement.current
-      ?.querySelector('.md-tabs [data-active="true"]')
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [session, tabs.length]);
   const pageIcon = usePageIcon(isCsv(name) ? "" : draft);
   const shortcutEnabled = useRef(false);
   useEffect(() => {
@@ -815,10 +823,9 @@ export function App() {
     });
   }
 
-  function closeTab(item: Tab) {
+  function closeTab() {
     void run(async () => {
-      if (await canLeave([item], item === tab && reviewing))
-        removeTabs(tabs.filter((other) => other !== item));
+      if (await canLeave()) removeTabs(tabs.filter((item) => item !== tab));
     });
   }
 
@@ -985,9 +992,7 @@ export function App() {
             fullPath(item.file) === destinationPath,
         )
       )
-        throw Error(
-          "This file is open in another tab. Close it before replacing it.",
-        );
+        throw Error("This file is already open. Close it before replacing it.");
       if (file && destinationPath === current) target = file;
       else if (
         target.version &&
@@ -1040,10 +1045,19 @@ export function App() {
     }
   }
 
-  function replaceFromDisk(target: Document, data: FileData) {
+  function replaceDraft(draft: string, document = file) {
     sharing.reset();
-    patchTab({ file: { ...target, ...data }, draft: data.content });
+    patchTab({
+      file: document,
+      draft,
+      placeholder: false,
+      view: { current: {} },
+    });
     setSession((value) => value + 1);
+  }
+
+  function replaceFromDisk(target: Document, data: FileData) {
+    replaceDraft(data.content, { ...target, ...data });
   }
 
   async function refreshOpenFile(rootId: string) {
@@ -1083,7 +1097,7 @@ export function App() {
     if (
       tabs.some((item) => item.file && fullPath(item.file) === fullPath(target))
     )
-      throw Error("Already exists in an open tab. Choose a new filename.");
+      throw Error("Already exists. Choose a new filename.");
     const { root, path } = target;
     const { version } = await invoke<{ version: string }>("save_folder_file", {
       id: root.id,
@@ -1306,6 +1320,11 @@ export function App() {
   const arrange = () => void run(agent ? restoreWindows : askAgent);
   useMenuCommands(
     {
+      "next-document":
+        tabs.length > 1 && (() => selectTab((index + 1) % tabs.length)),
+      "previous-document":
+        tabs.length > 1 &&
+        (() => selectTab((index + tabs.length - 1) % tabs.length)),
       pin: pin &&
         !reviewing && [pinned ? "Unpin Document" : "Pin Document", pin],
       reload: !reviewing && reload,
@@ -1389,7 +1408,7 @@ export function App() {
         newDocument(action === "new-csv");
       if (action === "open") pick();
       if (action === "close-tab" && !document.querySelector("dialog[open]"))
-        closeTab(tab);
+        closeTab();
       if (action === "add-location") void run(addLocation);
       if (action === "settings" || action === "check-updates")
         setSettings(action === "check-updates" ? "System" : "Editor");
@@ -1556,6 +1575,30 @@ export function App() {
         )}
         {sidebar && (
           <Sidebar
+            recentDrafts={drafts
+              .flatMap((item, i) => {
+                if (item === tab) return [];
+                const label = tabName(item);
+                return (
+                  <button
+                    key={item.temporary}
+                    data-nav-item=""
+                    title={`Switch to ${label}`}
+                    aria-description={
+                      unsaved.has(item.temporary)
+                        ? "Unsaved changes"
+                        : undefined
+                    }
+                    onClick={() => selectTab(tabs.indexOf(item))}
+                  >
+                    <span>{label}</span>
+                    <small>
+                      {drafts.length > 1 ? `Draft ${i + 1}` : "Draft"}
+                    </small>
+                  </button>
+                );
+              })
+              .reverse()}
             activeLocation={id}
             appUpdate={updateButton}
             locationRevisions={locationRevisions}
@@ -1582,6 +1625,7 @@ export function App() {
             nav={{
               disclosure,
               current,
+              unsaved,
               currentIcon: pageIcon,
               reveal,
               clearReveal: () => setReveal(undefined),
@@ -1611,6 +1655,7 @@ export function App() {
           <FileImageLoader.Provider value={loadImage}>
             <DocumentEditor
               session={session}
+              view={tab.view}
               pageIcon={pageIcon}
               position={file && readingPosition(file)}
               notes={{
@@ -1656,6 +1701,7 @@ export function App() {
                     key={`${book.root.id}\0${book.path}`}
                     disclosure={disclosure}
                     book={book}
+                    unsaved={unsaved}
                     currentIcon={pageIcon}
                     team={tree}
                     history={activity}
@@ -1698,69 +1744,25 @@ export function App() {
                                 reviewText,
                               );
                               sharing.share(live.id);
-                            } else {
-                              sharing.reset();
-                              patchTab({
-                                draft: reviewText,
-                                placeholder: false,
-                              });
-                              setSession((value) => value + 1);
-                            }
+                            } else replaceDraft(reviewText);
                             setError("");
                           },
                     }
                   : undefined
               }
               notice={
-                <>
-                  {tabs.length > 1 && (
-                    <div
-                      className="md-tabs"
-                      role="group"
-                      aria-label="Open documents"
-                    >
-                      {tabs.map((item, i) => {
-                        const label = tabName(item);
-                        const path = item.file ? fullPath(item.file) : label;
-                        return (
-                          <div key={item.temporary} data-active={index === i}>
-                            <button
-                              aria-pressed={i === index}
-                              aria-description={
-                                edited(item) ? "Unsaved changes" : undefined
-                              }
-                              title={`Switch to ${path}`}
-                              onClick={() => selectTab(i)}
-                            >
-                              {edited(item) && <i aria-hidden="true" />}
-                              <span>{label}</span>
-                            </button>
-                            <button
-                              aria-label={`Close ${label}`}
-                              title={`Close ${path}`}
-                              onClick={() => closeTab(item)}
-                            >
-                              <X />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                  {error && !creating && (
-                    <div role="alert">
-                      {error}
-                      {file && (
-                        <button
-                          onClick={() => void run(() => open(file, true))}
-                        >
-                          Reload from disk…
-                        </button>
-                      )}
-                      <button onClick={clearErrors}>Dismiss</button>
-                    </div>
-                  )}
-                </>
+                error &&
+                !creating && (
+                  <div role="alert">
+                    {error}
+                    {file && (
+                      <button onClick={() => void run(() => open(file, true))}>
+                        Reload from disk…
+                      </button>
+                    )}
+                    <button onClick={clearErrors}>Dismiss</button>
+                  </div>
+                )
               }
               searchAction={
                 <button
@@ -1842,8 +1844,8 @@ export function App() {
               fileActions={
                 <>
                   {narrow && agentActions}
-                  <button onClick={() => closeTab(tab)} title="Close tab (⌘W)">
-                    <X /> Close tab
+                  <button onClick={closeTab} title="Close document (⌘W)">
+                    <X /> Close document
                   </button>
                   <button
                     onClick={toggleWindow}
@@ -2051,9 +2053,7 @@ export function App() {
                 };
               addTab({ ...next, draft: text });
             } else {
-              sharing.reset();
-              patchTab({ draft: text });
-              setSession((value) => value + 1);
+              replaceDraft(text);
               setGit(undefined);
             }
             setError("");

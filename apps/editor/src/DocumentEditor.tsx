@@ -382,6 +382,12 @@ export function DocumentEditor({
   );
 }
 
+export type DocumentView = {
+  source?: boolean;
+  top?: number;
+  sourceTop?: number;
+};
+
 /** Key by opened document, not by save version, to isolate selection and undo. */
 function DocumentSession({
   name,
@@ -403,6 +409,7 @@ function DocumentSession({
   breadcrumbs,
   navigation,
   compact = false,
+  view,
   position,
   outlinePreference,
   findRequest,
@@ -429,6 +436,7 @@ function DocumentSession({
   breadcrumbs?: ReactNode | ((menuId: string) => ReactNode);
   navigation?: ReactNode;
   compact?: boolean;
+  view?: React.RefObject<DocumentView>;
   position?: { key: string; top: number; save: (top: number) => void };
   outlinePreference?: { visible: boolean; change: (visible: boolean) => void };
   findRequest?: { query?: string };
@@ -440,7 +448,9 @@ function DocumentSession({
   const mdx = isMdx(name);
   const [grid, setGrid] = useState(() => (csv ? csvTable(value) : undefined));
   const [rich, setRich] = useState(() => richSource(csv || mdx ? "" : value));
-  const [editingSource, setSource] = useState(!!grid?.error);
+  const [editingSource, setSource] = useState(
+    () => !!grid?.error || !!view?.current.source,
+  );
   // The Markdown serializer cannot round-trip JSX, expressions or imports.
   const source = mdx || editingSource;
   const outlineId = useId();
@@ -471,18 +481,21 @@ function DocumentSession({
   const sourceTop = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
     if (!source) sourceTop.current = undefined;
-    if (!source && (!position || csv)) return;
+    if (!source && !view && (!position || csv)) return;
     const panel = source
       ? sourceMargin
         ? area?.parentElement
         : area
-      : editor?.view.dom.closest<HTMLElement>(".md-prose");
+      : csv
+        ? prose
+        : editor?.view.dom.closest<HTMLElement>(".md-prose");
     if (!panel) return;
     const mobilePage = compact && !source ? page.current : null;
     // Source hands scrolling to the page while margin notes are visible.
-    const bookmark = source && !mdx ? undefined : position;
-    let top =
-      sourceTop.current ?? (!jump && !findRequest ? bookmark?.top : 0) ?? 0;
+    const bookmark = (source && !mdx) || csv ? undefined : position;
+    const offset = source ? "sourceTop" : "top";
+    const saved = view?.current[offset] ?? bookmark?.top;
+    let top = sourceTop.current ?? (!jump && !findRequest ? saved : 0) ?? 0;
     if (top > 0) panel.scrollTop = top;
     let turn = top;
     let timer: number | undefined;
@@ -516,6 +529,7 @@ function DocumentSession({
         }
       }
       if (source) sourceTop.current = top;
+      if (view) view.current[offset] = top;
       if (!bookmark) return;
       window.clearTimeout(timer);
       timer = window.setTimeout(flush, 300);
@@ -529,7 +543,18 @@ function DocumentSession({
       flush();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- never reapply the position while reading.
-  }, [position?.key, editor, area, csv, mdx, source, sourceMargin, compact]);
+  }, [
+    position?.key,
+    editor,
+    area,
+    prose,
+    csv,
+    mdx,
+    source,
+    sourceMargin,
+    compact,
+    view,
+  ]);
   useEffect(() => {
     if (findRequest) setFind(findRequest);
   }, [findRequest]);
@@ -575,6 +600,7 @@ function DocumentSession({
         if (next.error) return;
       } else setRich(richSource(value));
     }
+    if (view) view.current.source = !source;
     setSource(!source);
   }
   function toggleStickies() {

@@ -117,14 +117,15 @@
   cursor: inherit;
 }
 .rich-editor-surface li[data-type="taskItem"] > label > input:checked {
-  border-color: var(--status-success-fg);
-  background: var(--status-success-fg);
+  --task-fill: var(--link-accent, var(--primary));
+  border-color: color-mix(in srgb, var(--task-fill) 40%, var(--foreground));
+  background: var(--task-fill);
 }
 .rich-editor-surface li[data-type="taskItem"] > label > input:checked::before {
   content: "";
   width: 0.32em;
   height: 0.58em;
-  border: solid var(--background);
+  border: solid var(--task-check, var(--primary-foreground));
   border-width: 0 2px 2px 0;
   transform: translateY(-0.06em) rotate(45deg);
 }

@@ -1232,6 +1232,7 @@ export function useBook(
 
 export function PageNavigation({
   book,
+  unsaved,
   currentIcon,
   open,
   team,
@@ -1239,6 +1240,7 @@ export function PageNavigation({
   disclosure,
 }: {
   disclosure: Navigation["disclosure"];
+  unsaved?: Navigation["unsaved"];
   team?: TeamTree;
   history?: Navigation["history"];
   book: NonNullable<ReturnType<typeof useBook>["book"]>;
@@ -1315,6 +1317,9 @@ export function PageNavigation({
             <button
               data-nav-item=""
               title={home}
+              aria-description={
+                home && unsaved?.has(home) ? "Unsaved changes" : undefined
+              }
               aria-current={
                 current === source.key({ root, path: readme })
                   ? "page"
@@ -1335,6 +1340,7 @@ export function PageNavigation({
           nav={{
             disclosure,
             current,
+            unsaved,
             currentIcon,
             source,
             revision,
@@ -1365,6 +1371,7 @@ type Navigation = {
   history?: (target: Target) => void;
   toggleChanges?: () => void;
   current?: string;
+  unsaved?: ReadonlySet<string>;
   currentIcon?: string;
   reveal?: Target;
   book?: Target;
@@ -1437,6 +1444,7 @@ const FileRow = memo(function FileRow({
   currentIcon,
   tree,
   active,
+  dirty,
   actions,
 }: Target &
   Pick<Navigation, "docs" | "fileIcon" | "current" | "currentIcon"> & {
@@ -1444,6 +1452,7 @@ const FileRow = memo(function FileRow({
     source: LibrarySource;
     tree?: TeamTree;
     active?: React.Ref<HTMLButtonElement>;
+    dirty?: boolean;
     actions: React.RefObject<{ nav: Navigation; listing: Listing }>;
   }) {
   const target = { root, path };
@@ -1453,6 +1462,7 @@ const FileRow = memo(function FileRow({
       data-nav-item=""
       ref={active}
       aria-current={active ? "page" : undefined}
+      aria-description={dirty ? "Unsaved changes" : undefined}
       title={fullPath(target)}
       onPointerDown={(event) => actions.current.nav.drag?.(event, target)}
       onClick={() =>
@@ -1530,7 +1540,8 @@ function Directory({
           )
             return null;
           const target = { root, path: entry.path };
-          const selected = current === source.key(target);
+          const key = source.key(target);
+          const selected = current === key;
           return entry.directory ? (
             <Branch
               key={entry.compactPath ?? entry.path}
@@ -1549,6 +1560,7 @@ function Directory({
               current={selected ? current : undefined}
               currentIcon={selected ? nav.currentIcon : undefined}
               active={selected ? active : undefined}
+              dirty={nav.unsaved?.has(key)}
               tree={tree}
               actions={actions}
             />
@@ -1907,6 +1919,11 @@ function Branch({
           book || destination ? "location" : selected ? "page" : undefined
         }
         title={folder}
+        aria-description={
+          readme && nav.unsaved?.has(source.key({ root, path: readme }))
+            ? "Unsaved changes"
+            : undefined
+        }
         aria-expanded={nameToggles && !nav.browse ? expanded : undefined}
         onClick={activate}
       >
@@ -2729,6 +2746,7 @@ function OtherLocations({
 }
 
 export function Sidebar({
+  recentDrafts,
   builtIn,
   locationStyleKey,
   styleButton,
@@ -2751,6 +2769,7 @@ export function Sidebar({
   pick,
   actions,
 }: {
+  recentDrafts?: ReactNode[];
   builtIn?: { id: string; icon: ReactNode };
   locationStyleKey?: (location: Location) => string;
   styleButton?: (location: Location) => ReactNode;
@@ -2821,8 +2840,8 @@ export function Sidebar({
     );
   }
   function group(label: "Pinned" | "Recent", files: Target[]) {
-    if (!files.length) return null;
     const recent = label === "Recent";
+    if (!files.length && !(recent && recentDrafts?.length)) return null;
     const open = workspace.expanded[label] ?? true;
     return (
       <details open={open} className={recent ? "md-recent" : undefined}>
@@ -2835,7 +2854,12 @@ export function Sidebar({
           {label}
           <ChevronRight />
         </summary>
-        <div className={recent ? "md-sidebar-scroll" : undefined}>
+        <div
+          role="group"
+          aria-label={label}
+          className={recent ? "md-sidebar-scroll" : undefined}
+        >
+          {recent && recentDrafts}
           {files.map((file) => (
             <button
               key={source.key(file)}
@@ -2843,6 +2867,11 @@ export function Sidebar({
               title={fullPath(file)}
               aria-current={
                 nav.current === source.key(file) ? "page" : undefined
+              }
+              aria-description={
+                nav.unsaved?.has(source.key(file))
+                  ? "Unsaved changes"
+                  : undefined
               }
               onPointerDown={(event) => {
                 if (!nav.drag) return;
@@ -2880,6 +2909,14 @@ export function Sidebar({
       </details>
     );
   }
+  // Open files can outlive the ten saved Recent entries, including after a restart.
+  const recent = new Map(
+    workspace.recent.map((file) => [source.key(file), file]),
+  );
+  for (const file of workspace.openDocuments)
+    recent.set(source.key(file), file);
+  for (const file of workspace.pins) recent.delete(source.key(file));
+  if (nav.current) recent.delete(nav.current);
   return (
     <>
       {editing && (
@@ -3024,16 +3061,7 @@ export function Sidebar({
             </OtherLocations>
           )}
         </div>
-        {group(
-          "Recent",
-          workspace.recent.filter(
-            (item) =>
-              source.key(item) !== nav.current &&
-              !workspace.pins.some(
-                (pin) => source.key(pin) === source.key(item),
-              ),
-          ),
-        )}
+        {group("Recent", [...recent.values()])}
         {appUpdate}
       </nav>
     </>

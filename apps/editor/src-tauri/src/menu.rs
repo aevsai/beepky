@@ -83,7 +83,7 @@ pub fn install(app: &App, bundled: bool) -> tauri::Result<()> {
         .item(&control("publish", "Publish…", None)?)
         .item(&mcp.build()?)
         .separator()
-        .item(&action("close-tab", "Close Tab", "CmdOrCtrl+W")?);
+        .item(&action("close-tab", "Close Document", "CmdOrCtrl+W")?);
     #[cfg(target_os = "linux")]
     let file = file.item(&action("quit", "Quit", "Ctrl+Q")?);
     #[cfg(target_os = "windows")]
@@ -224,11 +224,24 @@ pub fn install(app: &App, bundled: bool) -> tauri::Result<()> {
         .text("editor:maximize", "Maximize or Restore");
     #[cfg(not(target_os = "linux"))]
     let window = window.minimize().maximize();
-    let window = window.separator().item(&action(
-        "small-window",
-        "Toggle Small Window",
-        "CmdOrCtrl+Shift+K",
-    )?);
+    let window = window
+        .separator()
+        .item(&control(
+            "next-document",
+            "Next Document",
+            Some("Ctrl+Tab"),
+        )?)
+        .item(&control(
+            "previous-document",
+            "Previous Document",
+            Some("Ctrl+Shift+Tab"),
+        )?)
+        .separator()
+        .item(&action(
+            "small-window",
+            "Toggle Small Window",
+            "CmdOrCtrl+Shift+K",
+        )?);
     #[cfg(target_os = "macos")]
     let window = window
         .item(&control("agent", "Ask Agent…", None)?)
