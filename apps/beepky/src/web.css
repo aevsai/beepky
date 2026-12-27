@@ -21,7 +21,7 @@
 }
 @media (width >= 760px) {
   .web-welcome .md-page {
-    --rail: min(248px, 50vw - 190px);
+    --rail: min(272px, 50vw - 190px);
     margin-left: var(--rail);
   }
 }

@@ -10,6 +10,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -113,7 +114,7 @@ export const defaultWorkspace = {
   books: [] as Bookmark[],
   sidebar: false,
   expanded: {} as Record<string, boolean>,
-  sidebarWidth: 248,
+  sidebarWidth: 272,
   docs: false,
   hideEmpty: true,
   rememberedAgent: null as { name: string; bundleId: string } | null,
@@ -1478,10 +1479,10 @@ const FileRow = memo(function FileRow({
         ) : csv ? (
           <FileSpreadsheet />
         ) : (
-          !docs && <FileText />
+          !docs && <FileText className="md-tree-icon" />
         )}
       </FileIcon>
-      <span>
+      <span title={docs ? title : undefined}>
         {docs && source.lazyTitles && !csv ? (
           <SavedPageTitle file={target} source={source} />
         ) : docs ? (
@@ -1503,7 +1504,9 @@ function Directory({
   nav,
   listing,
   readme,
+  depth = 0,
 }: {
+  depth?: number;
   root: Location;
   nav: Navigation;
   listing: Listing;
@@ -1518,7 +1521,12 @@ function Directory({
     actions.current = { nav, listing };
   }, [nav, listing]);
   const tree = nav.team?.id === root.id ? nav.team : undefined;
-  const entries = useMemo(() => orderedEntries(listing, docs), [docs, listing]);
+  const ordered = useMemo(() => orderedEntries(listing, docs), [docs, listing]);
+  const entries = tree?.only
+    ? ordered.filter((entry) =>
+        (entry.directory ? tree.counts : tree.changed).has(entry.path),
+      )
+    : ordered;
   const { current, reveal } = nav;
   const active = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -1527,24 +1535,16 @@ function Directory({
   }, [current, reveal, listing]);
   return (
     <DirectoryRevision value={nav.revision}>
-      <div className="md-branch">
+      <div className="md-branch" style={{ "--depth": depth } as CSSProperties}>
         {entries.map((entry) => {
-          if (
-            entry.path === readme &&
-            !(tree?.only && tree.changed.has(entry.path))
-          )
-            return null;
-          if (
-            tree?.only &&
-            !(entry.directory ? tree.counts : tree.changed).has(entry.path)
-          )
-            return null;
+          if (entry.path === readme && !tree?.only) return null;
           const target = { root, path: entry.path };
           const key = source.key(target);
           const selected = current === key;
           return entry.directory ? (
             <Branch
               key={entry.compactPath ?? entry.path}
+              depth={depth + 1}
               {...target}
               compactPath={entry.compactPath}
               nav={nav}
@@ -1566,7 +1566,14 @@ function Directory({
             />
           );
         })}
-        {!listing.entries.length && <p>No Markdown, MDX or CSV files</p>}
+        {tree?.only && !depth && nav.toggleChanges && !entries.length ? (
+          <>
+            <p role="status">No changed files</p>
+            <button onClick={nav.toggleChanges}>Clear filter</button>
+          </>
+        ) : !listing.entries.length ? (
+          <p>No Markdown, MDX or CSV files</p>
+        ) : null}
         {listing.truncated && <p>Partial results</p>}
       </div>
     </DirectoryRevision>
@@ -1597,7 +1604,10 @@ function LocationCard({
   publishInToolbar,
   sync,
   children,
-}: LocationControls & { root: Location; children: ReactNode }) {
+}: LocationControls & {
+  root: Location;
+  children: (gitButton?: ReactNode) => ReactNode;
+}) {
   const id = useId();
   const card = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(false);
@@ -1654,6 +1664,24 @@ function LocationCard({
           publishInToolbar,
           checkFailed: team?.checkFailed,
         });
+  const routine =
+    step === "Check for updates" || step === checked || step === "Open Git";
+  const branch = current?.branch !== "main" ? current?.branch : undefined;
+  const compact = routine && !branch;
+  const gitButton = sync && (
+    <button
+      className="md-location-git"
+      aria-label={`Git for ${rootName(root)}: ${step}`}
+      aria-description={current?.branch}
+      aria-haspopup="dialog"
+      data-pending={!!current?.merge}
+      onClick={() => sync(root)}
+    >
+      <GitBranch />
+      {branch && <span>{branch}</span>}
+      {!routine && <b>{step}</b>}
+    </button>
+  );
   const parentPath = parent(root.path);
   const beside = window.innerWidth >= 760;
   const conflicts = status?.changes.filter((change) => change.conflict).length;
@@ -1675,47 +1703,38 @@ function LocationCard({
       }}
       onClickCapture={dismiss}
     >
-      {children}
-      <div className="md-sync-row">
-        {!current && (
-          <span className="md-location-parent">
-            {mobile ? (
-              root.branch ? (
-                <GitBranch />
+      {children(compact && gitButton)}
+      {(!current || !compact || styleButton) && (
+        <div className="md-sync-row">
+          {!current && (
+            <span className="md-location-parent">
+              {mobile ? (
+                root.branch ? (
+                  <GitBranch />
+                ) : (
+                  <Files />
+                )
+              ) : builtIn ? (
+                <BookOpen />
+              ) : inCloudStorage(root.path) ? (
+                <Cloud />
               ) : (
-                <Files />
-              )
-            ) : builtIn ? (
-              <BookOpen />
-            ) : inCloudStorage(root.path) ? (
-              <Cloud />
-            ) : (
-              <Laptop />
-            )}
-            <span>
-              {mobile
-                ? (root.branch ?? "Files")
-                : builtIn
-                  ? "Built in"
-                  : basename(parentPath) || "Local folder"}
-              {mobile && root.branch && !mobile.account && " · Read only"}
+                <Laptop />
+              )}
+              <span>
+                {mobile
+                  ? (root.branch ?? "Files")
+                  : builtIn
+                    ? "Built in"
+                    : basename(parentPath) || "Local folder"}
+                {mobile && root.branch && !mobile.account && " · Read only"}
+              </span>
             </span>
-          </span>
-        )}
-        {styleButton}
-        {sync && (
-          <button
-            aria-label={`Git for ${rootName(root)}: ${step}`}
-            aria-haspopup="dialog"
-            data-pending={!!current?.merge}
-            onClick={() => sync(root)}
-          >
-            <GitIcon />
-            {current && <span>{current.branch}</span>}
-            <b>{step}</b>
-          </button>
-        )}
-      </div>
+          )}
+          {styleButton}
+          {!compact && gitButton}
+        </div>
+      )}
       {anchor &&
         createPortal(
           <div
@@ -1739,6 +1758,12 @@ function LocationCard({
                 <Folder />
                 {root.path}
               </div>
+              {sync && current && (
+                <div>
+                  <GitBranch />
+                  {current.branch} · {step}
+                </div>
+              )}
               {!sync ? null : !trusted ? (
                 <div>
                   <GitIcon />
@@ -1753,10 +1778,6 @@ function LocationCard({
               ) : (
                 <>
                   <div>
-                    <GitBranch />
-                    {status.branch}
-                  </div>
-                  <div>
                     <Files />
                     {status.changes.length
                       ? `${status.changes.length} changed ${status.changes.length === 1 ? "file" : "files"}`
@@ -1769,6 +1790,7 @@ function LocationCard({
                     {syncStatus(status, false)}
                     {status.origin &&
                       !status.busy &&
+                      step !== checked &&
                       ` · ${checked ?? "Remote not checked this session"}`}
                   </div>
                 </>
@@ -1785,12 +1807,14 @@ function Branch({
   root,
   path: start,
   compactPath,
+  depth = 0,
   nav,
   settings,
   card,
   icon,
 }: Target & {
   card?: LocationControls;
+  depth?: number;
   compactPath?: string;
   icon?: ReactNode;
   nav: Navigation;
@@ -1900,11 +1924,29 @@ function Branch({
     book || saved ? (
       <BookOpen className="md-book-icon" />
     ) : (
-      !nav.docs && (expanded ? <FolderOpen /> : <Folder />)
+      !nav.docs &&
+      (expanded ? (
+        <FolderOpen className="md-tree-icon" />
+      ) : (
+        <Folder className="md-tree-icon" />
+      ))
     );
   const destination =
     nav.selectedFolder?.root.id === root.id && nav.selectedFolder.path === path;
-  const header = (
+  const disclosure = !leaf && (
+    <button
+      aria-label={`${expanded ? "Collapse" : "Expand"} ${label}`}
+      aria-expanded={expanded}
+      onClick={toggle}
+    >
+      <ChevronRight />
+    </button>
+  );
+  const leading = !!path && !!nav.books;
+  const changeLabel = changes
+    ? `${changes} changed ${changes === 1 ? "document" : "documents"}`
+    : undefined;
+  const header = (gitButton?: ReactNode) => (
     <div
       className="md-row md-folder"
       data-destination={destination || undefined}
@@ -1912,17 +1954,18 @@ function Branch({
       data-folder={nav.drag && path}
     >
       {icon}
+      {leading && disclosure}
       <button
         ref={row}
         data-nav-item=""
-        aria-current={
-          book || destination ? "location" : selected ? "page" : undefined
-        }
+        aria-current={book ? "location" : selected ? "page" : undefined}
         title={folder}
         aria-description={
           readme && nav.unsaved?.has(source.key({ root, path: readme }))
             ? "Unsaved changes"
-            : undefined
+            : destination
+              ? "New document destination"
+              : undefined
         }
         aria-expanded={nameToggles && !nav.browse ? expanded : undefined}
         onClick={activate}
@@ -1943,7 +1986,7 @@ function Branch({
         <small
           className="md-change-count"
           role="status"
-          aria-label={`${changes} changed ${changes === 1 ? "document" : "documents"}`}
+          aria-label={changeLabel}
         >
           {changes}
         </small>
@@ -1952,21 +1995,16 @@ function Branch({
         <button
           className="md-history-button"
           aria-label={`Activity for ${label}`}
-          title={`${changes ? `${changes} changed documents · ` : ""}View activity for ${label}`}
+          aria-description={changeLabel}
+          data-changed={leading && changes ? changes : undefined}
+          title={`${changeLabel ? `${changeLabel} · ` : ""}View activity for ${label}`}
           onClick={() => nav.history?.({ root, path })}
         >
-          {changes || <History />}
+          {(!leading && changes) || <History />}
         </button>
       )}
-      {!leaf && (
-        <button
-          aria-label={`${expanded ? "Collapse" : "Expand"} ${label}`}
-          aria-expanded={expanded}
-          onClick={toggle}
-        >
-          <ChevronRight />
-        </button>
-      )}
+      {gitButton}
+      {!leading && disclosure}
       {settings && (
         <button
           className="md-secondary"
@@ -1981,13 +2019,13 @@ function Branch({
     </div>
   );
   return (
-    <>
+    <div className="md-tree-node">
       {card ? (
         <LocationCard root={root} {...card}>
           {header}
         </LocationCard>
       ) : (
-        header
+        header()
       )}
       <div
         hidden={!expanded}
@@ -2014,13 +2052,14 @@ function Branch({
               root={root}
               listing={listing}
               readme={readme}
+              depth={depth}
               nav={nav}
             />
           ) : (
             <p>Loading…</p>
           ))}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -2900,9 +2939,11 @@ export function Sidebar({
                   basename(file.path)
                 )}
               </span>
-              <small>
-                {file.path.split("/").at(-2) ?? rootName(file.root)}
-              </small>
+              {(file.path.includes("/") || file.root.id !== active?.id) && (
+                <small>
+                  {file.path.split("/").at(-2) ?? rootName(file.root)}
+                </small>
+              )}
             </button>
           ))}
         </div>

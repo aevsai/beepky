@@ -236,7 +236,7 @@ textarea,
   justify-content: safe center;
 }
 .md-path::-webkit-scrollbar,
-.md-workspace .md-sidebar-scroll::-webkit-scrollbar {
+.md-workspace .md-locations > .md-sidebar-scroll::-webkit-scrollbar {
   display: none;
 }
 .md-path > span {
@@ -459,7 +459,7 @@ textarea,
 .md-sidebar-scroll {
   overflow: auto;
 }
-.md-workspace .md-sidebar-scroll {
+.md-workspace .md-locations > .md-sidebar-scroll {
   scrollbar-width: none;
 }
 /* Snapshot just the sidebar, not the editor or its caret. */
@@ -503,7 +503,8 @@ textarea,
   flex: none;
 }
 .md-recent .md-sidebar-scroll {
-  max-height: 50cqh;
+  max-height: min(136px, 30cqh);
+  scrollbar-width: thin;
 }
 .md-workspace:has(> .md-locations) .md-tools {
   background: var(--sidebar);
@@ -542,9 +543,12 @@ textarea,
   background: currentColor;
 }
 .md-locations .md-folder:hover {
-  background: var(--hover);
+  background-color: var(--hover);
 }
-.md-locations .md-folder[data-destination],
+.md-locations .md-folder[data-destination] > [data-nav-item] {
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+}
 .md-locations .md-folder:active {
   background: var(--selected);
 }
@@ -603,34 +607,104 @@ textarea,
   justify-content: center;
 }
 .md-app .md-locations .md-row button[data-nav-item] {
-  gap: 8px;
-  padding-inline: 8px;
+  gap: 6px;
+  padding-inline: 0 6px;
 }
 .md-app .md-locations .md-folder button[aria-label][aria-expanded] {
-  width: 28px;
+  width: 24px;
 }
-.md-app .md-locations .md-row .md-location-icon + button {
-  padding-left: 6px;
+.md-app .md-locations .md-location-card .md-row button[data-nav-item] {
+  padding-inline-start: 6px;
+}
+.md-location-card .md-folder > [aria-label][aria-expanded] {
+  order: 1;
 }
 .md-app
   .md-locations[data-docs="true"]
-  button:has(> span):not(.md-location-icon, :where(.md-sync-row *)) {
+  button:has(> span):not(.md-folder > button, :where(.md-sync-row *)) {
   height: auto;
   min-height: 32px;
   padding-block: 6px;
 }
 .md-locations[data-docs="true"]
-  button:not(.md-location-icon, :where(.md-sync-row *))
+  button:not(.md-folder > button, :where(.md-sync-row *))
   > span {
   white-space: normal;
   overflow-wrap: anywhere;
   text-overflow: clip;
 }
-.md-locations .md-folder > button[aria-label][aria-expanded] {
-  order: 1;
+/* Indent content, not the hit area. Keep space for labels even at minimum width. */
+.md-locations .md-branch {
+  margin: 0;
+  --step: clamp(6px, 10cqw - 15px, 12px);
+  --indent: min(calc(var(--depth) * var(--step)), clamp(36px, 100cqw - 180px, 96px));
 }
-.md-locations[data-docs="true"] .md-branch .md-branch {
-  border-left: 1px solid var(--border);
+.md-locations .md-branch .md-folder,
+.md-app .md-locations .md-branch > [data-nav-item] {
+  padding-inline-start: var(--indent);
+  background-image: linear-gradient(to right, color-mix(in srgb, var(--border) 65%, transparent) 1px, transparent 1px);
+  background-position: calc(12px + var(--indent) - var(--step)) center;
+  background-size: min(var(--indent), 1px) 100%;
+  background-repeat: no-repeat;
+}
+.md-app .md-locations .md-branch > [data-nav-item] {
+  padding-inline-start: calc(var(--indent) + 24px);
+  gap: 6px;
+  height: auto;
+  min-height: 32px;
+  padding-block: 6px;
+}
+.md-app .md-locations .md-branch > [data-nav-item] > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.md-locations .md-branch .md-folder:not(:has(> [aria-label][aria-expanded])) {
+  padding-inline-start: calc(var(--indent) + 24px);
+}
+.md-locations .md-branch .md-folder > [data-nav-item] > svg {
+  color: var(--muted-foreground);
+}
+@container (width < 210px) {
+  .md-locations .md-branch .md-tree-icon {
+    display: none;
+  }
+  .md-app .md-locations .md-branch > [data-nav-item] > span {
+    -webkit-line-clamp: 3;
+  }
+  .md-locations .md-group {
+    gap: 0;
+  }
+}
+/* Only the location and the innermost scrolling folder remain above the tree. */
+@container (height >= 480px) and (width >= 200px) {
+  .md-locations > .md-sidebar-scroll {
+    /* The location name and sync line, followed by one folder row. */
+    --location-height: calc(32px + 26px);
+    scroll-padding-block-start: calc(var(--location-height) + 34px);
+  }
+  .md-locations .md-tree-node:has(> .md-location-card > .md-folder:only-child) {
+    --location-height: 32px;
+  }
+  .md-locations .md-tree-node > .md-location-card {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+  }
+  .md-locations .md-tree-node > .md-folder:has(> [aria-label][aria-expanded="true"]) {
+    position: sticky;
+    top: var(--location-height);
+    z-index: 1;
+    background-color: var(--sidebar);
+  }
+  .md-locations .md-tree-node > .md-folder:hover {
+    background-color: color-mix(in srgb, var(--foreground) 6%, var(--sidebar));
+  }
+  .md-locations .md-tree-node > .md-folder:has(:focus-visible) {
+    z-index: 2;
+  }
 }
 .md-app .md-locations .md-location-icon img {
   width: 16px;
@@ -645,7 +719,10 @@ textarea,
 .md-app .md-locations .md-folder:has([aria-current]),
 .md-app
   .md-locations
-  :is([aria-current="page"]:not(.md-folder > button), [aria-pressed="true"]),
+  :is(.md-branch > [aria-current="page"], [aria-pressed="true"]) {
+  background: linear-gradient(var(--sidebar-item-selected) 0 0), var(--sidebar);
+  color: var(--sidebar-item-selected-foreground);
+}
 .md-page header button[aria-expanded="true"] {
   background: var(--sidebar-item-selected);
   color: var(--sidebar-item-selected-foreground);
@@ -689,8 +766,16 @@ textarea,
   color: var(--muted-foreground);
 }
 .md-app .md-locations small {
-  max-width: 42%;
+  max-width: 35%;
   font-weight: 400;
+}
+.md-app .md-locations details [role="group"] > [aria-current="page"] span {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.md-app .md-locations [aria-current="page"] small {
+  color: inherit;
 }
 .md-group,
 .md-app details {

@@ -3671,6 +3671,7 @@ test("location Git trust survives reopening a document until explicitly revoked"
   fireEvent.keyDown(folder, { key: "Escape" });
   expect(screen.queryByRole("tooltip")).toBeNull();
   expect(screen.getByText("Local only")).toBeTruthy();
+  expect(screen.getByLabelText("Git for Film: Local only").textContent).toContain("draft");
   first.unmount();
   vi.mocked(invoke).mockClear();
   reopen = true;
@@ -4555,6 +4556,13 @@ test("location sync is opt-in, scoped to the repository and refreshes the open f
     "Git for Film: Check for updates",
   );
   expect(fetched).toBe(false);
+  expect(check.getAttribute("aria-description")).toBe("main");
+  expect(check.textContent).toBe("");
+  expect(check.closest(".md-folder")).toBeTruthy();
+  fireEvent.click(sidebar.getByLabelText("Changed files only"));
+  expect(sidebar.getByText("No changed files")).toBeTruthy();
+  fireEvent.click(sidebar.getByText("Clear filter"));
+  expect(sidebar.queryByText("No changed files")).toBeNull();
   fireEvent.click(check);
   await screen.findByText("A newer version is available");
   expect(pulled).toBe(false);
@@ -6565,14 +6573,14 @@ test("the sidebar remembers its width and filters empty folders by default", asy
   await screen.findByText("assets");
   const divider = screen.getByRole("separator", { name: "Resize sidebar" });
   fireEvent.keyDown(divider, { key: "ArrowRight" });
-  expect(divider.getAttribute("aria-valuenow")).toBe("258");
+  expect(divider.getAttribute("aria-valuenow")).toBe("282");
   view.unmount();
   render(<App />);
   await screen.findByText("assets");
   const restored = screen.getByLabelText("Resize sidebar");
-  expect(restored.getAttribute("aria-valuenow")).toBe("258");
+  expect(restored.getAttribute("aria-valuenow")).toBe("282");
   fireEvent.doubleClick(restored);
-  expect(restored.getAttribute("aria-valuenow")).toBe("248");
+  expect(restored.getAttribute("aria-valuenow")).toBe("272");
   fireEvent.click(
     screen.getByTitle("Hide folders without Markdown, MDX or CSV files"),
   );

@@ -57,17 +57,25 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         if (cmd === "incoming_files" || cmd === "git_repositories") return [];
         if (cmd === "read_image")
           return '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#458eaa"/></svg>';
-        if (cmd === "folder_files")
-          return args.read
-            ? { content: "# Intro\n\n![Shore](shore.svg)", version: "1" }
-            : {
-                entries: [
-                  "Intro.md",
-                  "Installation.md",
-                  "Examples.md",
-                  "Reference.md",
-                ].map((path) => ({ path, directory: false })),
-              };
+        if (cmd === "folder_files") {
+          if (args.read)
+            return { content: "# Intro\n\n![Shore](shore.svg)", version: "1" };
+          const depth = args.path ? args.path.split("/").length : 0;
+          const prefix = args.path ? `${args.path}/` : "";
+          const files = depth
+            ? ["Intro.md"]
+            : ["Intro.md", "Installation.md", "Examples.md", "Reference.md"];
+          const entries = files.map((name) => ({
+            path: prefix + name,
+            directory: false,
+          }));
+          if (args.id === "other" && depth < 8)
+            entries.unshift({
+              path: `${prefix}Section ${depth + 1}`,
+              directory: true,
+            });
+          return { entries };
+        }
         if (cmd === "mobile_location") {
           const { action, path } = args.request;
           if (action === "locations")
@@ -148,6 +156,34 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         }, width),
         "Scrolling doesn't narrow the location list",
       );
+      for (let depth = 1; depth <= 8; depth++)
+        await button(`Expand Section ${depth}`).click();
+      await list.locator('[title$="/Section 8/Intro.md"]').waitFor();
+      const divider = page.getByLabel("Resize sidebar");
+      for (const size of ["default", "minimum"]) {
+        if (size === "minimum") await divider.press("Home");
+        for (const docs of [false, true]) {
+          if (docs) await button("Documentation view").click();
+          assert.ok(
+            await list.evaluate((panel) => {
+              const labels = panel.querySelectorAll(
+                ".md-other-locations .md-branch [data-nav-item] > span",
+              );
+              return (
+                panel.scrollWidth === panel.clientWidth &&
+                labels.length >= 16 &&
+                [...labels].every(
+                  (label) =>
+                    label.clientWidth >= 64 && label.clientHeight <= 72,
+                )
+              );
+            }),
+            `Nested labels fit the sidebar (${size}, docs=${docs})`,
+          );
+        }
+        await button("Documentation view").click();
+      }
+      await divider.dblclick();
       await other.click();
       await other.waitFor({ state: "detached" });
       await button("Hide locations").click();
