@@ -61,6 +61,7 @@ import { useMobileShare, type Note } from "./MobileShare";
 import {
   basename,
   linkedPage,
+  parentFolder,
   resolveLink,
   useFileImages,
   locationIcon,
@@ -153,7 +154,9 @@ export function MobileEditor() {
     [],
   );
   const draftPositions = useRef(new Map<number, number>());
-  const [creating, setCreating] = useState<"copy" | Target>();
+  const [creating, setCreating] = useState<
+    "copy" | (Target & { csv: boolean })
+  >();
   const folder = creating === "copy" ? undefined : creating;
   const [history, setHistory] = useState(false);
   const [stickies, setStickies] = useState<{ quote?: string; add?: boolean }>();
@@ -216,12 +219,10 @@ export function MobileEditor() {
   const address = browsing ?? linked;
   const locationLook =
     address && writingAttributes(writingStyle(workspace, address.root.id));
-  const parentFolder =
-    browsing ??
-    (file && targetOf({ root: file.root, path: file.path.slice(0, -1) }));
-  const destinationFolder = parentFolder?.root.branch
+  const selectedFolder = browsing ?? (linked && parentFolder(linked));
+  const destinationFolder = selectedFolder?.root.branch
     ? undefined
-    : parentFolder;
+    : selectedFolder;
   const documentPath = linked && pageKey(linked);
   const documentKey = documentPath ?? `draft:${current.id}`;
   const pageIcon = usePageIcon(isCsv(name) ? "" : draft);
@@ -595,7 +596,10 @@ export function MobileEditor() {
           let input = action.path.trim();
           if (folder && input.includes("/"))
             throw Error("Enter a filename without slashes.");
-          if (folder && input && !input.includes(".")) input += ".md";
+          if (folder && input && !input.includes("."))
+            input += folder.csv ? ".csv" : ".md";
+          if (folder?.csv && !isCsv(input))
+            throw Error("Enter a filename ending in .csv.");
           const path = folder?.path
             ? [...folder.path.split("/"), input]
             : input.split("/");
@@ -617,7 +621,11 @@ export function MobileEditor() {
             )
           )
             throw Error("This file is already open. Choose a new name.");
-          const content = folder ? "" : draft;
+          const content = folder
+            ? isCsv(filename)
+              ? blankCsv.content
+              : ""
+            : draft;
           const { version } = await location<{ version: string }>({
             action: "create",
             id,
@@ -1024,18 +1032,18 @@ export function MobileEditor() {
     void run({ action: "read", target });
   const connected = (item: Target) =>
     roots.some((root) => root.id === item.root.id);
-  function createHere() {
-    if (!destinationFolder) return void run("new");
+  function createHere(csv = false) {
+    if (!destinationFolder) return void run(csv ? "csv" : "new");
     drawer.current?.close();
     setError("");
-    setCreating(destinationFolder);
+    setCreating({ ...destinationFolder, csv });
   }
   const newDocument = (
     <button
       aria-label="New document"
       title="New document"
       aria-keyshortcuts="Meta+N"
-      onClick={createHere}
+      onClick={() => createHere()}
     >
       <SquarePen /> <span>New document</span>
     </button>
@@ -1279,7 +1287,7 @@ export function MobileEditor() {
               : "New unlinked draft"
           }
           aria-keyshortcuts="Meta+N"
-          onClick={createHere}
+          onClick={() => createHere()}
         >
           <Plus />
         </button>
@@ -1490,7 +1498,11 @@ export function MobileEditor() {
             }}
           >
             <h2 id="create-heading">
-              {folder ? "New document" : "Save as new file"}
+              {folder?.csv
+                ? "New CSV"
+                : folder
+                  ? "New document"
+                  : "Save as new file"}
             </h2>
             <p>
               {folder
@@ -1509,7 +1521,13 @@ export function MobileEditor() {
                       ? file.path.join("/").replace(/(\.[^.]+)$/, " copy$1")
                       : name
                 }
-                placeholder={folder ? "Untitled.md" : "Notes/Idea.md"}
+                placeholder={
+                  folder?.csv
+                    ? blankCsv.name
+                    : folder
+                      ? "Untitled.md"
+                      : "Notes/Idea.md"
+                }
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
@@ -1828,7 +1846,7 @@ export function MobileEditor() {
               actions={{
                 focus: workspace.writingFocus,
                 exitFocus: () => preferences({ writingFocus: "" }),
-                newCsv: () => run("csv"),
+                newCsv: () => createHere(true),
                 saveAs: () => run("export"),
                 saveAsDefault: !file || !!github,
                 settings: () => setSettings(true),

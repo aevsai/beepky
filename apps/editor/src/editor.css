@@ -527,6 +527,7 @@ textarea,
 .md-locations .md-folder:hover {
   background: var(--hover);
 }
+.md-locations .md-folder[data-destination],
 .md-locations .md-folder:active {
   background: var(--selected);
 }

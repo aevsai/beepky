@@ -1400,7 +1400,9 @@ test("the phone location bar browses, creates siblings, and returns to a draft w
       };
     if (action === "list" && !path.length)
       return { entries: [{ name: "Plans", directory: true }] };
-    if (action === "create" || action === "version") return { version: "one" };
+    if (action === "create") return { version: "one" };
+    if (action === "version")
+      return { version: path.at(-1) === "Trip.md" ? "two" : "one" };
     if (action === "save") return { version: "two" };
     return { entries: [] };
   });
@@ -1457,6 +1459,22 @@ test("the phone location bar browses, creates siblings, and returns to a draft w
       "Cancel",
     ),
   );
+  fireEvent.click(screen.getByText("New CSV"));
+  expect(screen.getByText("Notes / Plans")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Filename"), {
+    target: { value: "Costs" },
+  });
+  fireEvent.click(screen.getByText("Create file"));
+  await screen.findByRole("region", { name: "Costs.csv" });
+  expect(invoke).toHaveBeenCalledWith("mobile_location", {
+    request: {
+      id: "files",
+      path: ["Plans", "Costs.csv"],
+      action: "create",
+      content: ",,\n,,\n,,\n",
+    },
+  });
+  fireEvent.click(screen.getByLabelText("Back"));
   fireEvent.click(go().getByRole("button", { name: "Other" }));
   await screen.findByRole("heading", { name: "Other" });
   expect(screen.getByRole("region", { name: "Other" }).dataset.typeface).toBe(
@@ -1464,7 +1482,7 @@ test("the phone location bar browses, creates siblings, and returns to a draft w
   );
   const back = () => fireEvent.click(screen.getByLabelText("Back"));
   back();
-  expect(screen.getByDisplayValue("Itinerary")).toBeTruthy();
+  expect(screen.getByText("Itinerary")).toBeTruthy();
   fireEvent.click(go().getByText("Plans"));
   await screen.findByRole("heading", { name: "Plans" });
   back();
@@ -2694,6 +2712,14 @@ test("writing styles and private stickies follow their own scopes, never the sav
     target: { value: "Project" },
   });
   await act(async () => fireEvent.click(screen.getByLabelText("New document")));
+  expect(screen.getByText("/notes")).toBeTruthy();
+  await act(async () => fireEvent.click(screen.getByText("Create")));
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: root.id,
+    path: "Untitled.md",
+    content: "",
+    version: null,
+  });
   expect(screen.getByDisplayValue("Project")).toBeTruthy();
   fireEvent.click(screen.getByText("Document stickies"));
   expect(screen.queryByDisplayValue("Private")).toBeNull();
@@ -3179,7 +3205,7 @@ test("Git history is opt-in, compares versions, filters the tree and restores on
         author: "Sam",
         hash: "2".repeat(40),
         subject: "Add other page",
-        paths: ["Other.md"],
+        paths: ["archive/Other.md"],
       },
     ],
     changes: [{ path, code: ".M", document: true, conflict: false }],
@@ -3217,6 +3243,7 @@ test("Git history is opt-in, compares versions, filters the tree and restores on
     if (cmd === "git_repositories" || cmd === "set_git_trust")
       return gitTrust(cmd, args, root.id);
     if (cmd === "share_draft") return;
+    if (cmd === "save_destination") return null;
     if (cmd === "file_git")
       return { canCommit: true, status: " M", previous: after };
     if (cmd === "save_folder_file") return { version: "v2" };
@@ -3328,6 +3355,16 @@ test("Git history is opt-in, compares versions, filters the tree and restores on
   expect(screen.queryByAltText("octocat")).toBeNull();
   fireEvent.click(screen.getByText("Show GitHub photos"));
   await sidebar.findByAltText("octocat");
+  fireEvent.click(screen.getByText("Add other page"));
+  fireEvent.click(screen.getByText("archive/Other.md"));
+  fireEvent.click(await screen.findByText("Open as new draft"));
+  await screen.findByText("Unsaved");
+  await act(async () => menu({ payload: "save" }));
+  expect(invoke).toHaveBeenCalledWith("save_destination", {
+    name: "Untitled.md",
+    location: root.id,
+    beside: "archive/Other.md",
+  });
 });
 
 test("page navigation skips photos for a solo author and automatically shows them when another author joins", async () => {
@@ -5189,7 +5226,92 @@ test.each([
   await screen.findByText("Remote");
 });
 
+test("New creates siblings in the connected location even for a Finder-opened file", async () => {
+  const root = { id: "notes", path: "/Notes" };
+  const loose = { id: "finder", path: "/Notes/Trips/Italy" };
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({
+      locations: [{ id: "other", path: "/Unrelated" }, root],
+    }),
+  );
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [{ root: loose, path: "Guide.md" }];
+    if (cmd === "git_repositories") return [];
+    if (cmd === "folder_files")
+      return { entries: [], content: "# Guide", version: "1" };
+    if (cmd === "save_folder_file") {
+      if ((args as { path: string }).path === "Trips/Italy/Guide.md")
+        throw Error("Already exists");
+      return { version: "created" };
+    }
+  });
+  render(<App />);
+  await screen.findByText("Guide");
+  const send = async (payload: string) => act(async () => menu({ payload }));
+  const create = async (name: string) => {
+    fireEvent.change(screen.getByLabelText("Filename"), {
+      target: { value: name },
+    });
+    await act(async () => fireEvent.click(screen.getByText("Create")));
+  };
+  await send("new");
+  expect(screen.getByText(loose.path)).toBeTruthy();
+  await create("../outside.md");
+  expect(invoke).not.toHaveBeenCalledWith(
+    "save_folder_file",
+    expect.anything(),
+  );
+  await create("Guide.md");
+  expect(screen.getByRole("alert").textContent).toContain("Already exists");
+  expect(screen.getByText("Guide")).toBeTruthy();
+  await create("Day one");
+  const path = "Trips/Italy/Day one.md";
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: root.id,
+    path,
+    content: "",
+    version: null,
+  });
+  expect(screen.getByTitle(`${root.path}/${path}`)).toBeTruthy();
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "Plan" },
+  });
+  vi.mocked(confirm).mockResolvedValueOnce(false);
+  await send("new");
+  await create("Unwanted");
+  expect(screen.getByDisplayValue("Plan")).toBeTruthy();
+  expect(invoke).not.toHaveBeenCalledWith(
+    "save_folder_file",
+    expect.objectContaining({ path: "Trips/Italy/Unwanted.md" }),
+  );
+  await send("save");
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: root.id,
+    path,
+    content: "Plan",
+    version: "created",
+  });
+  await send("new-csv");
+  await create("Costs");
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: root.id,
+    path: "Trips/Italy/Costs.csv",
+    content: ",,\n,,\n,,\n",
+    version: null,
+  });
+  expect(invoke).not.toHaveBeenCalledWith(
+    "save_destination",
+    expect.anything(),
+  );
+});
+
 test("New Markdown and CSV remember a loose file’s folder through cancelled saves", async () => {
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ locations: [{ id: "other", path: "/Notes/Trip" }] }),
+  );
   const root = { id: "loose", path: "/Notes/Trips" };
   const path = "Guide.md";
   vi.mocked(invoke).mockImplementation(async (cmd) => {
@@ -5887,12 +6009,13 @@ test("a sidebar move keeps the dirty draft, pin and next save on the new path", 
   const root = { id: "one", path: "/one" };
   const file = { root, path: "a.md" };
   const folder = "docs/guide";
+  localStorage.setItem("beepky.frames./one/a.md", "[42]");
   localStorage.setItem(
     "workspace",
     JSON.stringify({
       sidebar: true,
       locations: [root, { id: "two", path: "/two" }],
-      pins: [file],
+      pins: [{ ...file, root: { id: "finder", path: root.path } }],
     }),
   );
   let path = file.path;
@@ -5923,9 +6046,10 @@ test("a sidebar move keeps the dirty draft, pin and next save on the new path", 
     target: { value: "Unsaved" },
   });
   const tree = screen.getByLabelText("Locations");
-  const source = tree.querySelector<HTMLElement>(
-    '.md-branch [title="/one/a.md"]',
-  )!;
+  const source = within(tree)
+    .getByText("Pinned")
+    .closest("details")!
+    .querySelector<HTMLElement>('[title="/one/a.md"]')!;
   const destination = within(tree).getByTitle("/one/docs/guide");
   const row = destination.parentElement!;
   fireEvent.click(within(tree).getByText("Other locations"));
@@ -5961,6 +6085,8 @@ test("a sidebar move keeps the dirty draft, pin and next save on the new path", 
     folder,
   });
   expect(within(tree).getAllByTitle("/one/docs/guide/a.md")).toHaveLength(2);
+  expect(localStorage.getItem("beepky.frames./one/a.md")).toBeNull();
+  expect(localStorage.getItem(`beepky.frames./one/${path}`)).toBe("[42]");
   expect(JSON.parse(localStorage.getItem("workspace")!).recent[0].path).toBe(
     path,
   );
@@ -6003,11 +6129,24 @@ test("native drops copy into the exact hovered location, not the editor or anoth
   expect(destination.parentElement!.dataset.drop).toBe("Copy here");
   dragEvents.get("tauri://drag-drop")!({ payload });
   hit.mockReturnValue(screen.getByTitle("/one"));
-  batch = [{ ...loose, position }];
+  dragEvents.get("tauri://drag-drop")!({
+    payload: { position, paths: ["/os/image.png", "/os/b.md"] },
+  });
+  batch = [
+    { ...loose, position },
+    { error: "Not a document", position },
+    { ...loose, path: "b.md", position },
+  ];
   await act(async () => menu({ payload: "incoming" }));
   expect(invoke).toHaveBeenCalledWith("save_folder_file", {
     id: two.id,
     path: "from.md",
+    content: "# Dropped",
+    version: null,
+  });
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: one.id,
+    path: "b.md",
     content: "# Dropped",
     version: null,
   });
@@ -6055,6 +6194,18 @@ test("sidebar disclosures survive navigation, hiding, parent collapse and restar
   expect(guides.querySelectorAll("svg")).toHaveLength(1);
   fireEvent.click(page);
   await screen.findByText("Reading guides/a.md");
+  fireEvent.click(tree().getByText("Other locations"));
+  fireEvent.click(tree().getByTitle("/two"));
+  fireEvent.click(await tree().findByTitle("/two/guides"));
+  const send = async (payload: string) => act(async () => menu({ payload }));
+  await send("new-csv");
+  expect(screen.getByRole("dialog").textContent).toContain("/two/guides");
+  fireEvent.click(screen.getByText("Cancel"));
+  fireEvent.click(tree().getByLabelText("Collapse two"));
+  await act(async () => fireEvent.click(tree().getByTitle("/one/guides/a.md")));
+  await send("new");
+  expect(screen.getByRole("dialog").textContent).toContain("/one/guides");
+  fireEvent.click(screen.getByText("Cancel"));
   fireEvent.click(tree().getByTitle("/one/guides"));
   fireEvent.click(tree().getByTitle("/one/guides/b.md"));
   await screen.findByText("Reading guides/b.md");
@@ -6424,6 +6575,7 @@ test("books survive navigation and restart, resume a subsection and fall back wh
     if (cmd === "incoming_files") return [];
     if (cmd === "open_folder") return root;
     if (cmd === "disconnect_folder") return;
+    if (cmd === "save_folder_file") return { version: "created" };
     if (cmd !== "folder_files") throw Error(cmd);
     const { path, read } = args as { path: string; read: boolean };
     if (read) return { content: `# Reading ${path}`, version: "1" };
@@ -6478,9 +6630,12 @@ test("books survive navigation and restart, resume a subsection and fall back wh
   await screen.findByText("Reading manual/appendix/index.md");
   expect(screen.getByLabelText("Documentation")).toBeTruthy();
   act(() => menu({ payload: "new" }));
-  await screen.findByText("Untitled");
+  fireEvent.click(await screen.findByText("Create"));
+  await screen.findByTitle("/project/manual/appendix/Untitled.md");
   appendix = false;
-  fireEvent.click(await screen.findByTitle("/project/manual"));
+  fireEvent.click(
+    within(screen.getByLabelText("Locations")).getByTitle("/project/manual"),
+  );
   await screen.findByText("Reading manual/index.md");
   expect(
     within(screen.getByLabelText("Documentation")).getByRole("button", {

@@ -240,7 +240,8 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const workspaceElement = useRef<HTMLDivElement>(null);
-  const outlineButton = useRef<HTMLButtonElement>(null);
+  const [selectedFolder, selectFolder] = useState<Target>();
+  const [origin, setOrigin] = useState<{ handle: FileSystemFileHandle; id?: string }>();
   const dirty = saved !== draft.text;
   const file = draft.target;
   const current = file && pageKey(file);
@@ -317,6 +318,12 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
     setJump(anchor ? { anchor } : undefined);
     setFind(next.target?.find ? { query: next.target.find } : undefined);
     setReveal(undefined);
+    if (next === untitled || next === table) {
+      if (draft.handle) setOrigin({ handle: draft.handle, id });
+    } else {
+      selectFolder(undefined);
+      setOrigin(undefined);
+    }
     setDraft(next);
     setSaved(next.text);
     setError("");
@@ -363,6 +370,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
   }
   async function openTarget(target: OpenTarget, anchor?: string) {
     if (pageKey(target) === current) {
+      selectFolder(undefined);
       if (target.find) setFind({ query: target.find });
       if (anchor) {
         if (id === beepky.id && !dirty) navigation.heading(anchor);
@@ -385,13 +393,17 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
   function connect(folder: Directory, handle?: FileSystemDirectoryHandle) {
     const next = { ...folder, handle, id: crypto.randomUUID() };
     setRoots((items) => [next, ...items]);
-    setReveal({ root: { id: next.id, path: next.name }, path: "" });
+    const target = { root: { id: next.id, path: next.name }, path: "" };
+    setReveal(target);
+    if (handle && !root?.handle) selectFolder(target);
     if (!handle) setStatus("Folder opened as a copy. Download edits to keep them.");
     setSidebar(true);
     setError("");
   }
   function disconnect(location: Location) {
     navigation.disconnect(location.id);
+    if (selectedFolder?.root.id === location.id) selectFolder(undefined);
+    if (origin?.id === location.id) setOrigin(undefined);
     setRoots((items) => items.filter((item) => item.id !== location.id));
     update(withoutLocation(workspace, location.id));
     if (id === location.id) {
@@ -414,6 +426,23 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
       connect(directory(handle), handle);
     });
   }
+  async function saveFolder() {
+    if (selectedFolder) {
+      let folder = roots.find((item) => item.id === selectedFolder.root.id)?.handle;
+      if (folder && selectedFolder.path)
+        for (const part of selectedFolder.path.split("/"))
+          folder = await folder.getDirectoryHandle(part);
+      return folder;
+    }
+    // The browser starts a picker in a file handle’s parent. Never bind a new draft to that file.
+    const writable = roots.filter((item) => item.handle);
+    return (
+      draft.handle ??
+      origin?.handle ??
+      root?.handle ??
+      (writable.length === 1 ? writable[0].handle : undefined)
+    );
+  }
   function save(as = false) {
     void run(async () => {
       let handle = as ? undefined : draft.handle;
@@ -425,14 +454,14 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
         }
         handle = await pickers.showSaveFilePicker({
           suggestedName: draft.name,
-          startIn: root?.handle ?? roots[0].handle,
+          startIn: await saveFolder(),
           types,
         });
         if (!documentName(handle.name)) throw Error("Save as .md, .markdown, .mdx or .csv.");
       }
       const same =
         draft.handle && (draft.handle === handle || (await handle.isSameEntry(draft.handle)));
-      await write(handle, draft.text, same ? saved : undefined);
+      await write(handle, draft.text, same ? saved : draft.handle ? undefined : "");
       if (!same) {
         const next: Draft = { name: handle.name, text: draft.text, handle };
         for (const item of roots) {
@@ -445,6 +474,8 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
         }
         if (handle.name !== draft.name) setSession(crypto.randomUUID());
         navigation.visit(next, handle, undefined, !file && !draft.handle);
+        selectFolder(undefined);
+        setOrigin(undefined);
         setDraft(next);
       }
       refresh((n) => n + 1);
@@ -457,7 +488,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
       if (!pickers.showSaveFilePicker) return download(copyFile("Note.md", text));
       const handle = await pickers.showSaveFilePicker({
         suggestedName: "Note.md",
-        startIn: draft.handle ?? root?.handle,
+        startIn: draft.handle ?? origin?.handle ?? root?.handle,
         types,
       });
       if (!/\.(md|markdown)$/i.test(handle.name)) throw Error("Choose a Markdown filename.");
@@ -514,9 +545,16 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
               : key === "e"
                 ? () => setSidebar(!sidebar)
                 : key === "l" && event.shiftKey
-                  ? () => outlineButton.current?.click()
-                  : key === "n" && !event.shiftKey
-                    ? newPage
+                  ? () =>
+                      workspaceElement.current
+                        ?.querySelector<HTMLButtonElement>(
+                          'button[aria-keyshortcuts="Shift+Meta+L"]',
+                        )
+                        ?.click()
+                  : key === "n"
+                    ? event.shiftKey
+                      ? newCsv
+                      : newPage
                     : undefined;
       if (!action) return;
       event.preventDefault();
@@ -627,6 +665,13 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
               revision,
               reveal,
               clearReveal: () => setReveal(undefined),
+              selectedFolder,
+              selectFolder: (folder) =>
+                selectFolder(
+                  roots.some((item) => item.id === folder.root.id && item.handle)
+                    ? folder
+                    : undefined,
+                ),
               docs: workspace.docs,
               hideEmpty: workspace.hideEmpty,
               open: navigate,
@@ -652,7 +697,6 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
               setDraft((item) => ({ ...item, text }));
               setStatus("");
             }}
-            outlineButton={outlineButton}
             outlinePreference={
               id
                 ? {
@@ -669,6 +713,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
                   icon={icon}
                   reveal={(target) => {
                     setReveal(target);
+                    selectFolder(root?.handle ? target : undefined);
                     setSidebar(true);
                   }}
                 />

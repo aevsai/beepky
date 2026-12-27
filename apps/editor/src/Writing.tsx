@@ -129,6 +129,17 @@ export function WritingOptions({
   );
 }
 
+export function movePhotoFrames(before: string, after: string) {
+  try {
+    const frames = localStorage.getItem(`beepky.frames.${before}`);
+    if (frames === null) return;
+    localStorage.setItem(`beepky.frames.${after}`, frames);
+    localStorage.removeItem(`beepky.frames.${before}`);
+  } catch {
+    window.alert("Could not move photo frames. Check local storage.");
+  }
+}
+
 // DocumentEditor is keyed by document, not by revision. A first save gives
 // the existing in-memory frames a persistent key without resetting the editor.
 export function usePhotoFrames(path?: string) {

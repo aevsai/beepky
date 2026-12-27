@@ -10,8 +10,8 @@ import { basename, type Location, type Target } from "./Workspace";
 
 export type DropPoint = { x: number; y: number };
 
-export function inFolder(file: Target, folder: Target): Target {
-  const name = basename(file.path);
+export function inFolder(path: string, folder: Target): Target {
+  const name = basename(path);
   return {
     root: folder.root,
     path: folder.path ? `${folder.path}/${name}` : name,
@@ -40,7 +40,9 @@ export function useFileDrops(
   locations: Location[],
   move: (file: Target, folder: Target) => void,
 ) {
-  const dropped = useRef<{ point: DropPoint; folder?: Target }>(undefined);
+  const dropped = useRef<
+    { point: DropPoint; folder?: Target; remaining: number }[]
+  >([]);
   const drag = useRef<{
     file: Target;
     start: DropPoint;
@@ -56,7 +58,7 @@ export function useFileDrops(
       root: { id: root.id, path: root.path },
       path: row.dataset.folder!,
     };
-    if (file && inFolder(file, folder).path === file.path) return;
+    if (file && inFolder(file.path, folder).path === file.path) return;
     return folder;
   });
   const commit = useEffectEvent(move);
@@ -153,16 +155,19 @@ export function useFileDrops(
                 documents = payload.paths.some((path) =>
                   /\.(md|markdown|mdx|csv)$/i.test(path),
                 );
-              if (!documents) return clear();
+              if (!documents && kind !== "drop") return clear();
               const point = nativePoint(payload.position);
               if (kind === "drop") {
                 // Resolve before any asynchronous grant checks, dialogs or tree refreshes.
-                dropped.current = {
+                dropped.current.push({
                   point: payload.position,
-                  folder: target(
-                    folderRow(document.elementFromPoint(point.x, point.y)),
-                  ),
-                };
+                  remaining: payload.paths?.length || 1,
+                  folder: documents
+                    ? target(
+                        folderRow(document.elementFromPoint(point.x, point.y)),
+                      )
+                    : undefined,
+                });
                 clear();
               } else hover(point);
             },
@@ -179,9 +184,10 @@ export function useFileDrops(
   }, []);
   return {
     destination(point: DropPoint) {
-      const drop = dropped.current;
-      if (drop && drop.point.x === point.x && drop.point.y === point.y)
-        return drop.folder;
+      const drop = dropped.current[0];
+      if (!drop || drop.point.x !== point.x || drop.point.y !== point.y) return;
+      if (--drop.remaining === 0) dropped.current.shift();
+      return drop.folder;
     },
     start(event: ReactPointerEvent<HTMLElement>, file: Target) {
       if (event.button !== 0 || event.pointerType === "touch" || drag.current)

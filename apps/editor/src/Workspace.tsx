@@ -67,6 +67,30 @@ export const rootName = (root: Location) =>
 export type Target = { root: Location; path: string };
 export type Bookmark = { id: string; path: string; page: string };
 export const fullPath = ({ root, path }: Target) => `${root.path}/${path}`;
+
+// A loose file can use an existing desktop location, never grant access to its parent.
+export function connectedFile(
+  locations: Location[],
+  file?: Target,
+): Target | undefined {
+  if (!file) return;
+  const absolute = fullPath(file);
+  const root =
+    locations.find((item) => item.id === file.root.id) ??
+    locations
+      .filter((item) => absolute.startsWith(`${item.path}/`))
+      .sort((a, b) => b.path.length - a.path.length)[0];
+  if (root)
+    return {
+      root: { id: root.id, path: root.path },
+      path: absolute.slice(root.path.length + 1),
+    };
+}
+
+export function parentFolder(file: Target): Target {
+  return { root: file.root, path: parent(file.path) };
+}
+
 const drivePath = "/Library/Mobile Documents/com~apple~CloudDocs";
 export const basename = (path: string) =>
   path.endsWith(drivePath) ? "iCloud Drive" : path.split("/").at(-1)!;
@@ -1295,6 +1319,8 @@ type Navigation = {
   fileIcon?: (path: string) => ReactNode;
   mobileRoot?: (id: string) => { name: string; account?: string } | undefined;
   browse?: (folder: Target) => void;
+  selectFolder?: (folder: Target) => void;
+  selectedFolder?: Target;
   disclosure: ReturnType<typeof useWorkspace>["disclosure"];
   clearReveal?: () => void;
   reconnect?: (root: Location) => void;
@@ -1747,6 +1773,7 @@ function Branch({
   }
   function activate() {
     if (resume) return resume(root, saved);
+    if (!readme) nav.selectFolder?.({ root, path });
     if (expanded && nameToggles)
       return nav.browse ? nav.browse({ root, path }) : toggle();
     setExpanded(key, true);
@@ -1776,9 +1803,12 @@ function Branch({
     ) : (
       !nav.docs && (expanded ? <FolderOpen /> : <Folder />)
     );
+  const destination =
+    nav.selectedFolder?.root.id === root.id && nav.selectedFolder.path === path;
   const header = (
     <div
       className="md-row md-folder"
+      data-destination={destination || undefined}
       data-root={nav.drag && root.id}
       data-folder={nav.drag && path}
     >
@@ -1786,7 +1816,9 @@ function Branch({
       <button
         ref={row}
         data-nav-item=""
-        aria-current={book ? "location" : selected ? "page" : undefined}
+        aria-current={
+          book || destination ? "location" : selected ? "page" : undefined
+        }
         title={folder}
         aria-expanded={nameToggles && !nav.browse ? expanded : undefined}
         onClick={activate}
@@ -2725,8 +2757,9 @@ export function Sidebar({
                 nav.current === source.key(file) ? "page" : undefined
               }
               onPointerDown={(event) => {
-                if (workspace.locations.some(({ id }) => id === file.root.id))
-                  nav.drag?.(event, file);
+                if (!nav.drag) return;
+                const connected = connectedFile(workspace.locations, file);
+                if (connected) nav.drag(event, connected);
               }}
               onClick={() => nav.open(file)}
             >

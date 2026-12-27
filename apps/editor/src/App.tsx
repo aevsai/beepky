@@ -35,7 +35,7 @@ import { attachNotes } from "./Sticky";
 import { dateKey, useStickies } from "./Notes";
 import { blankCsv, DocumentEditor, isMdx } from "./DocumentEditor";
 import { usePageIcon } from "./Metadata";
-import { writingAttributes } from "./Writing";
+import { movePhotoFrames, writingAttributes } from "./Writing";
 import { SearchDialog, type SearchMode } from "./SearchDialog";
 import { GitDialog, type GitRequest } from "./GitDialog";
 import {
@@ -60,6 +60,8 @@ import { DesktopMenu, useMenuCommands } from "./desktop-menu";
 import {
   basename,
   Breadcrumbs,
+  connectedFile,
+  parentFolder,
   desktopLibrary,
   canShareDraft,
   linkedPage,
@@ -84,10 +86,10 @@ import {
   type Target,
 } from "./Workspace";
 
-type IncomingItem =
-  | (Target & { position?: DropPoint })
-  | { location: Location }
-  | { error: string };
+type IncomingItem = Target | { location: Location } | { error: string };
+type NativeItem = (IncomingItem | { cancelled: true }) & {
+  position?: DropPoint;
+};
 type FileData = { content: string; version: string };
 type Document = Target & FileData & { bookPath?: string };
 
@@ -243,6 +245,7 @@ export function App() {
   }
   const [commands] = useState(() => new Map<string, () => void>());
   const [reveal, setReveal] = useState<Target>();
+  const [selectedFolder, selectFolder] = useState<Target>();
   const [jump, setJump] = useState<{ anchor: string }>();
   const [search, setSearch] = useState<SearchMode>();
   const [findRequest, setFindRequest] = useState<{ query?: string }>();
@@ -283,6 +286,7 @@ export function App() {
     [],
   );
   const [origin, setOrigin] = useState<{ beside: Target; name?: string }>();
+  const [creating, setCreating] = useState<Target & { csv: boolean }>();
   const [saving, setSaving] = useState(false);
   const dirty =
     !!origin?.name || (file?.content ?? template?.content ?? "") !== draft;
@@ -304,22 +308,22 @@ export function App() {
     });
   }, [workspace.captureShortcut]);
 
-  // Finder and Save As issue file-only grants. Use an existing location for
-  // navigation, never the loose file's parent or a similarly named sibling.
-  const location =
-    locations.find((root) => root.id === file?.root.id) ??
-    locations
-      .filter((root) => current?.startsWith(`${root.path}/`))
-      .sort((a, b) => b.path.length - a.path.length)[0];
+  const beside = file ?? origin?.beside;
+  const connected = connectedFile(locations, beside);
+  const destination =
+    selectedFolder ??
+    (connected && parentFolder(connected)) ??
+    (!beside && locations.length === 1
+      ? { root: locations[0], path: "" }
+      : undefined);
+  // Draft origins are save hints, not permission to share the draft with MCP.
+  const projectFile = file &&
+    connected && {
+      ...connected,
+      bookPath: file.root.id === connected.root.id ? file.bookPath : undefined,
+    };
+  const location = locations.find((root) => root.id === projectFile?.root.id);
   const writing = writingStyle(workspace, location?.path, current);
-  const projectFile =
-    location && current
-      ? {
-          root: { id: location.id, path: location.path },
-          path: current.slice(location.path.length + 1),
-          bookPath: file?.root.id === location.id ? file.bookPath : undefined,
-        }
-      : undefined;
 
   const id = projectFile?.root.id;
   const documentPath = projectFile?.path;
@@ -711,6 +715,7 @@ export function App() {
     if (!document) setTemporary(`draft:${crypto.randomUUID()}`);
     setTemplate(next);
     setOrigin(undefined);
+    selectFolder(undefined);
     setBrowsing(false);
     setReveal(undefined);
     setJump(undefined);
@@ -730,6 +735,7 @@ export function App() {
     reviewGit = false,
   ) {
     if (!reload && current === fullPath(target)) {
+      selectFolder(undefined);
       setGit(undefined);
       if (
         target.bookPath !== undefined &&
@@ -814,6 +820,7 @@ export function App() {
     )
       return;
     await invoke("disconnect_folder", { id: root.id });
+    if (selectedFolder?.root.id === root.id) selectFolder(undefined);
     if (git?.root?.id === root.id) setGit(undefined);
     setTeam(root.id, undefined);
     if (active) show();
@@ -828,18 +835,22 @@ export function App() {
     if (file && !as && !dirty) return;
     let target: (Target & { version?: string }) | null = file ?? null;
     if (!file || as) {
-      const beside = file ?? origin?.beside;
+      const hint = selectedFolder ? inFolder(name, selectedFolder) : beside;
       target = await invoke<(Target & { version?: string }) | null>(
         "save_destination",
         {
           name: file || template || origin?.name ? name : "Untitled.md",
-          location: beside?.root.id ?? locations[0]?.id ?? null,
-          beside: beside?.path,
+          location: hint?.root.id ?? destination?.root.id ?? null,
+          beside: hint?.path,
         },
       );
       if (!target) return;
       if (isCsv(target.path) !== isCsv(name))
         throw Error("Save using the original file format.");
+      if (!file && target.version)
+        throw Error(
+          "Choose a new filename. Existing documents won’t be replaced.",
+        );
       if (file && fullPath(target) === current) target = file;
       else if (
         target.version &&
@@ -871,6 +882,7 @@ export function App() {
     });
     if (!file || as) {
       setOrigin(undefined);
+      selectFolder(undefined);
       if (fullPath(target) !== current) sharing.switched();
       setReveal(undefined);
       remember(target);
@@ -924,12 +936,24 @@ export function App() {
   }
 
   const noteRoot =
-    location ??
-    (!file
-      ? (locations.find((item) => item.id === origin?.beside.root.id) ??
-        locations[0])
-      : undefined);
+    location ?? (!file ? (connected?.root ?? destination?.root) : undefined);
   const stickies = useStickies(location?.path, noteRoot?.path);
+  async function createDocument(target: Target, content: string) {
+    if (!(await canLeave())) return;
+    const { root, path } = target;
+    const { version } = await invoke<{ version: string }>("save_folder_file", {
+      id: root.id,
+      path,
+      content,
+      version: null,
+    });
+    show({ root, path, content, version });
+    remember(target);
+    refreshLocation(root.id);
+    setJustSaved(fullPath(target));
+    const team = teams.find((item) => item.id === root.id);
+    if (team) refreshProject(team);
+  }
   function daily(root: Location) {
     const date = dateKey(new Date());
     void run(async () => {
@@ -937,15 +961,7 @@ export function App() {
       const listing = await desktopLibrary.list(root.id, "", false, false);
       if (listing.entries.some((e) => e.path === path))
         return open({ root, path });
-      if (!(await canLeave())) return;
-      const content = `# ${date}\n\n`;
-      const { version } = await invoke<{ version: string }>(
-        "save_folder_file",
-        { id: root.id, path, content, version: null },
-      );
-      show({ root, path, content, version });
-      remember({ root, path });
-      setRevision((v) => v + 1);
+      await createDocument({ root, path }, `# ${date}\n\n`);
     });
   }
   function exportNote(
@@ -958,8 +974,8 @@ export function App() {
         "save_destination",
         {
           name: "Note.md",
-          location: file?.root.id ?? noteRoot?.id ?? null,
-          beside: file?.path,
+          location: beside?.root.id ?? noteRoot?.id ?? null,
+          beside: beside?.path,
         },
       );
       if (!destination) return;
@@ -993,7 +1009,6 @@ export function App() {
     });
   }
   function startDraft(csv: boolean, suggestedName?: string) {
-    const beside = file ?? origin?.beside;
     show(undefined, csv);
     if (beside) {
       const { root, path } = beside;
@@ -1002,9 +1017,20 @@ export function App() {
   }
 
   function newDocument(csv = false) {
+    if (pending.current) return;
+    if (destination) {
+      setError("");
+      setCreating({ ...destination, csv });
+      return;
+    }
     void run(async () => {
       if (await canLeave()) startDraft(csv);
     });
+  }
+
+  function cancelCreation() {
+    setCreating(undefined);
+    setError("");
   }
 
   function revealDrop(folder: Target) {
@@ -1023,7 +1049,7 @@ export function App() {
         throw Error(
           "Finish reviewing assistant changes before moving this file.",
         );
-      const target = inFolder(source, folder);
+      const target = inFolder(source.path, folder);
       const after = fullPath(target);
       await invoke("move_folder_file", {
         id: source.root.id,
@@ -1031,6 +1057,7 @@ export function App() {
         folder: folder.path,
       });
       if (file && current === before) {
+        selectFolder(undefined);
         setFile({ ...file, ...target, bookPath: undefined });
         setJustSaved(after);
       }
@@ -1038,6 +1065,7 @@ export function App() {
         setOrigin({ ...origin, beside: target });
       if (git?.root?.id === source.root.id) setGit(undefined);
       attachNotes(before, after);
+      movePhotoFrames(before, after);
       moved(source, target);
       revealDrop(folder);
       setShared(
@@ -1048,7 +1076,8 @@ export function App() {
 
   // Finder and native drops can arrive while a picker or save is running.
   const openIncoming = useEffectEvent(() => {
-    if (pending.current || gitBlocked || !incoming.current.length) return;
+    if (pending.current || gitBlocked || creating || !incoming.current.length)
+      return;
     const items = incoming.current.splice(0);
     void run(async () => {
       const folders = items.flatMap((item) =>
@@ -1064,7 +1093,7 @@ export function App() {
         const { copy, folder } = item;
         try {
           const { content } = await readFile(copy);
-          const { root, path } = inFolder(copy, folder);
+          const { root, path } = inFolder(copy.path, folder);
           await invoke("save_folder_file", {
             id: root.id,
             path,
@@ -1096,9 +1125,10 @@ export function App() {
   });
 
   useEffect(() => {
-    if (!gitBlocked) openIncoming();
-  }, [gitBlocked]);
+    if (!gitBlocked && !creating) openIncoming();
+  }, [gitBlocked, creating]);
   const launching = useRef(true);
+  const receiving = useRef(Promise.resolve());
   const openToday = useEffectEvent(() => {
     const root = locations.find((item) => item.id === workspace.dailyLocation);
     if (
@@ -1162,6 +1192,7 @@ export function App() {
     workspaceElement,
     (action) => {
       if (gitBlocked && action !== "incoming") return;
+      if (creating && action !== "incoming" && action !== "quit") return;
       const command = commands.get(action);
       if (command) {
         if (!busy && !document.querySelector("dialog[open]")) command();
@@ -1175,15 +1206,18 @@ export function App() {
       if (git && action !== "incoming" && action !== "sidebar")
         setGit(undefined);
       if (action === "incoming") {
-        void invoke<IncomingItem[]>("incoming_files")
+        // Keep native grant replies in drop order, even if a folder opens a permission dialog.
+        receiving.current = receiving.current
+          .then(() => invoke<NativeItem[]>("incoming_files"))
           .then((files) => {
             if (launching.current && !files.length) openToday();
             launching.current = false;
             for (const item of files) {
+              const folder = item.position && drops.destination(item.position);
+              if ("cancelled" in item) continue;
               if (!("root" in item)) incoming.current.push(item);
               else {
-                const { root, path, position } = item;
-                const folder = position && drops.destination(position);
+                const { root, path } = item;
                 incoming.current.push(
                   folder ? { copy: { root, path }, folder } : { root, path },
                 );
@@ -1328,7 +1362,11 @@ export function App() {
           ) : (
             <button
               aria-label="New document"
-              title="New document (⌘N)"
+              title={
+                destination
+                  ? `New document in ${destination.path || destination.root.path} (⌘N)`
+                  : "New document (⌘N)"
+              }
               aria-keyshortcuts="Meta+N"
               onClick={() => newDocument()}
             >
@@ -1389,6 +1427,8 @@ export function App() {
               clearReveal: () => setReveal(undefined),
               reconnect: (root) => void run(() => addLocation(root)),
               drag: drops.start,
+              selectedFolder,
+              selectFolder,
               team: tree,
               history: activity,
               toggleChanges: () =>
@@ -1442,6 +1482,7 @@ export function App() {
                       icon={locationIcon(location, workspace.books, book)}
                       reveal={(folder) => {
                         setReveal(folder);
+                        selectFolder(folder);
                         showSidebar(true);
                       }}
                     />
@@ -1504,7 +1545,7 @@ export function App() {
               }
               notice={
                 <>
-                  {error && (
+                  {error && !creating && (
                     <div role="alert">
                       {error}
                       {file && (
@@ -1634,6 +1675,70 @@ export function App() {
           </FileImageLoader.Provider>
         </DesktopMenu>
       </div>
+      {creating && (
+        <dialog
+          className="md-settings md-inspector"
+          aria-labelledby="create-heading"
+          ref={(node) => {
+            if (node && !node.open) node.showModal();
+          }}
+          onCancel={(event) => {
+            if (busy) event.preventDefault();
+            else cancelCreation();
+          }}
+        >
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const input = String(
+                new FormData(event.currentTarget).get("filename"),
+              ).trim();
+              void run(async () => {
+                const { csv } = creating;
+                const name = input.includes(".")
+                  ? input
+                  : input + (csv ? ".csv" : ".md");
+                if (
+                  name.startsWith(".") ||
+                  /[/\\:\p{Cc}]/u.test(name) ||
+                  !(csv ? isCsv(name) : /\.(md|markdown|mdx)$/i.test(name))
+                )
+                  throw Error(
+                    `Enter a filename ending in ${csv ? ".csv" : ".md, .markdown or .mdx"} without folders.`,
+                  );
+                await createDocument(
+                  inFolder(name, creating),
+                  csv ? blankCsv.content : "",
+                );
+                setCreating(undefined);
+              });
+            }}
+          >
+            <h2 id="create-heading">
+              {creating.csv ? "New CSV" : "New document"}
+            </h2>
+            <p>{creating.path ? fullPath(creating) : creating.root.path}</p>
+            <label>
+              Filename
+              <input
+                name="filename"
+                required
+                defaultValue={creating.csv ? blankCsv.name : "Untitled.md"}
+                onFocus={(event) => event.currentTarget.select()}
+                spellCheck={false}
+                disabled={busy}
+              />
+            </label>
+            {actionError && <p role="alert">{actionError}</p>}
+            <footer>
+              <button type="button" disabled={busy} onClick={cancelCreation}>
+                Cancel
+              </button>
+              <button disabled={busy}>Create</button>
+            </footer>
+          </form>
+        </dialog>
+      )}
       {search && (
         <SearchDialog
           locations={locations}
@@ -1731,10 +1836,10 @@ export function App() {
             if (!(await canLeave())) return;
             if (copyPath) {
               show(undefined, isCsv(copyPath));
-              if (isMdx(copyPath) && git.root)
+              if (git.root)
                 setOrigin({
                   beside: { root: git.root, path: copyPath },
-                  name: "Untitled.mdx",
+                  name: isMdx(copyPath) ? "Untitled.mdx" : undefined,
                 });
             } else {
               sharing.reset();

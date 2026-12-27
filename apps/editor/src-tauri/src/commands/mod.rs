@@ -188,21 +188,23 @@ pub async fn incoming_files(
                 .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
                 .blocking_show()
             {
+                if let Some(point) = position {
+                    targets.push(json!({"position": point, "cancelled": true}));
+                }
                 continue;
             }
             folder_target(&store, path)
                 .await
                 .map(|location| json!({"location": location}))
         } else {
-            file_target(&store, path).await.map(|mut file| {
-                if let Some(point) = position {
-                    file["position"] = json!(point);
-                }
-                file
-            })
+            file_target(&store, path).await
         };
-        // One unsupported drop must not swallow the rest of the batch.
-        targets.push(target.unwrap_or_else(|error| json!({"error": error})));
+        // Consume one captured destination per dropped path, including errors and folders.
+        let mut item = target.unwrap_or_else(|error| json!({"error": error}));
+        if let Some(point) = position {
+            item["position"] = json!(point);
+        }
+        targets.push(item);
     }
     Ok(targets)
 }

@@ -295,6 +295,32 @@ test("the homepage edits local documents, protects external changes and shares o
   await page.goForward();
   await page.getByRole('heading', { name: 'Original' }).waitFor();
   assert.equal(page.url(), localUrl);
+  await page.evaluate(() => {
+    window.picks = [];
+    window.showSaveFilePicker = async ({ startIn, suggestedName }) => {
+      window.picks.push([startIn?.name, suggestedName]);
+      throw new DOMException('Canceled', 'AbortError');
+    };
+  });
+  await page.keyboard.press('Control+Shift+s');
+  await page.waitForFunction(() => window.picks.length === 1);
+  await button('New document').click();
+  await page.keyboard.press('Control+s');
+  await page.waitForFunction(() => window.picks.length === 2);
+  await button('File actions').click();
+  await button('New CSV').click();
+  await page.keyboard.press('Control+s');
+  await page.waitForFunction(() => window.picks.length === 3);
+  await button('Notes').click();
+  await page.keyboard.press('Control+s');
+  await page.waitForFunction(() => window.picks.length === 4);
+  assert.deepEqual(await page.evaluate(() => window.picks), [
+    ['Résumé.md', 'Résumé.md'], ['Résumé.md', 'Untitled.md'], ['Résumé.md', 'Untitled.csv'],
+    ['Notes', 'Untitled.csv'],
+  ]);
+  await button('Expand Notes').click();
+  await button('Résumé.md').click();
+  await page.getByRole('heading', { name: 'Original' }).waitFor();
   await button('File actions').click();
   await button('Source').click();
   const source = page.getByLabel('Markdown source');
