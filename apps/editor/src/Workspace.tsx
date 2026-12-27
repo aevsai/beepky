@@ -143,8 +143,8 @@ export const defaultWorkspace = {
   light: "light",
   dark: "dark",
   ...defaultWriting,
-  locationStyles: {} as Record<string, Writing>,
-  pageStyles: {} as Record<string, Writing>,
+  locationStyles: {} as Record<string, Partial<Writing>>,
+  pageStyles: {} as Record<string, Partial<Writing>>,
   writingFocus: "",
   captureShortcut: false,
   dailyLocation: "",
@@ -403,26 +403,20 @@ export function writingStyle(
   locationPath?: string,
   documentPath?: string,
 ): Writing {
-  const { typeface, spacing, accent } = {
+  const { typeface, spacing, accent, blueprint } = {
     ...workspace,
     ...(locationPath && workspace.locationStyles[locationPath]),
     ...(documentPath && workspace.pageStyles[documentPath]),
   };
-  return { typeface: writingTypeface(typeface), spacing, accent };
+  return {
+    typeface: writingTypeface(typeface),
+    spacing,
+    accent,
+    blueprint: !!blueprint,
+  };
 }
 
-export function styleOverride(
-  styles: Record<string, Writing>,
-  path: string,
-  style?: Writing,
-) {
-  const next = { ...styles };
-  if (style) next[path] = style;
-  else delete next[path];
-  return next;
-}
-
-function WritingSettings({
+export function WritingSettings({
   workspace,
   update,
   locationPath,
@@ -435,48 +429,62 @@ function WritingSettings({
   documentPath?: string;
   locationOnly?: boolean;
 }) {
-  const value = writingStyle(workspace, locationPath, documentPath);
-  const file = documentPath && workspace.pageStyles[documentPath];
-  const folder = locationPath && workspace.locationStyles[locationPath];
-  function override(
-    key: "pageStyles" | "locationStyles",
-    path: string,
-    style?: Writing,
-  ) {
-    update({ [key]: styleOverride(workspace[key], path, style) });
-  }
-  function toggle(key: "pageStyles" | "locationStyles", path: string) {
-    return (
-      <label title={path}>
-        {key === "pageStyles"
-          ? "Use a separate style for this file"
-          : "Use a separate style for this location"}
-        <input
-          type="checkbox"
-          checked={!!workspace[key][path]}
-          onChange={(event) =>
-            override(key, path, event.target.checked ? value : undefined)
-          }
-        />
-      </label>
-    );
+  const [scope, setScope] = useState(
+    documentPath && workspace.pageStyles[documentPath]
+      ? "document"
+      : locationOnly || (locationPath && workspace.locationStyles[locationPath])
+        ? "location"
+        : "app",
+  );
+  const folder = scope !== "app" ? locationPath : undefined;
+  const file = scope === "document" ? documentPath : undefined;
+  const path = file || folder;
+  const key = file ? "pageStyles" : "locationStyles";
+  const parent =
+    file && folder && workspace.locationStyles[folder]
+      ? "location settings"
+      : "app defaults";
+
+  function change(patch?: Partial<Writing>) {
+    if (!path) {
+      if (patch) update(patch);
+      return;
+    }
+    // Store only edited fields so the rest keep following the parent.
+    const styles = { ...workspace[key] };
+    if (patch) styles[path] = { ...styles[path], ...patch };
+    else delete styles[path];
+    update({ [key]: styles });
   }
   return (
     <>
-      {locationPath && !file && toggle("locationStyles", locationPath)}
-      {documentPath && toggle("pageStyles", documentPath)}
-      {(!locationOnly || folder) && (
-        <WritingOptions
-          value={value}
-          change={(style) => {
-            if (documentPath && file)
-              override("pageStyles", documentPath, style);
-            else if (locationPath && folder)
-              override("locationStyles", locationPath, style);
-            else update(style);
+      {!locationOnly && (locationPath || documentPath) && (
+        <SelectField
+          label="Edit for"
+          value={scope}
+          options={{
+            app: "App defaults",
+            ...(locationPath && { location: "This location" }),
+            ...(documentPath && { document: "This document" }),
           }}
+          onChange={setScope}
         />
       )}
+      {path && (
+        <div className="md-style-source">
+          {workspace[key][path] ? (
+            <button type="button" onClick={() => change()}>
+              Use {parent}
+            </button>
+          ) : (
+            <span>Using {parent}</span>
+          )}
+        </div>
+      )}
+      <WritingOptions
+        value={writingStyle(workspace, folder, file)}
+        change={change}
+      />
     </>
   );
 }
@@ -682,8 +690,8 @@ export function Settings({
         {section === "Editor" && (
           <>
             <div>
-              <h3>Appearance</h3>
-              <div className="md-schemes">
+              <h3>App theme</h3>
+              <div className="md-schemes" role="group" aria-label="Mode">
                 {["Auto", "Light", "Dark"].map((scheme) => (
                   <button
                     key={scheme}
@@ -737,7 +745,7 @@ export function Settings({
             </div>
             {writingEnabled && (
               <div>
-                <h3>Writing</h3>
+                <h3>Writing space</h3>
                 <div className="md-options">
                   <WritingSettings
                     workspace={workspace}
@@ -2694,7 +2702,7 @@ export function LocationSettings({
         <LocationImages id={location.id} source={source} save={save} />
         {writing && (
           <>
-            <h3>Writing</h3>
+            <h3>Writing space</h3>
             <div className="md-options">{writing}</div>
           </>
         )}

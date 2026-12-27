@@ -225,6 +225,57 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         );
       }
       await page.setViewportSize({ width: 1110, height: 780 });
+      await menu("Settings");
+      const choose = async (label, name) => {
+        await page.getByRole("combobox", { name: label }).click();
+        await page.getByRole("option", { name, exact: true }).click();
+      };
+      const background = (selector) =>
+        page
+          .locator(selector)
+          .evaluate((el) => getComputedStyle(el).backgroundColor);
+      await choose("Edit for", "This location");
+      await choose("Space theme", "Blueprint");
+      await choose("Writing style", "Technical");
+      for (const scheme of ["Light", "Dark"]) {
+        await button(scheme).click();
+        const dark = scheme === "Dark";
+        const paper = dark ? "rgb(0, 0, 0)" : "rgb(16, 69, 128)";
+        const title = await page
+          .locator(".md-page header strong")
+          .evaluate((el) => {
+            const { color, fontFamily } = getComputedStyle(el);
+            return { color, fontFamily };
+          });
+        assert.equal(
+          title.color,
+          dark ? "rgb(250, 250, 250)" : "rgb(243, 251, 255)",
+        );
+        assert.match(title.fontFamily, /Geist Mono/);
+        for (const selector of [".md-page", ".md-tools", ".writing-sample"]) {
+          assert.equal(await background(selector), paper);
+          const grid = await page
+            .locator(selector)
+            .evaluate((el) => getComputedStyle(el).backgroundImage);
+          assert.match(grid, /linear-gradient/);
+        }
+        for (const selector of [".md-docs", ".md-outline"]) {
+          const color = await page
+            .locator(selector)
+            .evaluate((el) => getComputedStyle(el).color);
+          assert.equal(
+            color,
+            dark ? "rgb(204, 204, 204)" : "rgb(194, 229, 255)",
+          );
+        }
+      }
+      await button("Auto").click();
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.locator("html:not(.dark)").waitFor();
+      assert.equal(await background(".md-page"), "rgb(16, 69, 128)");
+      await button("Use app defaults").click();
+      assert.equal(await page.locator("[data-blueprint]").count(), 0);
+      await button("Close settings").click();
     }
     await button("File actions").click();
     await button("Source").click();
@@ -548,6 +599,8 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await notes.locator(".md-location-icon").click();
       await button("Browse options").click();
       await goTo.getByRole("button", { name: "Style for Notes" }).click();
+      await page.getByRole("combobox", { name: "Space theme" }).click();
+      await page.getByRole("option", { name: "Blueprint" }).click();
       const styles = page.getByRole("combobox", { name: "Writing style" });
       await styles.click();
       const options = page.getByRole("listbox", { name: "Writing style" });
@@ -635,6 +688,16 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         );
       }
       assert.match(await font(page.locator(".mathbb")), /KaTeX_AMS/);
+      await diagram.hover();
+      assert.equal(
+        await button("Wide diagram").getAttribute("aria-pressed"),
+        "false",
+      );
+      await button("Wide diagram").click();
+      assert.equal(
+        await button("Wide diagram").getAttribute("aria-pressed"),
+        "true",
+      );
       await diagram.click();
       assert.match(
         await font(
@@ -662,7 +725,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await button("Files folder…").waitFor();
       await button("GitHub repository…").waitFor();
       await goTo.getByRole("button", { name: "Style for Notes" }).click();
-      await button("Use app default").click();
+      await button("Use app defaults").click();
       await button("Close location style").click();
       await button("Close navigation").click();
       assert.doesNotMatch(
@@ -1049,7 +1112,9 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         row("Header", columns) +
         row("---", columns) +
         row("A long description that needs room to wrap", columns);
-      const markdown = `# Tables\n\n## Overview\n\nText column\n\n${sample(3)}\n${sample(4)}\n${row("Header")}${row("---")}${row("Value").repeat(40)}`;
+      const flow =
+        "```mermaid\nflowchart LR\nPlan --> Draft --> Review --> Revise --> Approve --> Publish --> Archive\n```";
+      const markdown = `# Tables\n\n## Overview\n\nText column\n\n${flow}\n\n${sample(3)}\n${sample(4)}\n${row("Header")}${row("---")}${row("Value").repeat(40)}`;
       await field.fill(markdown);
       await button("Editor").click();
       const table = page.locator(".tableWrapper table").last();
@@ -1067,6 +1132,36 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       );
       assert.equal(preferences["other/book-navigation"], false);
       assert.equal(preferences["other/page-outline"], false);
+      const preview = button("Expand Mermaid diagram");
+      const drawing = preview.locator("svg.pele");
+      await page.locator('[data-diagram-wide="auto"]').waitFor();
+      assert.ok((await drawing.boundingBox()).width > column.width);
+      assert.ok((await preview.boundingBox()).width > column.width);
+      await preview.hover();
+      const wideDiagram = button("Wide diagram");
+      assert.equal(await wideDiagram.getAttribute("aria-pressed"), "true");
+      await wideDiagram.click();
+      assert.equal((await drawing.boundingBox()).width, column.width);
+      await preview.hover();
+      await wideDiagram.click();
+      await page.locator('[data-diagram-wide="auto"]').waitFor();
+      assert.ok((await drawing.boundingBox()).width > column.width);
+      assert.equal((await textColumn.boundingBox()).width, column.width);
+      await preview.click();
+      const viewer = page.getByRole("dialog", { name: "Mermaid diagram" });
+      await viewer.locator("svg.pele").waitFor();
+      assert.deepEqual(await viewer.boundingBox(), {
+        x: 0,
+        y: 0,
+        width: 1440,
+        height: 780,
+      });
+      await page.setViewportSize({ width: 420, height: 600 });
+      assert.ok((await viewer.locator("svg.pele").boundingBox()).width <= 420);
+      await page.setViewportSize({ width: 1440, height: 780 });
+      await page.keyboard.press("Escape");
+      await viewer.waitFor({ state: "hidden" });
+      assert.equal(await wideDiagram.getAttribute("aria-pressed"), "true");
       const three = page.getByRole("table").first();
       const four = page.getByRole("table").nth(1);
       assert.ok((await four.boundingBox()).width > column.width);

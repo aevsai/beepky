@@ -9,6 +9,7 @@ export const defaultWriting = {
   typeface: "Geist Sans",
   spacing: "Comfortable",
   accent: "Auto",
+  blueprint: false,
 };
 export type Writing = typeof defaultWriting;
 
@@ -20,10 +21,13 @@ const accents = new Map(
 );
 
 export function writingAttributes(style: Writing, pageIcon?: string) {
-  const { typeface, spacing, accent } = style;
+  const { typeface, spacing, accent, blueprint } = style;
   const color =
-    accent === "Auto" ? "var(--icon-accent, #efa51a)" : accents.get(accent);
+    accent === "Auto"
+      ? "var(--icon-accent, var(--page-accent, #efa51a))"
+      : accents.get(accent);
   return {
+    "data-blueprint": blueprint || undefined,
     "data-typeface": typeface,
     "data-spacing": spacing,
     "data-accent": color ? accent : undefined,
@@ -65,7 +69,7 @@ export function WritingOptions({
   change,
 }: {
   value: Writing;
-  change: (style: Writing) => void;
+  change: (settings: Partial<Writing>) => void;
 }) {
   const { typeface, spacing } = value;
   const preset = Object.keys(presets).find(
@@ -96,30 +100,36 @@ export function WritingOptions({
         Meet me at <u>Gate 4</u>.
       </div>
       {field(
+        "Space theme",
+        value.blueprint ? "Blueprint" : "Match app",
+        ["Match app", "Blueprint"],
+        (theme) => change({ blueprint: theme === "Blueprint" }),
+      )}
+      {field(
         "Writing style",
         preset ?? "Custom",
         Object.keys(presets),
         (key) => {
           if (presets[key]) {
             const [typeface, spacing] = presets[key];
-            change({ ...value, typeface, spacing });
+            change({ typeface, spacing });
           }
         },
       )}
       {field("Typeface", typeface, typefaces, (typeface) =>
-        change({ ...value, typeface }),
+        change({ typeface }),
       )}
       {field(
         "Spacing",
         spacing,
         ["Compact", "Comfortable", "Spacious"],
-        (spacing) => change({ ...value, spacing }),
+        (spacing) => change({ spacing }),
       )}
       {field(
         "Accent color",
         value.accent,
         ["Auto", "None", ...accents.keys()],
-        (accent) => change({ ...value, accent }),
+        (accent) => change({ accent }),
       )}
     </>
   );

@@ -1161,6 +1161,18 @@ textarea,
 .md-preference-body .md-options > label:has(.md-select) {
   padding-block: 6px;
 }
+.md-style-source {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 32px;
+  color: var(--muted-foreground);
+  font-size: var(--type-meta-size);
+}
+.md-style-source button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .md-preference-body input[type="checkbox"] {
   flex: none;
   margin: 0;
@@ -2525,9 +2537,12 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
 .md-page .rich-editor-surface .tableWrapper {
   overflow-x: auto;
 }
-/* Measure the writing column separately from the table's available margins. */
+/* Only top-level blocks can borrow space from the page margins. */
+.md-page .rich-editor-surface > * > .editor-mermaid-block .editor-mermaid-wide {
+  display: inline-flex;
+}
 .md-page[data-table-tools]
-  .md-body:has([data-table-wide]):not(:has([data-table-focus])) {
+  .md-body:has([data-table-wide], [data-diagram-wide]):not(:has([data-table-focus])) {
   --table-left: 48px;
   --table-right: 48px;
   @container (width >= 784px) {
@@ -2546,7 +2561,7 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
   }
   .rich-editor {
     container-type: inline-size;
-    .rich-editor-surface > [data-table-wide] {
+    .rich-editor-surface > :is([data-table-wide], :has(> [data-diagram-wide])) {
       --room: max(
         0px,
         (100vw - 100cqw) / 2 -

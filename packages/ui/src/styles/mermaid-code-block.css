@@ -27,7 +27,7 @@
   position: absolute;
   z-index: 1;
   top: 0;
-  right: 32px;
+  right: calc(var(--diagram-tools) + 8px);
   min-height: 0;
   padding: 0;
   border: none;
@@ -36,7 +36,7 @@
 
 @media (pointer: coarse) {
   .editor-mermaid-block {
-    --diagram-tools: 36px;
+    --diagram-tools: 44px;
   }
 }
 
@@ -58,7 +58,7 @@
 
 .editor-mermaid-action {
   display: inline-flex;
-  min-width: 28px;
+  min-width: max(28px, var(--diagram-tools, 28px));
   min-height: var(--diagram-tools, 28px);
   align-items: center;
   justify-content: center;
@@ -67,6 +67,15 @@
   color: var(--muted-foreground);
   font-size: var(--type-ui-size);
   cursor: pointer;
+}
+
+.editor-mermaid-wide {
+  display: none;
+}
+
+.editor-mermaid-action[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--foreground);
 }
 
 .editor-mermaid-action:hover {
@@ -104,7 +113,7 @@
 .editor-mermaid-expand-icon {
   position: absolute;
   top: calc(var(--diagram-tools) / 2 - 7px);
-  right: 9px;
+  right: calc(var(--diagram-tools) / 2 - 3px);
   color: var(--muted-foreground);
 }
 
@@ -132,6 +141,11 @@
   margin-inline: auto;
 }
 
+/* Auto keeps the natural scale. Only magnify small diagrams on request. */
+[data-diagram-wide="manual"] .editor-mermaid-drawing > svg {
+  width: calc(1.5 * var(--diagram-width));
+}
+
 .editor-mermaid-backdrop {
   position: fixed;
   inset: 0;
@@ -141,21 +155,25 @@
 
 .editor-mermaid-dialog {
   position: fixed;
-  inset: 50% 16px auto;
+  inset: 0;
   z-index: 60;
-  transform: translateY(-50%);
-  margin-inline: auto;
-  max-width: 72rem;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
   background: var(--background);
   color: var(--foreground);
-  box-shadow: var(--shadow-lg);
   outline: none;
 }
 
+.editor-mermaid-dialog .editor-mermaid-header {
+  justify-content: flex-end;
+  min-height: 46px;
+}
+
 .editor-mermaid-dialog h2 {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
   margin: 0;
   font: 500 var(--type-ui-size) / var(--type-ui-line) var(--font-body);
   color: var(--foreground);
@@ -164,14 +182,15 @@
 .editor-mermaid-expanded {
   box-sizing: border-box;
   display: grid;
-  grid-template-rows: minmax(0, 1fr);
-  height: min(72vh, 48rem);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  position: relative;
   place-items: center;
   overflow: hidden;
   padding: 16px;
 }
 
 .editor-mermaid-expanded > svg {
+  width: calc(2 * var(--diagram-width));
   max-height: 100%;
 }
 

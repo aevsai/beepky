@@ -64,7 +64,6 @@ import {
   SavedPageTitle,
   Settings,
   fullPath,
-  styleOverride,
   useBook,
   useWorkspace,
   withoutLocation,
@@ -1380,15 +1379,7 @@ export function MobileEditor() {
         <LocationStyleDialog
           root={styling}
           workspace={workspace}
-          change={(style) =>
-            preferences({
-              locationStyles: styleOverride(
-                workspace.locationStyles,
-                styling.id,
-                style,
-              ),
-            })
-          }
+          update={preferences}
           close={() => setStyling(undefined)}
         />
       )}

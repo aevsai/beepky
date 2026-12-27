@@ -2741,11 +2741,17 @@ test("Mermaid previews keep the editable fence and fall back to code on errors",
   expect(preview.querySelector("a, image, foreignObject, script")).toBeNull();
   const error = await screen.findByText(/Couldn’t render diagram/);
   expect(error.parentElement?.querySelector("pre")?.hidden).toBe(false);
+  fireEvent.click(screen.getByTitle("Wide diagram"));
+  expect(preview.closest("[data-diagram-wide]")).toBeTruthy();
   fireEvent.click(screen.getByText("Show code"));
+  expect(preview.closest("[data-diagram-wide]")).toBeNull();
   const code = screen.getByText(/flowchart LR/);
   expect(code.closest("pre")?.hidden).toBe(false);
   fireEvent.click(screen.getByText("Show diagram"));
   expect(code.closest("pre")?.hidden).toBe(true);
+  expect(screen.getByTitle("Wide diagram").getAttribute("aria-pressed")).toBe(
+    "true",
+  );
   expect(change).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Show code"));
   const { editor } = screen.getByLabelText("Document text") as HTMLElement & {
@@ -2896,9 +2902,7 @@ test("files inherit their location’s writing style unless they have an overrid
   const first = render(<App />);
   await screen.findByRole("heading", { name: "Page" });
   fireEvent.click(screen.getByLabelText("Location settings for Notes"));
-  fireEvent.click(
-    screen.getByLabelText("Use a separate style for this location"),
-  );
+  expect(screen.getByText("Using app defaults")).toBeTruthy();
   choose("Accent color", "Blue");
   choose("Writing style", "Editorial");
   fireEvent.click(screen.getByLabelText("Close location settings"));
@@ -2907,21 +2911,37 @@ test("files inherit their location’s writing style unless they have an overrid
   const style = () => screen.getByRole("main").dataset.typeface;
   expect(style()).toBe("Source Serif 4");
   fireEvent.click(screen.getByLabelText("Settings"));
-  fireEvent.click(screen.getByLabelText("Use a separate style for this file"));
+  choose("Edit for", "This document");
+  expect(screen.getByText("Using location settings")).toBeTruthy();
+  expect(JSON.parse(localStorage.workspace).pageStyles).toEqual({});
+  choose("Space theme", "Blueprint");
   expect(style()).toBe("Source Serif 4");
+  choose("Edit for", "This location");
+  choose("Accent color", "Green");
+  expect(accent()).toBe("Green");
+  expect(screen.getByRole("main").dataset.blueprint).toBe("true");
+  choose("Edit for", "This document");
+  fireEvent.click(screen.getByText("Use location settings"));
+  expect(screen.getByRole("main").dataset.blueprint).toBeUndefined();
+  choose("Space theme", "Blueprint");
   choose("Accent color", "Coral");
   choose("Writing style", "Technical");
   expect(style()).toBe("Geist Mono");
+  expect(screen.getByRole("main").dataset.blueprint).toBe("true");
   expect(accent()).toBe("Coral");
   first.unmount();
   path = "sub/Second.md";
   const second = render(<App />);
   await screen.findByRole("heading", { name: "Page" });
+  expect(screen.getByRole("main").dataset.blueprint).toBeUndefined();
   expect(style()).toBe("Source Serif 4");
   fireEvent.click(screen.getByLabelText("Settings"));
-  fireEvent.click(
-    screen.getByLabelText("Use a separate style for this location"),
-  );
+  choose("Edit for", "App defaults");
+  choose("Spacing", "Compact");
+  expect(screen.getByRole("main").dataset.spacing).toBe("Spacious");
+  choose("Edit for", "This location");
+  fireEvent.click(screen.getByText("Use app defaults"));
+  expect(screen.getByRole("main").dataset.spacing).toBe("Compact");
   expect(style()).toBe("Geist Sans");
   expect(accent()).toBe("Auto");
   second.unmount();
@@ -2929,6 +2949,7 @@ test("files inherit their location’s writing style unless they have an overrid
   render(<App />);
   await screen.findByRole("heading", { name: "Page" });
   expect(style()).toBe("Geist Mono");
+  expect(screen.getByRole("main").dataset.blueprint).toBe("true");
   expect(accent()).toBe("Coral");
 });
 

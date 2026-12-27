@@ -1,6 +1,7 @@
 @import "./fonts/fonts.css";
 
 [data-typeface] {
+  --page-accent: initial;
   --writing-font: var(--font-body);
   --writing-size: 16px;
 }
@@ -12,6 +13,76 @@
   --writing-font: var(--font-mono);
   --writing-size: 15px;
   --pele-radius: 0px;
+}
+
+/* The app resolves Auto, Light and Dark. The page theme supplies both palettes. */
+[data-blueprint] {
+  --page-accent: #9ad5ff;
+  --blueprint-paper: #104580;
+  --blueprint-ink: #f3fbff;
+  --blueprint-line: 194 229 255;
+}
+.dark [data-blueprint] {
+  --page-accent: #ccc;
+  --blueprint-paper: #000;
+  --blueprint-ink: #fafafa;
+  --blueprint-line: 204 204 204;
+}
+/* The left title-bar tools sit outside the page, over either paper or Locations. */
+.md-app[data-blueprint]:has(.md-body:not([hidden]) > .md-prose:not(.md-csv))
+  :is(.md-page, .md-tools:not(:has(~ .md-locations))),
+.md-app[data-blueprint] .editor-mermaid-dialog,
+.writing-sample[data-blueprint] {
+  color-scheme: dark;
+  --background: var(--blueprint-paper);
+  --foreground: var(--blueprint-ink);
+  --muted-foreground: rgb(var(--blueprint-line));
+  --selected-foreground: var(--foreground);
+  --text-tertiary: var(--muted-foreground);
+  --primary: var(--muted-foreground);
+  --primary-foreground: var(--background);
+  --ring: var(--primary);
+  --focus-ring: var(--ring);
+  --border: rgb(var(--blueprint-line) / 45%);
+  --hover: rgb(var(--blueprint-line) / 12%);
+  --selected: rgb(var(--blueprint-line) / 22%);
+  --surface-1: color-mix(in srgb, var(--background) 94%, white);
+  --surface-2: color-mix(in srgb, var(--background) 88%, white);
+  --muted: var(--surface-2);
+  --minor: rgb(var(--blueprint-line) / 5%) 1px, transparent 1px;
+  --major: rgb(var(--blueprint-line) / 6%) 1px, transparent 1px;
+  color: var(--foreground);
+  background-color: var(--background);
+  background-image:
+    linear-gradient(var(--major)), linear-gradient(90deg, var(--major)),
+    linear-gradient(var(--minor)), linear-gradient(90deg, var(--minor));
+  background-size:
+    100px 100px,
+    100px 100px,
+    20px 20px,
+    20px 20px;
+
+  --title-font: var(--writing-font);
+  > header :is(.md-path, strong, .md-mobile-name) {
+    font-family: var(--title-font);
+  }
+  /* A dimension line with end ticks under the title. */
+  .rich-editor-surface > h1:first-child,
+  &.writing-sample > span {
+    --rule: linear-gradient(var(--muted-foreground) 0 0);
+    padding-bottom: 0.45em;
+    background:
+      var(--rule) left bottom / 1px 7px no-repeat,
+      var(--rule) right bottom / 1px 7px no-repeat,
+      var(--rule) center bottom 3px / 100% 1px no-repeat;
+  }
+  .editor-code-block {
+    --brand-orange: #ffdda6;
+    --chart-2: #a4ffea;
+    --chart-3: #ffedbe;
+    --chart-4: #e6d7ff;
+    --destructive: #ffc0ca;
+  }
 }
 
 /* Match ordinary letters and digits, not KaTeX's delimiters or specialist fonts. */

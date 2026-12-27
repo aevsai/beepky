@@ -459,7 +459,7 @@ test('web editor uses shared location preferences, search, pins and private note
   assert.equal(await underline(), 'rgb(239, 165, 26)');
   await button('Change icon for Beepky').click();
   assert.equal(await button('Disconnect Beepky').count(), 0);
-  await page.getByLabel('Use a separate style for this location').check();
+  await page.getByText('Using app defaults').waitFor();
   await choose('Accent color', 'Teal');
   assert.equal(await page.locator('.writing-sample u').evaluate(el => getComputedStyle(el).textDecorationColor), 'rgb(117, 217, 220)');
   await choose('Writing style', 'Editorial');
@@ -481,7 +481,8 @@ test('web editor uses shared location preferences, search, pins and private note
   await button('Reset icon').click();
   await button('File actions').click();
   await button('Settings').click();
-  await page.getByLabel('Use a separate style for this file').check();
+  await choose('Edit for', 'This document');
+  await page.getByText('Using location settings').waitFor();
   await choose('Accent color', 'None');
   assert.equal(await underline(), await page.locator('.rich-editor-surface a').first().evaluate(a => getComputedStyle(a).color));
   await choose('Accent color', 'Purple');

@@ -897,10 +897,6 @@ body:has(.md-mobile .md-page[data-reading]) {
 /* The diagram viewer is portaled outside the writing column. */
 body:has(.md-mobile) .editor-mermaid-dialog {
   inset: calc(var(--top) + 8px) 0 0;
-  max-width: none;
-  transform: none;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
   padding: 0 var(--right) var(--bottom) var(--left);
   border: 0;
   border-radius: 20px 20px 0 0;
@@ -910,8 +906,6 @@ body:has(.md-mobile) .editor-mermaid-dialog .editor-mermaid-header {
   background: var(--background);
 }
 body:has(.md-mobile) .editor-mermaid-expanded {
-  position: relative;
-  height: auto;
   padding: 0;
 }
 body:has(.md-mobile) .editor-mermaid-dialog button {
@@ -1027,7 +1021,7 @@ body:has(.md-mobile [data-table-focus]) {
   .md-body:not(:has([data-table-focus]))
   .rich-editor
   .rich-editor-surface
-  > [data-table-wide] {
+  > :is([data-table-wide], :has(> [data-diagram-wide])) {
   --room: max(0px, (100vw - var(--left) - var(--right) - 100cqi) / 2 - 12px);
 }
 .md-mobile
@@ -1035,7 +1029,7 @@ body:has(.md-mobile [data-table-focus]) {
   .md-body:has(.md-outline:not([hidden]) nav)
   .rich-editor
   .rich-editor-surface
-  > [data-table-wide] {
+  > :is([data-table-wide], :has(> [data-diagram-wide])) {
   --room: 0px;
 }
 .md-mobile .md-page .md-body:has([data-table-focus]) > .md-prose {

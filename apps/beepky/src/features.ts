@@ -69,13 +69,13 @@ To keep your experiment, save a copy. You can also try a [diagram](diagrams.md) 
 
 ## Customize a style
 
-Open **File actions (⋯) → Settings**. Under **Writing**, choose a preset from **Writing style**. You can change the typeface and spacing independently. **Accent color** sets the link underline and highlights details in diagrams and formulas. **Auto** matches the page icon’s color or uses gold by default.
+Open **File actions (⋯) → Settings**. Under **Writing space**, choose **Match app** or **Blueprint** as the **Space theme**. Blueprint uses a blue grid in Light mode and a black grid in Dark mode. **Writing style** sets the typeface and spacing independently of the theme. **Accent color** sets the link underline and highlights details in diagrams and formulas. **Auto** uses the page icon’s color or the theme’s default.
 
 ## Set a style for a folder or file
 
-Choose **Use a separate style for this location** to style a folder. For example, set your notes folder to **Handwritten**, then open a project plan and choose **Use a separate style for this file** to give it the **Technical** style.
+Choose **Edit for → This location** and set your notes folder to **Handwritten**. Then open a project plan and choose **Edit for → This document** to give it the **Technical** style. Its theme and accent still follow the folder unless you change them.
 
-Turn off the file override to use the folder’s style again. Folders without a separate style use your default.
+Choose **Use location settings** to reset the document or **Use app defaults** to reset the folder.
 
 Styles apply to [rich text](rich-text.md). Source, code blocks and CSV tables keep their own fonts.`,
   },

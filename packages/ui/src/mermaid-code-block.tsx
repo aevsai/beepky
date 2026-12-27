@@ -8,13 +8,13 @@ import {
   useEditorState,
   type NodeViewProps,
 } from "@tiptap/react";
-import { Maximize2, X } from "lucide-react";
+import { Maximize2, MoveHorizontal, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Mounted, MountOptions } from "pele/lazy";
 
 const diagramLabel = "Mermaid diagram";
 
-type Result = { source: string; error?: string };
+type Result = { source: string; width?: number; error?: string };
 
 function MermaidDrawing({
   source,
@@ -65,8 +65,9 @@ function MermaidDrawing({
                 FORBID_ATTR: ["href", "xlink:href", "src", "srcset"],
                 RETURN_DOM_FRAGMENT: true,
               }),
-            onRender: () => {
-              onResult?.({ source });
+            onRender: ({ width }) => {
+              host.style.setProperty("--diagram-width", `${width}px`);
+              onResult?.({ source, width });
               if (page?.dataset.typeface !== "Shantell Sans") return;
               const svg = host.querySelector<SVGSVGElement>("svg.pele");
               if (!svg) return;
@@ -118,6 +119,9 @@ function MermaidDrawing({
 function MermaidCodeBlock({ editor, node }: NodeViewProps) {
   const source = node.textContent;
   const [showCode, setShowCode] = useState(false);
+  const [override, setOverride] = useState<boolean>();
+  const preview = useRef<HTMLDivElement>(null);
+  const [autoWide, setAutoWide] = useState(false);
   const [result, setResult] = useState<Result>();
   const current = result?.source === source ? result : undefined;
   const available = !!current && !current.error;
@@ -133,10 +137,27 @@ function MermaidCodeBlock({ editor, node }: NodeViewProps) {
   });
   const showPreview = available && !showCode && !selectionInCode;
 
+  // Compare the drawing with the text column, not its widened preview.
+  const width = showPreview && current.width;
+  useEffect(() => {
+    if (!width) return;
+    const observer = new ResizeObserver(([entry]) => {
+      // Table focus hides the diagram and temporarily replaces the column.
+      if (preview.current?.offsetWidth)
+        setAutoWide(width > entry.contentRect.width);
+    });
+    observer.observe(editor.view.dom);
+    return () => observer.disconnect();
+  }, [editor, width]);
+  const wide = override ?? autoWide;
+
   return (
     <NodeViewWrapper
       className="editor-mermaid-block"
       data-preview={showPreview || undefined}
+      data-diagram-wide={
+        showPreview && wide ? (override ? "manual" : "auto") : undefined
+      }
     >
       <div contentEditable={false} className="editor-mermaid-header">
         {!showPreview && <span>Mermaid</span>}
@@ -147,6 +168,18 @@ function MermaidCodeBlock({ editor, node }: NodeViewProps) {
             onClick={() => setShowCode(showPreview)}
           >
             {showPreview ? "Show code" : "Show diagram"}
+          </button>
+        )}
+        {showPreview && (
+          <button
+            type="button"
+            className="editor-mermaid-action editor-mermaid-wide"
+            title="Wide diagram"
+            aria-label="Wide diagram"
+            aria-pressed={wide}
+            onClick={() => setOverride(wide === autoWide ? !wide : undefined)}
+          >
+            <MoveHorizontal size={14} aria-hidden />
           </button>
         )}
       </div>
@@ -166,11 +199,12 @@ function MermaidCodeBlock({ editor, node }: NodeViewProps) {
         style={{ whiteSpace: "pre" }}
       />
       {!!source.trim() && (
-        <div contentEditable={false} hidden={!showPreview}>
+        <div ref={preview} contentEditable={false} hidden={!showPreview}>
           <Dialog.Root>
             <Dialog.Trigger
               className="editor-mermaid-preview"
               aria-label="Expand Mermaid diagram"
+              title="Expand Mermaid diagram"
             >
               <MermaidDrawing source={source} onResult={setResult} />
               <Maximize2

@@ -30,6 +30,7 @@ import {
   parentFolder,
   PageAuthor,
   SavedPageTitle,
+  WritingSettings,
   writingStyle,
   type Workspace,
   type LibrarySource,
@@ -38,17 +39,17 @@ import {
   type OpenTarget,
   type Target,
 } from "./Workspace";
-import { writingAttributes, WritingOptions, type Writing } from "./Writing";
+import { writingAttributes } from "./Writing";
 
 export function LocationStyleDialog({
   root,
   workspace,
-  change,
+  update,
   close,
 }: {
   root: Location;
   workspace: Workspace;
-  change: (style?: Writing) => void;
+  update: (values: Partial<Workspace>) => void;
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -73,17 +74,13 @@ export function LocationStyleDialog({
       </header>
       <div className="md-preference-body">
         <div className="md-options">
-          <WritingOptions
-            value={writingStyle(workspace, root.id)}
-            change={change}
+          <WritingSettings
+            workspace={workspace}
+            update={update}
+            locationPath={root.id}
+            locationOnly
           />
         </div>
-        <button
-          disabled={!workspace.locationStyles[root.id]}
-          onClick={() => change()}
-        >
-          Use app default
-        </button>
       </div>
     </dialog>
   );
