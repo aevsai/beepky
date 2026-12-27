@@ -5838,6 +5838,20 @@ test("search scopes, text snippets, result shortcuts and file paths use separate
   );
   const file = screen.getByRole("searchbox", { name: "Find files" });
   expect(document.activeElement).toBe(file);
+  const suggestions = within(
+    screen.getByRole("listbox", { name: "Search results" }),
+  );
+  expect(suggestions.getByText("Recent")).toBeTruthy();
+  expect(suggestions.getByRole("option", { selected: true }).title).toBe(
+    "/Beta/b.md",
+  );
+  expect(invoke).not.toHaveBeenCalledWith("find_files", expect.anything());
+  fireEvent.click(screen.getByLabelText("Search scope"));
+  const fileScopes = within(document.getElementById("md-scope-options")!);
+  fireEvent.click(fileScopes.getByTitle("/Alpha"));
+  expect(suggestions.queryByRole("option")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Search scope"));
+  fireEvent.click(fileScopes.getByText("All locations"));
   fireEvent.change(file, { target: { value: "guide/b" } });
   await screen.findByTitle("/Beta/guide/b.md");
   expect(invoke).toHaveBeenCalledWith("find_files", {

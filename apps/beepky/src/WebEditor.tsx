@@ -864,6 +864,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
       {search && (
         <SearchDialog
           locations={locations}
+          recent={workspace.recent}
           current={id}
           mode={search}
           source={source}

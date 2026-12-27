@@ -1949,6 +1949,7 @@ export function App() {
       {search && (
         <SearchDialog
           locations={locations}
+          recent={recent}
           current={location?.id}
           mode={search}
           wikiFrom={projectFile?.path}

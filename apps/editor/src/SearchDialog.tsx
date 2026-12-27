@@ -5,7 +5,19 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Check, ChevronDown, Folders, Search, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  FileCode,
+  FileSpreadsheet,
+  FileText,
+  Folders,
+  Search,
+  X,
+} from "lucide-react";
+import { isCsv } from "@beepky/ui/csv";
 import { LocationIcon } from "@beepky/ui/location-icon";
 import { findMatches } from "@beepky/ui/editor-search";
 import {
@@ -19,6 +31,7 @@ import {
   type Location,
   type Listing,
   type OpenTarget,
+  type Target,
 } from "./Workspace";
 
 export type SearchMode = "files" | "search" | { wiki: string; anchor?: string };
@@ -44,6 +57,7 @@ function matchedText(text: string, query: string) {
 
 export function SearchDialog({
   locations,
+  recent,
   current,
   home,
   preview,
@@ -56,6 +70,7 @@ export function SearchDialog({
   add,
 }: {
   locations: Root[];
+  recent?: Target[];
   current?: string;
   home?: ReactNode;
   preview?: ReactNode;
@@ -123,6 +138,8 @@ export function SearchDialog({
   }, [files, initialScope, !!home]);
   useEffect(() => {
     if (!query) {
+      setIndex(0);
+      list.current?.scrollTo?.(0, 0);
       setResults(undefined);
       return;
     }
@@ -172,7 +189,19 @@ export function SearchDialog({
     results?.files === files && results.scope === scope && query
       ? results
       : undefined;
-  const groups = displayed?.groups ?? [];
+  const groups: Results["groups"] = displayed?.groups ?? [];
+  // Keep suggestions in place during the first search, without scanning folders.
+  if (!displayed && files && recent) {
+    for (const id of new Set(recent.map((file) => file.root.id))) {
+      if (scope && id !== scope) continue;
+      const root = locations.find((item) => item.id === id);
+      if (!root) continue;
+      const entries = recent
+        .filter((file) => file.root.id === id)
+        .map(({ path }) => ({ path, directory: false }));
+      groups.push({ root, listing: { entries, truncated: false } });
+    }
+  }
   const needle = displayed?.query ?? "";
   const pending = !!query && needle !== query;
   const count = groups.reduce(
@@ -269,8 +298,8 @@ export function SearchDialog({
                   ? `Search ${selected.path}`
                   : "Search all locations"
                 : files
-                  ? "Find files by name or path"
-                  : "Search text"
+                  ? "Search files…"
+                  : "Search text…"
             }
             maxLength={512}
             value={text}
@@ -300,22 +329,24 @@ export function SearchDialog({
         </div>
         {home && !query && <div className="md-go-list">{home}</div>}
         <div className="md-search-options" hidden={!!home && !query}>
-          <button
-            aria-label="Find files"
-            title="Find files (⌘P)"
-            aria-pressed={files}
-            onClick={() => setSearch("files")}
-          >
-            Files
-          </button>
-          <button
-            aria-label="Search locations"
-            title="Search text (⇧⌘F)"
-            aria-pressed={!files}
-            onClick={() => setSearch("search")}
-          >
-            Text
-          </button>
+          <div className="md-search-modes">
+            <button
+              aria-label="Find files"
+              title="Find files (⌘P)"
+              aria-pressed={files}
+              onClick={() => setSearch("files")}
+            >
+              Files
+            </button>
+            <button
+              aria-label="Search locations"
+              title="Search text (⇧⌘F)"
+              aria-pressed={!files}
+              onClick={() => setSearch("search")}
+            >
+              Text
+            </button>
+          </div>
           <button
             className="md-search-scope"
             aria-label="Search scope"
@@ -386,7 +417,7 @@ export function SearchDialog({
         >
           {!locations.length ? (
             <button onClick={add}>Add location…</button>
-          ) : !query ? (
+          ) : !query && !count ? (
             <p>
               {files
                 ? "Type a filename or path"
@@ -407,7 +438,9 @@ export function SearchDialog({
               <section key={root.id} role="group" aria-label={root.path}>
                 <h3 title={root.path}>
                   {locationLabel(root)}
-                  <span>{listing?.entries.length}</span>
+                  {!displayed && (
+                    <small>{pending ? "Searching…" : "Recent"}</small>
+                  )}
                 </h3>
                 {error && (
                   <p title={error}>
@@ -423,6 +456,11 @@ export function SearchDialog({
                   const label = docs
                     ? documentLabel(path, title)
                     : basename(path);
+                  const Icon = isCsv(path)
+                    ? FileSpreadsheet
+                    : /\.mdx$/i.test(path)
+                      ? FileCode
+                      : FileText;
                   return (
                     <button
                       key={path}
@@ -432,33 +470,43 @@ export function SearchDialog({
                       aria-selected={index === i}
                       disabled={pending}
                       title={fullPath(target)}
+                      onPointerMove={(event) => {
+                        if (event.pointerType === "mouse" && index !== i)
+                          setIndex(i);
+                      }}
                       onClick={() =>
                         open({ ...target, find: snippet ? query : undefined })
                       }
                     >
-                      <span>
-                        {docs &&
-                        files &&
-                        source.lazyTitles &&
-                        !title &&
-                        !/\.csv$/i.test(path) ? (
-                          <SavedPageTitle
-                            file={target}
-                            revision={0}
-                            source={source}
-                          />
-                        ) : files ? (
-                          matchedText(label, needle)
-                        ) : (
-                          label
+                      <Icon />
+                      <span className="md-result-label">
+                        <span>
+                          {docs &&
+                          files &&
+                          (source.lazyTitles || !displayed) &&
+                          !title &&
+                          !isCsv(path) ? (
+                            <SavedPageTitle
+                              file={target}
+                              revision={0}
+                              source={source}
+                            />
+                          ) : files ? (
+                            matchedText(label, needle)
+                          ) : (
+                            label
+                          )}
+                        </span>
+                        {label !== path && (
+                          <small>
+                            {files ? matchedText(path, needle) : path}
+                          </small>
                         )}
                       </span>
-                      <small>
-                        {label !== path &&
-                          (files ? matchedText(path, needle) : path)}
-                      </small>
-                      {!files && (
-                        <span>{snippet && matchedText(snippet, needle)}</span>
+                      {!files && snippet && (
+                        <span className="md-result-snippet">
+                          {matchedText(snippet, needle)}
+                        </span>
                       )}
                     </button>
                   );
@@ -492,9 +540,26 @@ export function SearchDialog({
           )}
         </div>
         <footer>
-          {wiki ? "Choose a linked page" : "↑ ↓ Navigate"}
-          <span>Enter Open</span>
-          <span>Esc Close</span>
+          {count > 0 && (
+            <>
+              <span>
+                <kbd>
+                  <ArrowUp />
+                </kbd>
+                <kbd>
+                  <ArrowDown />
+                </kbd>{" "}
+                Navigate
+              </span>
+              <span>
+                <kbd>Enter</kbd>{" "}
+                {wiki ? "Open page" : files ? "Open file" : "Go to match"}
+              </span>
+            </>
+          )}
+          <button onClick={close} aria-label="Close search">
+            <kbd>Esc</kbd> Close
+          </button>
         </footer>
       </div>
     </dialog>
