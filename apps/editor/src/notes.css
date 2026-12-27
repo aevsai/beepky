@@ -53,14 +53,14 @@
   font: var(--type-ui-size)/1.75 var(--font-mono);
 }
 .md-page .md-body[data-margin-source]::before {
-  content: attr(data-margin-source) " ";
+  content: attr(data-source) " ";
   visibility: hidden;
   min-height: 60vh;
 }
-.md-app[data-size="Small"] .md-body[data-margin-source] {
+.md-app[data-size="Small"] .md-body[data-source] {
   --type-ui-size: 12px;
 }
-.md-app[data-size="Large"] .md-body[data-margin-source] {
+.md-app[data-size="Large"] .md-body[data-source] {
   --type-ui-size: 16px;
 }
 .note-margin {

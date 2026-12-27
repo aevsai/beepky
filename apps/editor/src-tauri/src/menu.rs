@@ -74,6 +74,7 @@ pub fn install(app: &App, bundled: bool) -> tauri::Result<()> {
         .separator()
         .item(&action("save", "Save", "CmdOrCtrl+S")?)
         .item(&action("save-as", "Save As…", "CmdOrCtrl+Shift+S")?)
+        .item(&control("export-pdf", "Export to PDF…", None)?)
         .item(&control("reload", "Reload from Disk…", None)?)
         .separator()
         .item(&control("pin", "Pin Document", None)?)

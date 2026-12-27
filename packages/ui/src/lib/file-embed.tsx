@@ -1,5 +1,6 @@
 import { Node as Extension, InputRule, nodePasteRule } from "@tiptap/core";
 import { fileMarkdownToHtml } from "./editor-markdown";
+import { flushSync } from "react-dom";
 import {
   NodeViewWrapper,
   ReactNodeViewRenderer,
@@ -24,6 +25,18 @@ export const FileImageLoader = createContext<
 export const FileImageTools = createContext<
   ((src: string, alt: string) => ReactNode) | undefined
 >(undefined);
+
+// Printing needs offscreen local images too. Never opt into remote downloads.
+const localImages = new WeakMap<Element, () => Promise<void>>();
+export async function prepareFileImages(page: HTMLElement) {
+  for (const slot of page.querySelectorAll(".file-image")) {
+    if (!page.isConnected) return;
+    await localImages.get(slot)?.();
+  }
+  await Promise.allSettled(
+    Array.from(page.querySelectorAll("img"), (img) => img.decode?.()),
+  );
+}
 
 function ImagePreview({
   src,
@@ -51,7 +64,10 @@ function ImagePreview({
   const local = !!src && !/^(?:[a-z][\w+.-]*:|[\\/])/i.test(src);
   useEffect(() => {
     if (!local || !load) return;
+    const element = slot.current!;
     let active = true;
+    let printing = false;
+    let pending: Promise<void> | undefined;
     let objectUrl: string | undefined;
     setUrl(undefined);
     setError(undefined);
@@ -60,25 +76,33 @@ function ImagePreview({
         const blob = await load(src);
         if (!active) return;
         objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
+        if (printing) flushSync(() => setUrl(objectUrl));
+        else setUrl(objectUrl);
       } catch (cause) {
         if (active) setError(String(cause));
       }
     };
     let observer: IntersectionObserver | undefined;
+    const start = () => {
+      observer?.disconnect();
+      return (pending ??= read());
+    };
+    localImages.set(element, () => {
+      printing = true;
+      return start();
+    });
     if (typeof IntersectionObserver !== "undefined") {
       observer = new IntersectionObserver(
-        (entries, current) => {
-          if (!entries.some((entry) => entry.isIntersecting)) return;
-          current.disconnect();
-          void read();
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) void start();
         },
         { rootMargin: "400px" },
       );
-      observer.observe(slot.current!);
-    } else void read();
+      observer.observe(element);
+    } else void start();
     return () => {
       active = false;
+      localImages.delete(element);
       observer?.disconnect();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
@@ -90,7 +114,7 @@ function ImagePreview({
       ? "Add this document’s folder as a location to see local images."
       : undefined);
   return (
-    <span ref={slot} className="file-image">
+    <span ref={slot} className="file-image" data-alt={label}>
       {reason ? (
         <span title={reason}>
           {label} · {reason}

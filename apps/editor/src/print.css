@@ -1,0 +1,130 @@
+@page {
+  margin: 0;
+}
+
+@media print {
+  /* Keep the live editor and its inherited palette, fonts and rendered nodes.
+     Only the document column belongs on paper, never private notes or portals. */
+  body:has(.md-page) > :not(#root, #editor),
+  :is(#root, #editor):has(.md-page) > :not(.md-app),
+  .md-app:has(.md-page) > :not(.md-workspace, .md-mobile-frame),
+  :is(.md-workspace, .md-mobile-frame) > :not(.md-page),
+  .md-page > :not(.md-body),
+  .md-body[hidden],
+  .md-body > :not(.md-prose),
+  .md-prose > :not(.rich-editor, .md-heading-icon),
+  .md-page :is(.editor-mermaid-header, .editor-mermaid-expand-icon, .file-image button),
+  .md-page .is-editor-empty::before {
+    display: none !important;
+  }
+
+  html:has(.md-page),
+  body:has(.md-page) {
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Release viewport sizing, scroll panes and writing/table focus. */
+  .md-app:has(.md-page),
+  .md-app :is(
+    .md-workspace,
+    .md-mobile-frame,
+    .md-page,
+    .md-body:where(:not([hidden])),
+    .md-prose,
+    .rich-editor,
+    .rich-editor-surface
+  ) {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    width: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    position: relative !important;
+    inset: auto !important;
+    container-type: normal !important;
+    transform: none !important;
+    mask-image: none !important;
+    scrollbar-gutter: auto;
+  }
+  .md-app .md-page {
+    isolation: isolate;
+    padding: 12mm !important;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+  .md-mobile .md-page {
+    padding: 6mm !important;
+  }
+  .md-page::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: inherit;
+  }
+  .md-page .md-prose {
+    background: transparent;
+    max-width: var(--content-max-width);
+    margin-inline: auto !important;
+  }
+  .md-page .rich-editor-surface > * {
+    opacity: 1 !important;
+    margin-inline: 0 !important;
+  }
+  .md-page :is(.editor-search-match, .editor-search-match-active, .selectedCell) {
+    background: transparent !important;
+    box-shadow: none;
+  }
+  .md-page .file-image > span[title] {
+    display: none;
+  }
+  .md-page .file-image:has(> button:only-child, > span[title])::after {
+    content: attr(data-alt);
+  }
+  /* A textarea only prints the lines inside its scroll viewport. */
+  .md-app .md-page .md-body[data-source]::before {
+    content: attr(data-source);
+    display: block;
+    visibility: visible;
+    margin: 0;
+    min-height: 0;
+    overflow: visible;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: var(--type-ui-size)/1.75 var(--font-mono);
+    tab-size: 4;
+  }
+  .md-page pre {
+    white-space: pre-wrap !important;
+    overflow-wrap: anywhere;
+  }
+  .md-page :is(pre, .tableWrapper, .file-embed, [data-type="block-math"]) {
+    overflow: visible !important;
+    height: auto !important;
+  }
+  .md-page table {
+    table-layout: fixed;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  .md-page :is(th, td, col) {
+    position: static !important;
+    width: auto !important;
+    min-width: 0 !important;
+    overflow-wrap: anywhere;
+  }
+  .md-page :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
+  }
+  .md-page :is(tr, pre, figure, .file-image, .editor-mermaid-block, [data-type="block-math"]) {
+    break-inside: avoid;
+  }
+  .md-page :is(.file-image img, .editor-mermaid-drawing > svg) {
+    max-height: 85vh;
+    object-fit: contain;
+  }
+}

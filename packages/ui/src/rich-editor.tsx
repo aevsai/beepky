@@ -34,7 +34,11 @@ import {
   fencedScript,
 } from "./lib/file-markdown";
 import { FileEmbed, FileHtmlBlock } from "./lib/file-embed";
-export { FileImageLoader, FileImageTools } from "./lib/file-embed";
+export {
+  FileImageLoader,
+  FileImageTools,
+  prepareFileImages,
+} from "./lib/file-embed";
 import { EditorBlockMath, EditorInlineMath } from "./lib/editor-math";
 import {
   editorHtmlToMarkdown,

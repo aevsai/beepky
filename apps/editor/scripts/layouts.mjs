@@ -49,6 +49,9 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           })
         : "{}",
     );
+    window.print = () => {
+      window.pdfName = document.title;
+    };
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => 1,
       async invoke(cmd, args) {
@@ -78,6 +81,10 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         }
         if (cmd === "mobile_location") {
           const { action, path } = args.request;
+          if (action === "pdf") {
+            window.pdfName = path[0];
+            return;
+          }
           if (action === "locations")
             return { entries: [{ id: "files", name: "Notes" }] };
           if (action === "list")
@@ -688,6 +695,23 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         );
       }
       assert.match(await font(page.locator(".mathbb")), /KaTeX_AMS/);
+      await menu("Export to PDF…");
+      await page.waitForFunction(() => window.pdfName === "Trip.md");
+      await page.emulateMedia({ media: "print" });
+      assert.ok(await label.isVisible());
+      assert.match(await font(label), /Shantell Sans/);
+      assert.equal(await button("File actions").isVisible(), false);
+      assert.equal(
+        await diagram.locator(".editor-mermaid-expand-icon").isVisible(),
+        false,
+      );
+      assert.match(
+        await page
+          .locator(".md-page")
+          .evaluate((el) => getComputedStyle(el).backgroundImage),
+        /linear-gradient/,
+      );
+      await page.emulateMedia({ media: "screen" });
       await diagram.hover();
       assert.equal(
         await button("Wide diagram").getAttribute("aria-pressed"),
@@ -1114,13 +1138,19 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         row("A long description that needs room to wrap", columns);
       const flow =
         "```mermaid\nflowchart LR\nPlan --> Draft --> Review --> Revise --> Approve --> Publish --> Archive\n```";
-      const markdown = `# Tables\n\n## Overview\n\nText column\n\n${flow}\n\n${sample(3)}\n${sample(4)}\n${row("Header")}${row("---")}${row("Value").repeat(40)}`;
+      const markdown = `# Tables\n\n## Overview\n\nText column\n\n${flow}\n\n${sample(3)}\n${sample(4)}\n${row("Header")}${row("---")}${row("Value").repeat(40)}\n![End photo](end.svg)`;
       await field.fill(markdown);
       await button("Editor").click();
       const table = page.locator(".tableWrapper table").last();
       const textColumn = page.getByText("Text column", { exact: true });
       const book = page.getByRole("navigation", { name: "Documentation" });
       await table.waitFor();
+      // Export loads local images beyond the editor's lazy-loading threshold.
+      const endPhoto = page.getByAltText("End photo");
+      assert.equal(await endPhoto.count(), 0);
+      await menu("Export to PDF…");
+      await page.waitForFunction(() => window.pdfName === "Intro");
+      assert.ok(await endPhoto.evaluate((img) => img.naturalWidth > 0));
       const column = await textColumn.boundingBox();
       const small = await page.getByRole("table").first().boundingBox();
       assert.equal(small.width, column.width);
@@ -1226,6 +1256,18 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       assert.deepEqual(await table.boundingBox(), beforeFocus);
       assert.ok(await note.isVisible());
       assert.ok(await textColumn.isVisible());
+      await page.emulateMedia({ media: "print" });
+      assert.equal(await note.isVisible(), false);
+      assert.equal(await book.isVisible(), false);
+      assert.ok(await drawing.isVisible());
+      assert.ok(
+        await table.evaluate(
+          (el) => el.scrollWidth <= el.closest(".md-prose").clientWidth,
+        ),
+      );
+      const pdf = await page.pdf();
+      assert.ok(pdf.toString("latin1").match(/\/Type \/Page\b/g).length > 1);
+      await page.emulateMedia({ media: "screen" });
       await button("File actions").click();
       await button("Source").click();
       assert.equal(await field.inputValue(), markdown);

@@ -2572,7 +2572,9 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
       > table {
         width: auto;
         /* Override Tiptap's inline minimum; individual cells still have a floor. */
-        min-width: 100cqw !important;
+        @media screen {
+          min-width: 100cqw !important;
+        }
         margin-inline: auto;
       }
       &[data-table-wide="manual"] > table {
@@ -2595,9 +2597,13 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
 .md-page .md-body:has([data-table-focus]) {
   :is(.md-docs, .md-outline, .md-outline-restore),
   .note-margin,
-  .note-marker,
-  .rich-editor-surface > :not([data-table-focus]) {
+  .note-marker {
     display: none;
+  }
+  @media screen {
+    .rich-editor-surface > :not([data-table-focus]) {
+      display: none;
+    }
   }
   > .md-prose:has([data-table-focus]) {
     display: block;

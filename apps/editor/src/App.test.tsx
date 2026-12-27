@@ -2596,6 +2596,38 @@ function openDocument(
 }
 
 test.each(shells)(
+  "%s: PDF export keeps unsaved edits and leaves remote images opt-in",
+  async (platform) => {
+    const print = vi.fn();
+    vi.stubGlobal("print", print);
+    openDocument(
+      platform,
+      "Trip.md",
+      "# Trip\n\n![Map](https://example.org/map.png)",
+    );
+    const heading = await screen.findByText("Trip", { selector: "h1" });
+    const surface = heading.closest(".tiptap") as HTMLElement & {
+      editor: import("@beepky/ui/rich-editor").RichEditorInstance;
+    };
+    act(() => {
+      surface.editor.commands.insertContentAt(1, "My ");
+    });
+    await act(async () => fireEvent.click(screen.getByText("Export to PDF…")));
+    if (platform === "desktop") {
+      expect(print).toHaveBeenCalledOnce();
+      expect(screen.getByText("Unsaved")).toBeTruthy();
+    } else {
+      expect(invoke).toHaveBeenCalledWith("mobile_location", {
+        request: { action: "pdf", path: ["Trip.md"] },
+      });
+      expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
+    }
+    expect(surface.querySelector('img[src^="https"]')).toBeNull();
+    expect(surface.querySelector("h1")?.textContent).toBe("My Trip");
+  },
+);
+
+test.each(shells)(
   "%s: MDX opens as source and saves prose without changing JSX, imports or line endings",
   async (platform) => {
     const content = [

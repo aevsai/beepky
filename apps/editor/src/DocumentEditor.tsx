@@ -25,6 +25,7 @@ import {
   Ellipsis,
   Eye,
   EyeOff,
+  FileDown,
   FileSliders,
   Folder,
   ListTree,
@@ -51,10 +52,12 @@ import {
 } from "@beepky/ui/editor-markdown";
 import {
   FileImageTools,
+  prepareFileImages,
   RichEditor,
   type RichEditorInstance,
 } from "@beepky/ui/rich-editor";
 import "./editor.css";
+import "./print.css";
 
 const lowlight = createLowlight();
 export const scripts = CodeBlockLowlight.extend({
@@ -332,6 +335,7 @@ type DocumentActions = {
   exitFocus?: () => void;
   newCsv: () => void;
   saveAs: () => void;
+  exportPdf?: () => Promise<void>;
   saveAsDefault?: boolean;
   settings: () => void;
   pin?: () => void;
@@ -619,7 +623,33 @@ function DocumentSession({
   function toggleWorkspaceStickies() {
     notes?.show(notes.scope === "Workspace" ? "Document" : "Workspace");
   }
+  const [exporting, setExporting] = useState(false);
+  async function exportPdf() {
+    const content = prose ?? area;
+    if (!content || review || exporting) return;
+    setExporting(true);
+    try {
+      if (prose) await prepareFileImages(prose);
+      await document.fonts?.ready;
+      if (!content.isConnected || content.closest("[hidden]")) return;
+      if (actions?.exportPdf) await actions.exportPdf();
+      else {
+        const previous = document.title;
+        document.title = name.replace(/\.(md|markdown|mdx|csv)$/i, "");
+        try {
+          await window.print();
+        } finally {
+          document.title = previous;
+        }
+      }
+    } catch (error) {
+      window.alert(`Couldn’t export PDF. ${String(error)}`);
+    } finally {
+      setExporting(false);
+    }
+  }
   useMenuCommands({
+    "export-pdf": !review && !exporting && exportPdf,
     source: !mdx && [source ? "Return to Editor" : "Show Source", toggleSource],
     outline: !!contents &&
       !(writing && focus) && [
@@ -821,6 +851,9 @@ function DocumentSession({
                     <Save />
                     {compact ? "Save copy" : "Save as…"}
                   </button>
+                  <button disabled={exporting} onClick={exportPdf}>
+                    <FileDown /> Export to PDF…
+                  </button>
                   {actions.pin && (
                     <button onClick={actions.pin}>
                       {actions.pinned ? <PinOff /> : <Pin />}
@@ -895,9 +928,8 @@ function DocumentSession({
         <div
           className="md-body"
           data-writing-focus={(writing && focus) || undefined}
-          data-margin-source={
-            sourceMargin ? value.replace(/\r\n?/g, "\n") : undefined
-          }
+          data-source={source ? value.replace(/\r\n?/g, "\n") : undefined}
+          data-margin-source={sourceMargin || undefined}
           hidden={!!review}
           inert={!!review}
         >

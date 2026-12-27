@@ -4,6 +4,7 @@ import SwiftUI
 import Tauri
 import UIKit
 import UniformTypeIdentifiers
+import WebKit
 
 private let storeKey = "beepky.folderBookmarks.v1"
 let maxBytes = 512 * 1024
@@ -31,7 +32,7 @@ struct Location: Codable {
 struct Request: Decodable {
     enum Action: String, Decodable {
         case locations, add, github, remove, list, images, title, read, save, match, image, create, version, history,
-            snapshot, share, tree, changes, blame, publish, merge, icon
+            snapshot, share, pdf, tree, changes, blame, publish, merge, icon
     }
     let action: Action
     let id: String?
@@ -209,7 +210,30 @@ private func accessFolder(_ root: URL, path: [String], request: Request) throws 
     return try result.get()
 }
 
+// Use WebKit's paginated print layout, not a single viewport screenshot.
+private final class DocumentPDF: UIPrintPageRenderer {
+    override var paperRect: CGRect { CGRect(x: 0, y: 0, width: 612, height: 792) }
+    // WebKit does not repeat the document's vertical padding at page breaks.
+    override var printableRect: CGRect { paperRect.insetBy(dx: 18, dy: 18) }
+
+    func write(_ webview: WKWebView, to file: URL) throws {
+        addPrintFormatter(webview.viewPrintFormatter(), startingAtPageAt: 0)
+        let pages = numberOfPages
+        guard pages > 0 else { throw LocationError("This document has no pages to export.") }
+        try UIGraphicsPDFRenderer(bounds: paperRect).writePDF(to: file) { context in
+            prepare(forDrawingPages: NSRange(location: 0, length: pages))
+            for page in 0..<pages {
+                context.beginPage()
+                drawPage(at: page, in: paperRect)
+            }
+        }
+    }
+}
+
 final class Locations: Plugin, UIDocumentPickerDelegate {
+    private weak var webview: WKWebView?
+    override func load(webview: WKWebView) { self.webview = webview }
+
     private var pickerCall: Invoke?
     private let queue = DispatchQueue(label: "app.beepky.locations", qos: .userInitiated)
 
@@ -304,9 +328,9 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
 
     @objc func location(_ call: Invoke) throws {
         let request = try call.parseArgs(Request.self)
-        if request.action == .share {
+        if request.action == .share || request.action == .pdf {
             let path = try request.validatedPath()
-            guard path.count == 1, let content = request.content, !content.contains("\0") else {
+            guard path.count == 1, request.action == .pdf || request.content?.contains("\0") == false else {
                 return call.reject("Choose a text document to share.")
             }
             DispatchQueue.main.async {
@@ -316,8 +340,14 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
                 let folder = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
                 do {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-                    let file = folder.appending(component: path[0])
-                    try Data(content.utf8).write(to: file, options: .withoutOverwriting)
+                    var file = folder.appending(component: path[0])
+                    if request.action == .pdf {
+                        guard let webview = self.webview else { throw LocationError("The editor is unavailable.") }
+                        file = file.deletingPathExtension().appendingPathExtension("pdf")
+                        try DocumentPDF().write(webview, to: file)
+                    } else if let content = request.content {
+                        try Data(content.utf8).write(to: file, options: .withoutOverwriting)
+                    }
                     let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
                     if let popover = sheet.popoverPresentationController {
                         popover.sourceView = controller.view

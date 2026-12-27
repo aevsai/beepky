@@ -17,6 +17,12 @@ Open several files at once with **File → Open Files…** (⌘O). Choose a file
 
    Local images resolve relative to the document inside an added location (PNG, JPEG, GIF, WebP, AVIF or SVG, up to 10 MiB each). If you opened a loose file, add the containing folder to view its images. Embedded image data works offline. HTTPS images show a **Load image** button with the destination host; opening a document doesn’t fetch them.
 
+## Export to PDF
+
+Choose **File actions (⋯) → Export to PDF…**. On desktop and the web, choose **Save as PDF** in the print dialog (on Mac, **PDF → Save as PDF**; on Linux, **Print to File → PDF**). On iPhone and iPad, choose **Save to Files** or share the PDF.
+
+Export includes unsaved edits without saving the original. Use **Editor** for styled Markdown or a CSV grid. **Source** exports the literal text, including frontmatter. Load any remote images you want to include first. Private stickies and navigation stay out of the PDF.
+
 ## Writing and notes on desktop
 
 **Settings → Editor → App theme** sets the palettes and mode for the app. **Auto** follows your system, or choose **Light** or **Dark**.

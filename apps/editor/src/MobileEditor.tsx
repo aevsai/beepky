@@ -527,6 +527,7 @@ export function MobileEditor() {
       | "new"
       | "csv"
       | "export"
+      | "pdf"
       | "share"
       | "close"
       | "add"
@@ -790,8 +791,12 @@ export function MobileEditor() {
         if (target.find) sharing.setFind({ query: target.find });
         return;
       }
-      if (action === "share") {
-        await location({ action: "share", path: [name], content: draft });
+      if (action === "share" || action === "pdf") {
+        await location({
+          action,
+          path: [name],
+          content: action === "share" ? draft : undefined,
+        });
         return;
       }
       if (action === "export") {
@@ -1929,6 +1934,7 @@ export function MobileEditor() {
               exitFocus: () => preferences({ writingFocus: "" }),
               newCsv: () => createHere(true),
               saveAs: () => run("export"),
+              exportPdf: () => run("pdf"),
               saveAsDefault: !file || !!github,
               settings: () => setSettings(true),
               pin: () =>
