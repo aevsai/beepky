@@ -57,11 +57,13 @@
   height: 18px;
   object-fit: contain;
 }
-.web-editor .md-workspace:not(:has(.md-locations)) .md-page header {
-  padding-left: 116px;
+.web-editor .md-workspace {
+  --tools-width: 98px;
 }
-.web-editor .md-page header .md-actions {
-  flex-basis: auto;
+@media (max-width: 759px) {
+  .web-editor .md-page header .md-actions {
+    flex-basis: auto;
+  }
 }
 .web-editor .md-page header strong {
   text-align: left;

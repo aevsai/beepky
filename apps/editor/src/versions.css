@@ -151,8 +151,10 @@
   margin-top: 3px;
   stroke-width: 1.75;
 }
-.md-app .md-page header .md-actions:has(.md-publish-button) {
-  flex-basis: auto;
+@media (max-width: 759px) {
+  .md-app .md-page header .md-actions:has(.md-publish-button) {
+    flex-basis: auto;
+  }
 }
 .md-actions > .md-publish-button {
   position: relative;

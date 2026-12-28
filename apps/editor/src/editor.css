@@ -60,6 +60,7 @@ textarea,
 }
 .md-app,
 .md-page {
+  --titlebar-height: 46px;
   display: flex;
   flex-direction: column;
   height: 100dvh;
@@ -208,7 +209,7 @@ textarea,
 }
 .md-tools,
 .md-page header {
-  height: 46px;
+  height: var(--titlebar-height);
   flex: none;
   user-select: none;
 }
@@ -232,8 +233,23 @@ textarea,
 .md-page header .md-actions {
   flex: 0 0 min(276px, 74%);
 }
-.md-app .md-page header {
-  padding-left: 248px;
+@media (min-width: 760px) {
+  /* Balance the actions against the whole left side, including the sidebar. */
+  .md-workspace .md-page > header::before,
+  .md-workspace .md-page > header > .md-actions {
+    flex: 1 0 0;
+  }
+  .md-workspace .md-page > header::before {
+    content: "";
+    min-width: var(--tools-width, 230px);
+  }
+  .md-locations + .md-page > header::before {
+    min-width: var(--rail);
+    margin-left: calc(-1 * var(--rail));
+  }
+  .md-workspace .md-page > header > :is(.md-path, strong) {
+    flex: 0 1 auto;
+  }
 }
 .md-page header strong,
 .md-locations span,
@@ -264,15 +280,6 @@ textarea,
   border-radius: 50%;
   margin-inline-start: 6px;
   background: currentColor;
-}
-.md-workspace:has(> .md-locations) .md-document-name {
-  justify-content: flex-start;
-}
-.md-workspace:has(> .md-locations) .md-page header {
-  padding-left: 16px;
-}
-.md-workspace:has(> .md-locations) header strong {
-  text-align: left;
 }
 .md-page .md-path {
   display: flex;
@@ -309,12 +316,9 @@ textarea,
   max-width: min(100%, max(65%, 120px));
   padding-inline: 6px;
 }
-.md-workspace:has(> .md-locations) .md-path {
-  justify-content: flex-start;
-}
 .md-workspace:has(> .md-locations) .md-tools {
   width: var(--rail);
-  padding-right: 9px;
+  padding-right: 10px;
   gap: clamp(0px, (var(--rail) - 180px) / 2, 4px);
 }
 .md-workspace:has(> .md-locations) .md-tools > button:first-child {
@@ -327,7 +331,6 @@ textarea,
   color: color-mix(in srgb, var(--foreground) 78%, var(--background));
 }
 .md-workspace .md-actions > button:is([aria-expanded="true"], [aria-pressed="true"]),
-.md-workspace .md-tools > button[aria-expanded="true"],
 .md-workspace .md-actions:has(> :popover-open) > button[popovertarget] {
   color: var(--foreground);
   background: var(--muted);
@@ -531,8 +534,7 @@ textarea,
   background: var(--sidebar);
   border-right: 1px solid var(--border);
   container-type: size;
-  padding: 0 6px 16px;
-  margin-top: 46px;
+  padding: var(--titlebar-height) 6px 16px;
 }
 .md-sidebar-scroll {
   overflow: auto;
@@ -540,36 +542,62 @@ textarea,
 .md-workspace .md-locations > .md-sidebar-scroll {
   scrollbar-width: none;
 }
-/* Snapshot just the sidebar, not the editor or its caret. */
+/* Slide the sidebar under the live toolbar, without capturing the editor or caret. */
 :root:has(.md-workspace) {
   view-transition-name: none;
 }
 .md-workspace > .md-locations {
   view-transition-name: locations;
 }
+.md-workspace > .md-tools {
+  view-transition-name: tools;
+}
+::view-transition-group(tools) {
+  z-index: 1;
+  animation: none;
+}
+::view-transition-old(tools) {
+  display: none;
+}
+::view-transition-new(tools) {
+  animation: none;
+  mix-blend-mode: normal;
+}
 @media (prefers-reduced-motion: no-preference) {
-  ::view-transition-group(locations),
-  ::view-transition-old(locations),
-  ::view-transition-new(locations) {
-    animation-duration: 150ms;
-    animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+  /* Move the panel, not the blurred image: keep its edges at the captured bounds. */
+  ::view-transition-group(locations) {
+    inset: 0 auto auto 0;
+    transform: none;
+    overflow: clip;
+    background: var(--sidebar);
+    animation: locations-slide 220ms cubic-bezier(0.32, 0.72, 0, 1) both;
   }
-  ::view-transition-new(locations):only-child,
-  ::view-transition-old(locations):only-child {
-    animation: locations-slide 220ms cubic-bezier(0.32, 0.72, 0, 1);
-  }
-  ::view-transition-old(locations):only-child {
+  :root:not(:has(.md-workspace > .md-locations))::view-transition-group(locations) {
     animation-direction: reverse;
     animation-timing-function: cubic-bezier(1, 0, 0.68, 0.28);
+  }
+  ::view-transition-image-pair(locations) {
+    animation: inherit;
+    animation-name: locations-blur;
+  }
+  ::view-transition-old(locations),
+  ::view-transition-new(locations) {
+    animation: none;
+    height: 100%;
   }
 }
 @keyframes locations-slide {
   from {
-    transform: translateX(-100%);
+    translate: -100% 0;
+    opacity: 0;
   }
+  90%,
   to {
-    transform: translateX(0);
+    translate: 0 0;
   }
+}
+@keyframes locations-blur {
+  from { filter: blur(6px); }
 }
 .md-locations > .md-sidebar-scroll {
   flex: 1;
@@ -580,10 +608,6 @@ textarea,
 .md-recent .md-sidebar-scroll {
   max-height: min(136px, 30cqh);
   scrollbar-width: thin;
-}
-.md-workspace:has(> .md-locations) .md-tools {
-  background: var(--sidebar);
-  border-right: 1px solid var(--border);
 }
 .md-app .md-locations :is(button, summary),
 .md-group {
@@ -664,11 +688,11 @@ textarea,
   box-shadow: 0 3px 12px #0002;
   font-size: var(--type-body-size);
 }
-.md-locations .md-folder:has(> [data-nav-item]:focus-visible) {
+:is(.md-locations, .md-docs) .md-folder:has(> [data-nav-item]:focus-visible) {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
-.md-app .md-locations .md-folder button[data-nav-item]:focus-visible {
+.md-app :is(.md-locations, .md-docs) .md-folder button[data-nav-item]:focus-visible {
   outline: none;
 }
 .md-app .md-locations .md-folder button {
@@ -805,6 +829,7 @@ textarea,
   background: linear-gradient(var(--sidebar-item-selected) 0 0), var(--sidebar);
   color: var(--sidebar-item-selected-foreground);
 }
+.md-workspace .md-tools > button[aria-expanded="true"],
 .md-page header button[aria-expanded="true"] {
   background: var(--sidebar-item-selected);
   color: var(--sidebar-item-selected-foreground);
@@ -2083,17 +2108,22 @@ textarea,
 .md-prose {
   position: relative;
 }
+.md-workspace .md-body {
+  /* Center the page rails without pulling the scrollbar away from the window edge. */
+  --page-margin: max(0px, (100vw - 1376px) / 2);
+}
 .md-body {
   display: flex;
   flex: 1;
   min-height: 0;
   position: relative;
-  /* Equal insets from the window edges. Locations already occupies part of the left inset. */
+  --page-margin: 0px;
+  --page-left: max(var(--locations-width), var(--page-margin));
   --gutter: max(
-    var(--locations-width) + var(--minimum-gutter, 28px),
+    var(--page-left) + var(--minimum-gutter, 28px),
     (100% + var(--locations-width) - var(--content-max-width)) / 2 + 16px
   );
-  --outline-space: clamp(184px, var(--gutter), 232px);
+  --outline-space: clamp(184px, var(--gutter) - var(--page-margin), 232px);
   --inset: var(--gutter);
 }
 .md-body[hidden] {
@@ -2147,8 +2177,8 @@ textarea,
 .md-docs {
   position: absolute;
   top: 48px;
-  left: 12px;
-  width: min(244px, var(--inset) - var(--locations-width) - 32px);
+  left: calc(var(--page-left) - var(--locations-width) + 12px);
+  width: min(244px, var(--inset) - var(--page-left) - 32px);
   max-height: calc(100% - 64px);
   color: var(--muted-foreground);
   display: flex;
@@ -2198,7 +2228,7 @@ textarea,
 .md-page .md-body > .md-outline-restore {
   position: absolute;
   top: 48px;
-  right: 12px;
+  right: calc(var(--page-margin) + 12px);
   z-index: 2;
   color: var(--muted-foreground);
   background: var(--background);
@@ -2218,7 +2248,7 @@ textarea,
     --minimum-gutter: 48px;
   }
   .md-workspace .md-body .md-docs[data-collapsed] {
-    left: 10px;
+    left: calc(var(--page-left) - var(--locations-width) + 10px);
     width: auto;
     --rail-padding: 4px;
   }
@@ -2319,6 +2349,12 @@ textarea,
 .md-docs .md-folder {
   gap: 0;
   align-items: flex-start;
+  border-radius: 6px;
+}
+@media (hover: hover) {
+  .md-docs .md-folder:hover {
+    background: var(--hover);
+  }
 }
 .md-docs .md-folder button[aria-label] {
   min-height: calc(1lh + 12px);
@@ -2326,11 +2362,16 @@ textarea,
 .md-page .md-docs .md-disclosure + button[data-nav-item] {
   padding-inline-start: 0;
 }
+.md-docs .md-folder:is(:active, :has(> [aria-current])),
 .md-page .md-docs nav button[aria-current],
 .md-workspace .md-page .md-outline button[aria-current] {
   background: var(--selected);
   color: var(--selected-foreground);
   font-weight: 500;
+}
+/* The disclosure, title and activity count share one highlight. */
+.md-app .md-docs nav .md-folder > button {
+  background: transparent;
 }
 @media (width >= 784px) {
   .md-workspace .md-outline nav::before {
@@ -2377,7 +2418,7 @@ textarea,
 .md-page .md-outline {
   position: absolute;
   top: 48px;
-  right: 12px;
+  right: calc(var(--page-margin) + 12px);
   width: calc(var(--outline-space) - 28px);
   max-height: calc(100% - 64px);
   color: var(--muted-foreground);
@@ -2386,7 +2427,7 @@ textarea,
 }
 @media (width >= 784px) {
   .md-body:has(.md-outline:not([hidden]) nav) {
-    --inset: max(var(--gutter), var(--outline-space));
+    --inset: max(var(--gutter), var(--page-margin) + var(--outline-space));
   }
 }
 .md-workspace .md-outline:where(:not([hidden], :empty)) {
@@ -2755,7 +2796,7 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
       --room: max(
         0px,
         (100vw - 100cqw) / 2 -
-          max(var(--locations-width) + var(--table-left), var(--table-right)) -
+          max(var(--page-left) + var(--table-left), var(--page-margin) + var(--table-right)) -
           16px
       );
       margin-inline: calc(-1 * var(--room));
@@ -2782,6 +2823,9 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
   }
   .md-page header {
     padding-left: 86px;
+  }
+  .md-page > header::before {
+    display: none;
   }
 }
 .md-page .md-body:has([data-table-focus]) {

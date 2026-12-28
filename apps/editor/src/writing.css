@@ -29,7 +29,7 @@
   --blueprint-line: 204 204 204;
 }
 /* The left title-bar tools sit outside the page, over either paper or Locations. */
-.md-app[data-blueprint]:has(.md-body:not([hidden]) > .md-prose:not(.md-csv))
+.md-app[data-blueprint]:not(:has(> .md-changes)):has(.md-body:not([hidden]) > .md-prose:not(.md-csv))
   :is(.md-page, .md-tools:not(:has(~ .md-locations))),
 .md-app[data-blueprint] .editor-mermaid-dialog,
 .writing-sample[data-blueprint] {
@@ -52,15 +52,17 @@
   --minor: rgb(var(--blueprint-line) / 5%) 1px, transparent 1px;
   --major: rgb(var(--blueprint-line) / 6%) 1px, transparent 1px;
   color: var(--foreground);
-  background-color: var(--background);
-  background-image:
-    linear-gradient(var(--major)), linear-gradient(90deg, var(--major)),
-    linear-gradient(var(--minor)), linear-gradient(90deg, var(--minor));
-  background-size:
-    100px 100px,
-    100px 100px,
-    20px 20px,
-    20px 20px;
+  &:not(.md-tools) {
+    background-color: var(--background);
+    background-image:
+      linear-gradient(var(--major)), linear-gradient(90deg, var(--major)),
+      linear-gradient(var(--minor)), linear-gradient(90deg, var(--minor));
+    background-size:
+      100px 100px,
+      100px 100px,
+      20px 20px,
+      20px 20px;
+  }
 
   --title-font: var(--writing-font);
   > header :is(.md-path, strong, .md-mobile-name) {

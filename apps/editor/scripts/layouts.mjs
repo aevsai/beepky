@@ -251,14 +251,31 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await page.evaluate(() => {
         window.slides = [];
         document.addEventListener("animationstart", (event) => {
-          if (event.animationName === "locations-slide")
-            window.slides.push(event.pseudoElement);
+          if (event.animationName !== "locations-slide") return;
+          const panel = getComputedStyle(document.documentElement, event.pseudoElement);
+          window.slides.push([panel.animationDirection, panel.left, panel.top, panel.transform]);
         });
       });
+      const checkPathCenter = async () => {
+        const path = await page.getByLabel("Document path", { exact: true }).boundingBox();
+        assert.ok(Math.abs(path.x + path.width / 2 - page.viewportSize().width / 2) <= 1,
+          "Breadcrumbs stay centered in the window");
+      };
+      await checkPathCenter();
+      const toggle = await button("Show locations").elementHandle();
       await button("Show locations").click();
       const list = page.locator(".md-locations > .md-sidebar-scroll");
       const other = list.getByTitle("/other/Intro.md", { exact: true });
       await other.waitFor();
+      assert.ok(await toggle.evaluate((button) => {
+        const style = getComputedStyle(button);
+        const selected = document.createElement("span");
+        selected.style.background = "var(--sidebar-item-selected)";
+        button.after(selected);
+        const expected = getComputedStyle(selected).backgroundColor;
+        selected.remove();
+        return button.ariaExpanded === "true" && style.backgroundColor === expected;
+      }), "The open toggle uses the sidebar selection color");
       const width = await list.evaluate((el) => el.clientWidth);
       for (let depth = 1; depth <= 8; depth++)
         await button(`Expand Section ${depth}`).click();
@@ -282,6 +299,16 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       const divider = page.getByLabel("Resize sidebar");
       for (const size of ["default", "minimum"]) {
         if (size === "minimum") await divider.press("Home");
+        await checkPathCenter();
+        assert.ok(await list.evaluate((list) => {
+          const tools = document.querySelector(".md-tools");
+          const style = getComputedStyle(tools);
+          const header = tools.getBoundingClientRect();
+          const sidebar = list.closest("nav").getBoundingClientRect();
+          return style.backgroundColor === "rgba(0, 0, 0, 0)" &&
+            style.borderRightWidth === "0px" && header.top === sidebar.top &&
+            header.right === sidebar.right && header.bottom === list.getBoundingClientRect().top;
+        }), `The sidebar extends behind the transparent toolbar (${size})`);
         for (const docs of [false, true]) {
           if (docs) {
             await button("View options").click();
@@ -318,11 +345,19 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await button("Hide locations").click();
       await list.waitFor({ state: "detached" });
       await page.waitForFunction(() => window.slides.length === 2);
+      assert.ok(await toggle.evaluate((button) => button.isConnected), "The same toggle stays mounted");
       assert.deepEqual(await page.evaluate(() => window.slides), [
-        "::view-transition-new(locations)",
-        "::view-transition-old(locations)",
+        ["normal", "0px", "0px", "none"],
+        ["reverse", "0px", "0px", "none"],
       ]);
       await page.setViewportSize({ width: 1110, height: 780 });
+      const folder = page.locator(".md-docs .md-folder").first();
+      await folder.locator("[data-nav-item]").hover();
+      assert.ok(await folder.evaluate((row) => {
+        const transparent = "rgba(0, 0, 0, 0)";
+        return getComputedStyle(row).backgroundColor !== transparent &&
+          [...row.children].every((button) => getComputedStyle(button).backgroundColor === transparent);
+      }), "Book navigation highlights the whole folder row once");
       const image = page.getByAltText("Shore");
       await image.hover();
       await button("Polaroid frame for Shore").click();
@@ -381,7 +416,8 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           dark ? "rgb(250, 250, 250)" : "rgb(243, 251, 255)",
         );
         assert.match(title.fontFamily, /Geist Mono/);
-        for (const selector of [".md-page", ".md-tools", ".writing-sample"]) {
+        assert.equal(await background(".md-tools"), "rgba(0, 0, 0, 0)");
+        for (const selector of [".md-page", ".writing-sample"]) {
           assert.equal(await background(selector), paper);
           const grid = await page
             .locator(selector)
@@ -1079,7 +1115,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           const column = await page.locator(".rich-editor-surface").boundingBox();
           const pages = await page.locator(".md-docs").boundingBox();
           const headings = await page.locator(".md-outline").boundingBox();
-          assert.equal(pages.x, 12);
+          assert.equal(pages.x, (1440 - 1376) / 2 + 12);
           assert.equal(headings.x + headings.width, 1440 - pages.x);
           assert.ok(Math.abs(column.x + column.width / 2 - 720) <= 1);
           const outlineStyle = () => outline.evaluate((nav) => ({
@@ -1093,6 +1129,11 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           assert.deepEqual(await outlineStyle(), style);
           await button("Hide locations").click();
           await page.locator(".md-docs").waitFor();
+          await page.setViewportSize({ width: 2560, height: 780 });
+          const widePages = await page.locator(".md-docs").boundingBox();
+          const wideOutline = await page.locator(".md-outline").boundingBox();
+          assert.equal(widePages.x, (2560 - 1376) / 2 + 12);
+          assert.equal(wideOutline.x - widePages.x, headings.x - pages.x);
           await page.setViewportSize({ width: 1110, height: 780 });
         }
         await button("Hide outline").click();
