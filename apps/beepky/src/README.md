@@ -20,7 +20,7 @@ Try **Editorial** for essays, **Handwritten** for your journal or **Technical** 
 
 ## Work with Claude, Codex or Pi
 
-Connect your assistant to a folder in the desktop app. On macOS and Linux, it can read your open draft and suggest edits. Watch the edits appear in the text, accept or discard them, then decide when to save.
+[Connect your agent to Beepky](Use%20cases/working-with-an-agent.md) to search all folders you’ve added to the desktop app. On macOS and Linux, ask for several rounds of edits to the open draft. Review them as one diff before you accept, save or publish.
 
 ## Writing and reference tools
 

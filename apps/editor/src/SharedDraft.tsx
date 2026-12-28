@@ -320,7 +320,7 @@ export function ShareDialog({
             </p>
           )}
           <p>
-            Connected assistants for this location can read this draft,
+            Assistants connected to Beepky or this location can read this draft,
             including unsaved edits, and propose changes. They may send its
             contents to their providers.
           </p>
@@ -330,7 +330,7 @@ export function ShareDialog({
           </p>
         </>
       ) : (
-        <p>Add a location to choose its MCP connection for this draft.</p>
+        <p>Add a location before sharing this draft.</p>
       )}
       <footer>
         <button onClick={close}>Cancel</button>

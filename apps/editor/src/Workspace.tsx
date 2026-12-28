@@ -2206,21 +2206,8 @@ function Branch({
   );
 }
 
-export function McpDialog({
-  locations,
-  current,
-  add,
-  close,
-}: {
-  locations: Location[];
-  current?: string;
-  add?: () => void;
-  close: () => void;
-}) {
+export function McpDialog({ close }: { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [selected, setSelected] = useState(current);
-  const location =
-    locations.find((root) => root.id === selected) ?? locations[0];
   const [client, setClient] = useState("Claude Desktop");
   const [skill, setSkill] = useState(true);
   const custom = client === "Custom";
@@ -2236,12 +2223,11 @@ export function McpDialog({
     setError("");
   }
   async function install() {
-    if (!location || busy) return;
+    if (busy) return;
     setBusy(true);
     reset();
     try {
       const created = await invoke<boolean | null>("install_mcp", {
-        id: location.id,
         client,
         skill: supportsSkill && skill,
       });
@@ -2278,126 +2264,100 @@ export function McpDialog({
           <X />
         </button>
       </header>
-      {location ? (
-        <>
-          <SelectField
-            label="Location"
-            value={location.id}
-            disabled={busy}
-            onChange={(id) => {
-              setSelected(id);
-              reset();
-            }}
-            options={Object.fromEntries(
-              locations.map(({ id, path }) => [id, path]),
-            )}
-          />
-          <div role="group" aria-label="Assistant">
-            {["Claude Desktop", "Claude Code", "Codex", "Pi", "Custom"].map(
-              (name) => (
-                <button
-                  key={name}
-                  disabled={busy}
-                  aria-pressed={client === name}
-                  onClick={() => {
-                    setClient(name);
-                    reset();
-                  }}
-                >
-                  {name}
-                </button>
-              ),
-            )}
-          </div>
-          <p>
-            {custom ? "Your client" : client} can read saved Markdown and CSV
-            files throughout this folder and send them to its provider.
-            Disconnect the location to revoke access.
-          </p>
-          {canShareDraft && (
-            <p>
-              It can also read the open file’s unsaved edits in this folder and
-              propose changes. Only you can accept and save them.
-            </p>
-          )}
-          {supportsSkill && (
-            <>
-              <label>
-                Install Beepky agent skill
-                <input
-                  type="checkbox"
-                  aria-describedby="skill-description"
-                  checked={skill}
-                  disabled={busy}
-                  onChange={(event) => {
-                    setSkill(event.target.checked);
-                    reset();
-                  }}
-                />
-              </label>
-              <p id="skill-description">
-                Adds instructions for working with Beepky to{" "}
-                {client === "Claude Code" ? "Claude Code" : "Codex and Pi"}.
-                This doesn’t grant access to more files.
-              </p>
-            </>
-          )}
-          {custom && (
-            <p>
-              Choose an existing JSON file with <code>mcpServers</code> or a
-              TOML file with <code>mcp_servers</code>. The editor will add this
-              folder to it.
-            </p>
-          )}
-          {error && <p role="alert">{error}</p>}
-          {message ? (
-            <p role="status">{message}</p>
-          ) : (
-            <button className="md-install" disabled={busy} onClick={install}>
-              <Plug />
-              {busy
-                ? "Installing…"
-                : custom
-                  ? "Install in config file…"
-                  : `Install in ${client}`}
+      <div role="group" aria-label="Assistant">
+        {["Claude Desktop", "Claude Code", "Codex", "Pi", "Custom"].map(
+          (name) => (
+            <button
+              key={name}
+              disabled={busy}
+              aria-pressed={client === name}
+              onClick={() => {
+                setClient(name);
+                reset();
+              }}
+            >
+              {name}
             </button>
-          )}
-          <ManualMcp
-            key={`${location.id}:${client}`}
-            id={location.id}
-            client={client}
-          />
-        </>
-      ) : (
+          ),
+        )}
+      </div>
+      <p>
+        {custom ? "Your client" : client} can read saved Markdown and CSV files
+        in all connected folders, including folders you add later, and send them
+        to its provider. Disconnect a folder to revoke access.
+      </p>
+      {canShareDraft && (
+        <p>
+          It can also read the open draft’s unsaved edits and propose changes.
+          Only you can accept and save them.
+        </p>
+      )}
+      {supportsSkill && (
         <>
-          <p>Add a folder to choose which documents your assistant can read.</p>
-          <button className="md-install" onClick={add}>
-            <FolderPlus />
-            Add location…
-          </button>
+          <label>
+            Install Beepky agent skill
+            <input
+              type="checkbox"
+              aria-describedby="skill-description"
+              checked={skill}
+              disabled={busy}
+              onChange={(event) => {
+                setSkill(event.target.checked);
+                reset();
+              }}
+            />
+          </label>
+          <p id="skill-description">
+            Adds instructions for working with Beepky to{" "}
+            {client === "Claude Code" ? "Claude Code" : "Codex and Pi"}. This
+            doesn’t grant access to more files.
+          </p>
         </>
       )}
+      {custom && (
+        <p>
+          Choose an existing JSON file with <code>mcpServers</code> or a TOML
+          file with <code>mcp_servers</code>. Beepky will add one connection
+          named <code>beepky</code>.
+        </p>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {message ? (
+        <p role="status">{message}</p>
+      ) : (
+        <button className="md-install" disabled={busy} onClick={install}>
+          <Plug />
+          {busy
+            ? "Installing…"
+            : custom
+              ? "Install in config file…"
+              : `Install in ${client}`}
+        </button>
+      )}
+      <ManualMcp key={client} client={client} />
     </dialog>
   );
 }
 
-function ManualMcp({ id, client }: { id: string; client: string }) {
+function ManualMcp({ client }: { client: string }) {
   type Config = {
     command: string;
     args: string[];
     pi: string | null;
-    socket: string;
+    sockets: Record<string, string>;
   };
   const [config, setConfig] = useState<Config>();
   const [error, setError] = useState("");
-  const key = `documents-${config?.socket.slice(0, 8)}`;
+  const [selected, setSelected] = useState<string>();
+  const locations = Object.entries(config?.sockets ?? {});
+  const socket = selected ?? locations[0]?.[1];
   const [format, setFormat] = useState("JSON");
   const [copied, setCopied] = useState("");
   const custom = client === "Custom";
   const text = !config
     ? ""
     : client === "Codex" || format === "TOML"
-      ? `[mcp_servers.${key}]\ncommand = ${JSON.stringify(config.command)}\nargs = ${JSON.stringify(config.args)}`
+      ? `[mcp_servers.beepky]\ncommand = ${JSON.stringify(config.command)}\nargs = ${JSON.stringify(config.args)}`
       : format === "Command"
         ? config.command
         : format === "Arguments"
@@ -2405,7 +2365,7 @@ function ManualMcp({ id, client }: { id: string; client: string }) {
           : JSON.stringify(
               {
                 mcpServers: {
-                  [key]: { command: config.command, args: config.args },
+                  beepky: { command: config.command, args: config.args },
                 },
               },
               null,
@@ -2426,7 +2386,7 @@ function ManualMcp({ id, client }: { id: string; client: string }) {
       onToggle={(event) => {
         if (event.currentTarget.open && !config) {
           setError("");
-          void invoke<Config>("mcp_config", { id })
+          void invoke<Config>("mcp_config", { streaming: client === "Pi" })
             .then(setConfig)
             .catch((e) => setError(String(e)));
         }
@@ -2483,18 +2443,26 @@ function ManualMcp({ id, client }: { id: string; client: string }) {
             onFocus={(e) => e.target.select()}
             value={text}
           />
-          {client === "Pi" && config.pi && (
+          {client === "Pi" && config.pi && socket && (
             <>
               <p>
                 For live previews as Pi writes, launch Pi with the optional
-                draft extension:
+                draft extension. Only this extension uses a single folder.
               </p>
+              <SelectField
+                label="Live preview folder"
+                value={socket}
+                onChange={setSelected}
+                options={Object.fromEntries(
+                  locations.map(([path, id]) => [id, path]),
+                )}
+              />
               <textarea
                 aria-label="Pi streaming command"
                 readOnly
                 rows={3}
                 onFocus={(e) => e.target.select()}
-                value={`pi -e '${config.pi.replaceAll("'", "'\\''")}' --editor-location '${config.socket}'`}
+                value={`pi -e '${config.pi.replaceAll("'", "'\\''")}' --editor-location '${socket}'`}
               />
             </>
           )}
@@ -2690,7 +2658,7 @@ export function LocationSettings({
               </button>
             </div>
             {mcp && (
-              <McpDialog locations={[location]} close={() => setMcp(false)} />
+              <McpDialog close={() => setMcp(false)} />
             )}
           </>
         )}

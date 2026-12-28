@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     fs::File,
     io::{self, Read},
     path::{Path, PathBuf},
@@ -170,6 +170,21 @@ impl FolderStore {
             }
         }
         Ok(ids)
+    }
+
+    /// Recheck grants on each request so running clients follow additions and revocations.
+    pub async fn connected_folders(&self) -> io::Result<BTreeMap<String, String>> {
+        let store = self.clone();
+        run(move || {
+            let mut folders = BTreeMap::new();
+            for id in store.matching_grants(|grant| grant.only.is_none())? {
+                if let Ok(path) = store.root_path(&id) {
+                    folders.insert(display_path(&path), id);
+                }
+            }
+            Ok(folders)
+        })
+        .await
     }
 
     pub fn root_path(&self, id: &str) -> io::Result<PathBuf> {
@@ -857,6 +872,23 @@ struct Scan {
     truncated: bool,
 }
 
+impl Scan {
+    fn new(kind: Listing, query: &str) -> io::Result<Self> {
+        let query = query.trim().to_lowercase();
+        if query.len() > 512 {
+            return Err(io::Error::other("Search is too long"));
+        }
+        Ok(Self {
+            kind,
+            query,
+            remaining: 10000,
+            bytes: 32 * 1024 * 1024,
+            results: vec![],
+            truncated: false,
+        })
+    }
+}
+
 async fn run<T: Send + 'static>(
     work: impl FnOnce() -> io::Result<T> + Send + 'static,
 ) -> io::Result<T> {
@@ -1034,6 +1066,34 @@ impl FolderStore {
             .await
     }
 
+    pub async fn search_folders(
+        &self,
+        folders: BTreeMap<String, String>,
+        query: String,
+        filenames: bool,
+    ) -> io::Result<Value> {
+        let store = self.clone();
+        run(move || {
+            // Share the normal search budget across roots, not once per folder.
+            let mut scan = Scan::new(Listing::Assistant { filenames }, &query)?;
+            for (location, id) in folders {
+                let start = scan.results.len();
+                if store
+                    .folder(&id, None)
+                    .and_then(|root| root.scan(&mut scan, false))
+                    .is_err()
+                {
+                    scan.truncated = true;
+                }
+                for entry in &mut scan.results[start..] {
+                    entry["location"] = json!(location);
+                }
+            }
+            Ok(json!({"entries":scan.results,"truncated":scan.truncated}))
+        })
+        .await
+    }
+
     pub async fn editor_entries(
         &self,
         id: String,
@@ -1057,18 +1117,7 @@ impl FolderStore {
         run(move || {
             let root = store.folder(&id, None)?;
             let original = query.unwrap_or_default();
-            let query = original.trim().to_lowercase();
-            if query.len() > 512 {
-                return Err(io::Error::other("Search is too long"));
-            }
-            let mut scan = Scan {
-                kind,
-                query,
-                remaining: 10000,
-                bytes: 32 * 1024 * 1024,
-                results: vec![],
-                truncated: false,
-            };
+            let mut scan = Scan::new(kind, &original)?;
             if let Listing::Wiki { from } = &scan.kind {
                 if scan.query.is_empty() || scan.query.contains(['/', '\\']) || !from.is_relative()
                 {

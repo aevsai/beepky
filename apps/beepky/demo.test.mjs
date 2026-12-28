@@ -869,6 +869,12 @@ test("the about page shows features, one editor screenshot, downloads and guides
   }
   const homeGuides = await page.locator('#use-cases a').evaluateAll(nodes => nodes.map(a => a.href));
   await page.getByRole('link', { name: 'Use cases', exact: true }).click();
+  await page.getByRole('link', { name: 'Work with an agent in Beepky' }).click();
+  assert.equal(new URL(page.url()).pathname, '/use-cases/working-with-an-agent/');
+  const walkthrough = await page.locator('.guide img').all();
+  assert.equal(walkthrough.length, 4);
+  for (const image of walkthrough) await checkScreenshot(image);
+  await page.getByRole('link', { name: 'All use cases' }).click();
   await page.getByRole('link', { name: 'What is Git?' }).click();
   assert.equal(new URL(page.url()).pathname, '/use-cases/what-is-git/');
   assert.equal(await page.locator('h1').textContent(), 'What is Git?');

@@ -10,7 +10,7 @@ Beepky is a live document editor. Use its document tools, not shell commands or 
 ## Find the right text
 
 - For the open draft, call `current_document` first. Check `path`, `name`, and `format` against the request. The content includes unsaved edits or, when `pendingReview` is true, the latest completed proposal. A null path means the draft has no saved destination. The tool does not report a cursor or selection; ask which section if it’s ambiguous.
-- Each `documents-…` connection covers one location. Use the same connection throughout. If the wrong file is open, ask the user to open the intended file. If access is paused, ask them to resume it in File actions. Don’t substitute a saved copy for a live draft.
+- The `beepky` connection covers all connected folders. Call `list_documents` without arguments for locations. Use the exact `location` with relative paths. Search spans all folders unless scoped. Verify the draft’s location before editing. If the wrong file is open, ask the user to open the intended file. If access is paused, ask them to resume it in File actions. Don’t substitute a saved copy for a live draft.
 - For research, use `list_documents`, `search_documents` (set `filenames` to true for paths), and `read_document` with location-relative paths. These tools read saved files only. Cite filenames when reporting findings. If only read tools are available, give suggestions in chat instead of claiming to edit.
 
 ## Propose changes

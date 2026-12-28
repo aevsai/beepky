@@ -36,6 +36,12 @@ fn socket(id: &str, create: bool) -> io::Result<PathBuf> {
     Ok(dir.join("draft.sock"))
 }
 
+pub fn is_shared(id: &str) -> bool {
+    socket(id, false)
+        .and_then(|path| path.symlink_metadata())
+        .is_ok_and(|meta| meta.file_type().is_socket())
+}
+
 // One JSON message in each direction, delimited by a write-side shutdown.
 async fn send(stream: &mut UnixStream, data: &Value) -> io::Result<()> {
     stream.write_all(&serde_json::to_vec(data)?).await?;

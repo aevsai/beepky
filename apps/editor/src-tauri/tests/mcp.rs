@@ -12,7 +12,16 @@ use tokio::{
 };
 
 #[tokio::test]
-async fn stdio_only_serves_the_selected_location_until_disconnect() {
+async fn stdio_follows_connected_folders() {
+    check_stdio(false).await;
+}
+
+#[tokio::test]
+async fn legacy_stdio_stays_pinned() {
+    check_stdio(true).await;
+}
+
+async fn check_stdio(legacy: bool) {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().canonicalize().unwrap();
     let root = home.join("docs with spaces");
@@ -38,10 +47,12 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
         .unwrap();
     let id = grant["id"].as_str().unwrap();
     let path = grant["path"].as_str().unwrap();
+    let loose = store.remember_file(home.join("outside.md")).await.unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_markdown-editor"))
         .env("HOME", &home)
         .env_remove("XDG_DATA_HOME")
-        .args(["--mcp", path])
+        .arg("--mcp")
+        .args(legacy.then_some(path))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .kill_on_drop(true)
@@ -59,6 +70,7 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
         "initialize",
         json!({"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}})
     );
+    assert_eq!(init["result"]["serverInfo"]["name"], "beepky");
     assert!(
         init["result"]["capabilities"]["tools"].is_object(),
         "{init}"
@@ -92,8 +104,29 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
             ("edit_document", false)
         ]
     );
+    let list = json!({"name":"list_documents","arguments":{}});
+    macro_rules! result {
+        ($call:expr) => {{
+            let reply = rpc!("tools/call", $call);
+            let text = reply["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{reply}"));
+            serde_json::from_str::<Value>(text).unwrap()
+        }};
+    }
+    if !legacy {
+        assert_eq!(result!(list), json!({"locations":[path]}));
+    }
     for (name, args, expected) in [
-        ("list_documents", json!({}), "note.md"),
+        (
+            "list_documents",
+            if legacy {
+                json!({})
+            } else {
+                json!({"location":path})
+            },
+            "note.md",
+        ),
         ("search_documents", json!({"query":"Blue"}), "Blue ferry"),
         (
             "search_documents",
@@ -126,6 +159,46 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
         );
         assert!(reply["error"].is_object(), "{reply}");
     }
+    let second = home.join("other");
+    fs::create_dir(&second).unwrap();
+    fs::write(second.join("note.md"), "Blue train").unwrap();
+    let other = store
+        .remember_folder(second.to_str().unwrap().into())
+        .await
+        .unwrap()
+        .unwrap();
+    let search = json!({"name":"search_documents","arguments":{"query":"Blue"}});
+    let read = |location: &Value| json!({"name":"read_document","arguments":{"location":location,"path":"note.md"}});
+    let matches = result!(search);
+    if legacy {
+        assert!(!matches.to_string().contains("train"));
+        assert!(rpc!("tools/call", read(&other["path"]))["error"].is_object());
+    } else {
+        assert_eq!(result!(list), json!({"locations":[path,second]}));
+        assert_eq!(matches["entries"].as_array().unwrap().len(), 2);
+        assert_eq!(matches["entries"][0]["location"], path);
+        assert_eq!(matches["entries"][1]["location"], other["path"]);
+        assert_eq!(result!(read(&other["path"]))["content"], "Blue train");
+        assert_eq!(
+            result!(read(&grant["path"]))["content"],
+            "# Arrival\n\nBlue ferry"
+        );
+        let scoped = result!(
+            json!({"name":"search_documents","arguments":{"location":path,"query":"Blue"}})
+        );
+        assert!(!scoped.to_string().contains("train"));
+        for location in [&loose["id"], &loose["path"], &Value::Null] {
+            let outside = json!({"name":"read_document","arguments":{"location":location,"path":"outside.md"}});
+            assert!(rpc!("tools/call", outside)["error"].is_object());
+        }
+        assert!(
+            rpc!(
+                "tools/call",
+                json!({"name":"read_document","arguments":{"path":"note.md"}})
+            )["error"]
+                .is_object()
+        );
+    }
     let current = json!({"name":"current_document","arguments":{}});
     assert!(rpc!("tools/call", current)["error"].is_object());
     // Use the real stdio child, private socket and Tauri channel with a test webview endpoint.
@@ -151,10 +224,11 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
             path.into(),
             Some("note.md".into()),
             "session".into(),
-            channel,
+            channel.clone(),
         )
         .await
         .unwrap();
+    assert!(draft::is_shared(id));
     let snapshot = rpc!("tools/call", current);
     assert!(
         snapshot["result"]["content"][0]["text"]
@@ -163,6 +237,9 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
             .contains("Unsaved ferry"),
         "{snapshot}"
     );
+    if !legacy {
+        assert_eq!(result!(current)["location"], path);
+    }
     for (name, args) in [
         (
             "create_document",
@@ -181,7 +258,8 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
         let reply = rpc!("tools/call", json!({"name":name,"arguments":args}));
         let ack: Value =
             serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
-        assert_eq!(ack, json!({"received":name,"args":args}));
+        assert_eq!(ack["received"], name);
+        assert_eq!(ack["args"], args);
     }
     assert_eq!(
         fs::read_to_string(root.join("note.md")).unwrap(),
@@ -201,16 +279,40 @@ async fn stdio_only_serves_the_selected_location_until_disconnect() {
             .is_err()
     );
     bridge.stop("session");
+    assert!(!draft::is_shared(id));
     assert!(
         draft::request(id, json!({"name":"current_document"}))
             .await
             .is_err()
     );
-    let denied = rpc!(
-        "tools/call",
-        json!({"name":"read_document","arguments":{"path":"note.md"}})
-    );
-    assert!(denied["error"].is_object(), "{denied}");
+    if legacy {
+        let denied = rpc!(
+            "tools/call",
+            json!({"name":"read_document","arguments":{"path":"note.md"}})
+        );
+        assert!(denied["error"].is_object(), "{denied}");
+    } else {
+        assert!(rpc!("tools/call", read(&grant["path"]))["error"].is_object());
+        assert_eq!(result!(list), json!({"locations":[second]}));
+        assert!(!result!(search).to_string().contains("ferry"));
+        bridge
+            .start(
+                store.clone(),
+                other["id"].as_str().unwrap().into(),
+                Some("note.md".into()),
+                "second".into(),
+                channel,
+            )
+            .await
+            .unwrap();
+        assert_eq!(result!(current)["location"], other["path"]);
+        bridge.stop("second");
+        store
+            .disconnect_folder(second.to_str().unwrap().into())
+            .await
+            .unwrap();
+        assert_eq!(result!(list), json!({"locations":[]}));
+    }
     drop(input);
     assert!(
         timeout(Duration::from_secs(5), child.wait())

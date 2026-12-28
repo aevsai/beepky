@@ -25,11 +25,11 @@ Version 1 used `--out` to set the destination.
 
 Save the file. Now add a sentence below the title, such as “Start in the folder that contains your map.” Leave that sentence **unsaved**. It’s a quick way to tell whether Codex is looking at the open draft or just the last copy on disk.
 
-## Connect Codex to the right folder
+## Connect Codex to Beepky
 
-Open **File actions (⋯) → Install MCP…**, select `Guide demo`, choose **Codex** and click **Install in Codex**. Restart Codex. MCP is the connection that gives Codex access to Beepky’s document tools.
+Open **File actions (⋯) → Install MCP…**, choose **Codex** and click **Install in Codex**. Restart Codex. MCP is the connection that gives Codex access to Beepky’s document tools.
 
-Codex can read saved Markdown and CSV files in this folder and may send their contents to its provider. On macOS and Linux, the open file’s unsaved edits are available by default. You can choose **Pause MCP for this draft** to stop live access without disabling saved-file reads.
+Codex can read saved Markdown and CSV files in every connected folder, including folders you add later, and may send their contents to its provider. On macOS and Linux, the open file’s unsaved edits are available by default. You can choose **Pause MCP for this draft** to stop live access without disabling saved-file reads.
 
 Keep `export.md` open. In Codex, ask:
 
@@ -43,7 +43,7 @@ Codex may also have its own filesystem tools. Ask it to use Beepky for the edit 
 
 > Read the current Beepky draft again and confirm it’s export.md. In the opening section only, rename the standalone `--out` option to `--output` in the command and its description. Keep `--output-format`, the version 1 migration note and my introduction unchanged. Propose the two edits through Beepky. Don’t use shell commands or write to disk.
 
-In a real project, tell Codex where to check the new syntax, such as the command’s help output or the relevant code change. Beepky’s folder connection provides Markdown and CSV documents, not the project’s source code.
+In a real project, tell Codex where to check the new syntax, such as the command’s help output or the relevant code change. Beepky’s MCP connection provides Markdown and CSV documents, not the project’s source code.
 
 ## Read the diff like a reviewer
 

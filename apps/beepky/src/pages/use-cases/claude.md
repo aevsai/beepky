@@ -4,9 +4,9 @@ title: Plan a post with Claude
 description: Turn field notes and a CSV timetable into a sourced outline, then catch a claim the notes don’t support.
 ---
 
-You want to write about a sunset walk. Your journal describes the route, a spreadsheet lists ferry times and a second note says the last boat leaves earlier. Can you promise readers they’ll get back in time?
+Your spreadsheet says **20:15**. The sign at the west pier says **19:45**. Your draft says, “Leave the headland at 19:40 to catch the last ferry.”
 
-Claude Desktop can compare those files without you pasting each one into a chat. Beepky gives you a place to check the original passages and write the post. The useful result here is an outline that separates what you saw from what you still need to verify.
+Before you publish that advice, ask Claude to show which part of it your notes actually support.
 
 ## Start with three small files
 
@@ -24,8 +24,8 @@ We took a different path back. I forgot to time it.
 **Pier notice.md**
 
 ```markdown
-# Notice at the west pier
-The handwritten sign said “Last boat 19:45”.
+# Pier notice
+West pier sign: “Last boat 19:45”.
 I didn't write down the date or which days it applies to.
 ```
 
@@ -37,13 +37,13 @@ Saturday,West,20:15
 Sunday,West,19:30
 ```
 
-## Give Claude access to this folder
+## Connect Claude to Beepky
 
-In Beepky, choose **Locations → Add location…** and select `Field notes`. Open **File actions (⋯) → Install MCP…**. MCP is the connection Claude Desktop uses to list, search and read documents through Beepky.
+In Beepky, choose **Locations → Add location…** and select `Field notes`. Check your other locations first. Claude can read saved Markdown and CSV files in **every connected folder**, including those added later, and may send their contents to its provider. Disconnect private folders before continuing.
 
-Check the **Location** path, select **Claude Desktop** and choose **Install in Claude Desktop**. Quit and reopen Claude Desktop so it loads the connection. Use the desktop client for this setup, not the Claude website.
+Choose **File actions (⋯) → Install MCP… → Claude Desktop → Install in Claude Desktop**. Quit and reopen Claude Desktop. Use the desktop app for this setup, not the Claude website.
 
-**What you’re sharing:** Claude can read saved Markdown and CSV files throughout the selected folder and may send their contents to its provider. On macOS and Linux, it can also read unsaved edits to the open file in that location by default. **File actions → Pause MCP for this draft** pauses live access, not saved-file reads. Keep unrelated notes outside the connected folder.
+On macOS and Linux, Claude can also read unsaved edits to the open document in a connected folder. **File actions → Pause MCP for this draft** pauses live access, not saved-file reads.
 
 ## Check the connection before asking for a draft
 
@@ -51,13 +51,13 @@ In Claude Desktop, try this first:
 
 > Use Beepky to list the saved files in Field notes. Return only their filenames. Don’t edit anything.
 
-Look for the three names above. If you see the wrong files, check the selected location. If one file is missing, make sure it’s saved inside the folder with a `.md` or `.csv` extension. If Claude can’t find Beepky at all, fully quit and reopen the desktop app after installation.
+Look for the three names above. If you see the wrong files, specify the full path of `Field notes` in your request. If one file is missing, make sure it’s saved inside the folder with a `.md` or `.csv` extension. If Claude can’t find Beepky at all, fully quit and reopen the desktop app after installation.
 
 ## Ask for evidence with each point
 
 > Read the three saved files in Field notes through Beepky. Outline a short post for Saturday visitors who want to walk to the headland and catch the last ferry. For each point, give the filename and a short quote or CSV row. Label calculations separately from observations. Flag conflicting times and missing information. Don’t use outside sources or edit my files.
 
-A useful answer should give you something like this:
+Compare Claude’s outline with these three checks:
 
 - **The way out.** Follow the white markers from the harbour. `Sunset walk.md` records a start at 18:10 and arrival at 18:45. That’s 35 minutes outbound, calculated from the two timestamps.
 - **The way back.** The writer used a different path and didn’t time it. There’s no evidence that the return also takes 35 minutes.
@@ -65,10 +65,12 @@ A useful answer should give you something like this:
 
 ## Turn the outline into a post you can stand behind
 
-In Beepky, open **Search locations → Text** and look up `19:45` and `20:15` separately. Open each result and read the surrounding note or CSV row. A citation can be accurate while the conclusion drawn from it is wrong.
+In Beepky, open **Search locations → Text**, choose `Field notes` and search for `West`. Both departure times appear together. Open `Ferries.csv` to check the day, then `Pier notice.md` to see whether you dated the sign.
 
-![Text search for “harbour” in Beepky, with matching passages from two Markdown notes.](../../../public/screens/search.webp)
+![A text search for West finds Saturday,West,20:15 in Ferries.csv and “Last boat 19:45” in Pier notice.md.](../../../public/screens/search.webp)
 
-Instead of “Leave the headland at 19:40 to catch the last ferry,” you can now write: “It took us 35 minutes to reach the headland. We returned by a different path.” Keep the timetable out of the post until you confirm it with the operator.
+Leaving at 19:40 gives readers either **five minutes** or **35 minutes** to reach the pier. Your notes don’t say how long the return takes. Here’s a version you can publish without guessing:
+
+> It took us 35 minutes to reach the headland. We took a different path back and didn’t time it. Check the last sailing with the ferry operator before you set out.
 
 Start a new **Untitled** draft for the article. It stays private from Beepky’s assistants unless you share it or save it in a connected location. When you’re ready, [turn the draft into a blog post](/use-cases/blogs-as-code/). To stop future reads of the research folder, choose **Disconnect location…** from its menu.

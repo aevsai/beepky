@@ -4,19 +4,20 @@ title: Documentation as code
 description: Follow a change from a development script to the quickstart, then review the code and instructions in one pull request.
 ---
 
-Imagine a new contributor follows your README. The development server starts, but the link opens an empty browser tab. Someone changed the port in the startup script and forgot to change the guide.
+The README says to open `http://localhost:4321/`. Your terminal says the site is running at `http://localhost:4322/`. You follow the README and the browser can’t connect.
 
-**Documentation as code** means the guide lives in the same [Git repository](/use-cases/what-is-git/) as the script. You can fix both on the same branch, test the instructions against that branch and merge them together. Anyone checking out an older release still gets the instructions for that release.
+The README and the startup script live in the same [Git repository](/use-cases/what-is-git/). Fix them on the same branch and a reviewer can check both changes in one pull request.
 
 ## Start with the change, not the README
 
-Take a real example from [Beepky’s website](https://github.com/aevsai/beepky/tree/main/apps/beepky). The command contributors type at the repository root is `pnpm dev:beepky`. It runs the site’s `dev` script, which sets the port:
+Here’s a sample change to the `dev` script in [Beepky’s website package](https://github.com/aevsai/beepky/blob/main/apps/beepky/package.json):
 
-```json
-"dev": "astro dev --port 4322"
+```diff
+- "dev": "astro dev --port 4321",
++ "dev": "astro dev --port 4322",
 ```
 
-Suppose your branch just changed that port from `4321` to `4322`. The command contributors type hasn’t changed. The URL they open next has. That distinction tells you what to look for in the docs.
+Contributors still run `pnpm dev:beepky` from the repository root. Leave that command alone. Look for the URL on the next line.
 
 ## Find the instructions a reader will follow
 
@@ -26,11 +27,11 @@ Check out the feature branch in your usual Git client. In the Beepky desktop app
 2. Open **Search locations**, select **Text** and search this repository for `4321`. Check the README, tutorials and troubleshooting notes. Leave historical release notes alone if they describe the old version correctly.
 3. Search for `dev:beepky` as well. A page may say “open the default Astro port” without mentioning a number. Searching only for the old port would miss it.
 
-Location search reads saved Markdown and CSV files. Check the script itself in your code editor. If a docs page is missing from search, check whether Git ignores it or a build generates it from another file.
+Location search reads saved Markdown, MDX and CSV files. Check the script itself in your code editor. If a docs page is missing from search, check whether Git ignores it or a build generates it from another file.
 
 ## Make the quickstart testable
 
-Open **File actions (⋯) → Source** to see the Markdown a reviewer will see. Replace a vague instruction like “start the server and open localhost” with a command, a location and an expected result:
+Open **File actions (⋯) → Source**. In the quickstart, change the URL from `4321` to `4322`. Here’s the corrected section:
 
 ```markdown
 From the repository root, run `pnpm dev:beepky`.
@@ -46,6 +47,8 @@ Switch back to **Editor** and read the paragraph in context. Does the preceding 
 
 To make that second commit in Beepky, choose **Location settings (⋯) → Git tools…** after saving. If you’re prompted and you know the repository, choose **Trust repository**. Check only the guide, compare the saved changes, enter a **Commit message** such as `Point the quickstart at port 4322`, then choose **Commit locally only**.
 
-Push the branch and open or update its pull request. Give the reviewer a concrete check: “Follow the README from the repository root. Does the link open the site you just started?” With a GitHub.com origin and an authenticated GitHub CLI, you can also open **Version history → More tools → GitHub → Load pull requests** to review the change in Beepky.
+Push the branch and open or update its pull request. If your origin is on GitHub.com and you’ve signed in with the GitHub CLI, choose **Version history → More tools → GitHub → Load pull requests**. Open the pull request and expand both files under **Changed files**.
 
-![Beepky’s GitHub tab lists open pull requests and offers a New pull request option.](../../../public/screens/github.webp)
+![A sample pull request in Beepky shows port 4321 changing to 4322 in both apps/beepky/package.json and README.md.](../../../public/screens/github.webp)
+
+Check the two added lines: the script starts Astro on `4322` and the README sends readers to `4322`. If only the script changed, the next contributor would still follow the old link.

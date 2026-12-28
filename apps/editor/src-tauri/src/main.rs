@@ -16,8 +16,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.next_if(|arg| arg == "--mcp").is_some() {
         let id = args
             .next()
-            .and_then(|arg| arg.into_string().ok())
-            .ok_or("Expected a folder path after --mcp")?;
+            .map(|arg| arg.into_string().map_err(|_| "Invalid MCP folder path"))
+            .transpose()?;
         let data = dirs::data_dir().ok_or("Missing application data directory")?;
         let store = FolderStore::new(
             data.join(&context.config().identifier)

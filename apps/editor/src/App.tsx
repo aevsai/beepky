@@ -2355,14 +2355,7 @@ export function App() {
           onChoose={agentChosen}
         />
       )}
-      {mcp && (
-        <McpDialog
-          locations={locations}
-          current={location?.id}
-          close={() => setMcp(false)}
-          add={addLocation}
-        />
-      )}
+      {mcp && <McpDialog close={() => setMcp(false)} />}
       {sharing.choosing && (
         <ShareDialog
           name={name}

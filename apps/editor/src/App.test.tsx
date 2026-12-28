@@ -5363,7 +5363,7 @@ test("Ask agent uses the remembered app, falls back to the picker and can forget
   ).toHaveLength(2);
 });
 
-test("MCP setup installs only the selected location and client, keeping Untitled private", async () => {
+test("MCP setup installs one connection for all folders, keeping Untitled private", async () => {
   const roots = [
     { id: "/one/Notes", path: "/one/Notes" },
     { id: "/two/Notes", path: "/two/Notes" },
@@ -5378,8 +5378,8 @@ test("MCP setup installs only the selected location and client, keeping Untitled
     if (cmd === "mcp_config")
       return {
         command: "/My Editor",
-        socket: "second",
-        args: ["--mcp", (args as { id: string }).id],
+        sockets: { "/one/Notes": "first", "/two/Notes": "second" },
+        args: ["--mcp"],
         pi: "/ignored",
       };
     if (cmd === "install_mcp") {
@@ -5394,7 +5394,8 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   const menu = within(screen.getByLabelText("File actions menu"));
   fireEvent.click(menu.getByText("Install MCP…"));
   const setup = within(screen.getByRole("dialog", { name: "Install MCP" }));
-  choose("Location", "/two/Notes");
+  expect(setup.getByText(/all connected folders/)).toBeTruthy();
+  expect(setup.queryByText("Location")).toBeNull();
   expect(setup.queryByRole("checkbox")).toBeNull();
   fireEvent.click(setup.getByText("Codex"));
   expect(setup.getByRole("checkbox", { checked: true })).toBeTruthy();
@@ -5410,7 +5411,6 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   await setup.findByRole("status");
   expect(invoke).toHaveBeenCalledWith("install_mcp", {
     client: "Claude Code",
-    id: "/two/Notes",
     skill: false,
   });
   fireEvent.click(setup.getByText("Pi"));
@@ -5421,18 +5421,22 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   );
   expect(invoke).toHaveBeenCalledWith("install_mcp", {
     client: "Pi",
-    id: "/two/Notes",
     skill: true,
   });
+  fireEvent.click(setup.getByText("Manual setup and live streaming"));
+  const streaming =
+    await setup.findByLabelText<HTMLTextAreaElement>("Pi streaming command");
+  choose("Live preview folder", "/two/Notes");
+  expect(streaming.value).toContain("--editor-location 'second'");
   fireEvent.click(setup.getByText("Custom"));
   expect(setup.queryByRole("checkbox")).toBeNull();
   const configuration =
     await setup.findByLabelText<HTMLTextAreaElement>("MCP configuration");
   expect(JSON.parse(configuration.value)).toEqual({
     mcpServers: {
-      "documents-second": {
+      beepky: {
         command: "/My Editor",
-        args: ["--mcp", "/two/Notes"],
+        args: ["--mcp"],
       },
     },
   });
@@ -5443,15 +5447,14 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   await setup.findByText("Copied");
   expect(writeText).toHaveBeenCalledWith("/My Editor");
   choose("Configuration format", "Arguments");
-  expect(JSON.parse(configuration.value)).toEqual(["--mcp", "/two/Notes"]);
+  expect(JSON.parse(configuration.value)).toEqual(["--mcp"]);
   choose("Configuration format", "TOML");
-  expect(configuration.value).toContain("[mcp_servers.documents-second]");
+  expect(configuration.value).toContain("[mcp_servers.beepky]");
   fireEvent.click(setup.getByText("Install in config file…"));
   await setup.findByText("Install in config file…");
   expect(setup.queryByRole("status")).toBeNull();
   expect(invoke).toHaveBeenCalledWith("install_mcp", {
     client: "Custom",
-    id: "/two/Notes",
     skill: false,
   });
   fireEvent.click(setup.getByLabelText("Close MCP setup"));
@@ -5461,7 +5464,6 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   await screen.findByText("Already installed. Quit and reopen Claude Desktop.");
   expect(invoke).toHaveBeenCalledWith("install_mcp", {
     client: "Claude Desktop",
-    id: "/one/Notes",
     skill: false,
   });
   expect(invoke).not.toHaveBeenCalledWith("share_draft", expect.anything());

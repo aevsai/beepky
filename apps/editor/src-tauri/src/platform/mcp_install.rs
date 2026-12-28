@@ -1,5 +1,5 @@
-//! Add a location-scoped MCP connection and optionally install Beepky’s instruction-only skill.
-use beepky_folders::{FolderStore, open_absolute, update_text_file};
+//! Add one MCP connection for all Beepky folders and optionally install the agent skill.
+use beepky_folders::{open_absolute, update_text_file};
 use serde_json::{Value, json, value::RawValue};
 #[cfg(unix)]
 use std::os::unix::fs::DirBuilderExt;
@@ -35,22 +35,27 @@ fn install_skill(home: &Path, relative: &str) -> io::Result<bool> {
     update_text_file(&path, |source| match source {
         None => Ok(Some(SKILL.to_owned())),
         Some(SKILL) => Ok(None),
+        Some(old) if old == previous_skill() => Ok(Some(SKILL.to_owned())),
         Some(_) => Err(io::Error::other(
             "A different skill already exists. It was not overwritten.",
         )),
     })
 }
 
+// Upgrade only the unedited skill shipped with per-folder connections.
+fn previous_skill() -> String {
+    SKILL.replace(
+        "The `beepky` connection covers all connected folders. Call `list_documents` without arguments for locations. Use the exact `location` with relative paths. Search spans all folders unless scoped. Verify the draft’s location before editing.",
+        "Each `documents-…` connection covers one location. Use the same connection throughout.",
+    )
+}
+
 pub fn install(
-    store: &FolderStore,
     home: &Path,
-    id: &str,
     client: &str,
     selected: Option<&Path>,
     skill: bool,
 ) -> io::Result<bool> {
-    let token = store.location_id(id)?;
-    store.root_path(&token)?;
     let relative = match client {
         #[cfg(target_os = "macos")]
         "Claude Desktop" => Some("Library/Application Support/Claude/claude_desktop_config.json"),
@@ -78,7 +83,6 @@ pub fn install(
     let command = command
         .to_str()
         .ok_or_else(|| io::Error::other("Expected a UTF-8 application path"))?;
-    let key = format!("documents-{}", &token[..8]);
     let path = if let Some(relative) = relative {
         install_path(home, relative)?
     } else {
@@ -94,15 +98,8 @@ pub fn install(
             ));
         }
         match path.extension().and_then(|ext| ext.to_str()) {
-            Some("toml") => add_toml(
-                source.unwrap_or_default(),
-                &key,
-                command,
-                id,
-                &token,
-                custom,
-            ),
-            Some("json") => add_json(source.unwrap_or("{}"), &key, command, id, &token, custom),
+            Some("toml") => add_toml(source.unwrap_or_default(), command, custom),
+            Some("json") => add_json(source.unwrap_or("{}"), command, custom),
             _ => Err(io::Error::other(
                 "Choose a .json or .toml MCP configuration.",
             )),
@@ -126,14 +123,12 @@ fn conflict() -> io::Error {
     )
 }
 
-fn add_json(
-    source: &str,
-    key: &str,
-    command: &str,
-    id: &str,
-    token: &str,
-    custom: bool,
-) -> io::Result<Option<String>> {
+fn legacy_key(key: &str) -> bool {
+    key.strip_prefix("documents-")
+        .is_some_and(|id| id.len() == 8 && id.bytes().all(|c| c.is_ascii_hexdigit()))
+}
+
+fn add_json(source: &str, command: &str, custom: bool) -> io::Result<Option<String>> {
     // Borrow the exact object so adding one entry doesn't rewrite other settings,
     // including opaque credentials, large numbers, or the user's formatting.
     let invalid = || {
@@ -147,14 +142,15 @@ fn add_json(
             "This file has no mcpServers object. Copy the configuration instead.",
         ));
     }
-    let entry = json!({"command":command,"args":["--mcp",id]});
+    let entry = json!({"command":command,"args":["--mcp"]});
+    let mut next = source.to_owned();
     let (object, empty, addition) = if let Some(raw) = root.get("mcpServers") {
         let servers: BTreeMap<String, &RawValue> =
             serde_json::from_str(raw.get()).map_err(|_| invalid())?;
-        if let Some(existing) = servers.get(key) {
+        if let Some(existing) = servers.get("beepky") {
             let current: Value = serde_json::from_str(existing.get()).map_err(|_| invalid())?;
             if current["command"] != command
-                || (current["args"] != entry["args"] && current["args"] != json!(["--mcp", token]))
+                || current["args"] != entry["args"]
                 || current["enabled"] == false
                 || current["disabled"] == true
                 || !current["url"].is_null()
@@ -163,29 +159,60 @@ fn add_json(
             }
             return Ok(None);
         }
-        (raw.get(), servers.is_empty(), format!("\"{key}\": {entry}"))
+        // Remove only plain per-folder entries from this executable. Keep customized
+        // entries (including disabled ones) and unrelated settings byte-for-byte.
+        let mut removed = Vec::new();
+        for (key, value) in &servers {
+            if !legacy_key(key) {
+                continue;
+            }
+            let Ok(server) = serde_json::from_str::<Value>(value.get()) else {
+                continue;
+            };
+            let Some(folder) = server["args"][1].as_str() else {
+                continue;
+            };
+            if server != json!({"command":command,"args":["--mcp",folder]}) {
+                continue;
+            }
+            let start = value.get().as_ptr() as usize - source.as_ptr() as usize;
+            let Some(prefix) = source[..start]
+                .trim_end()
+                .strip_suffix(':')
+                .and_then(|s| s.trim_end().strip_suffix(&format!("\"{key}\"")))
+            else {
+                continue;
+            };
+            let prefix = prefix.trim_end();
+            // Every old entry except the first owns its preceding comma.
+            let from = prefix.strip_suffix(',').unwrap_or(prefix).len();
+            removed.push(from..start + value.get().len());
+        }
+        removed.sort_by_key(|range| range.start);
+        let mut empty = servers.is_empty();
+        for range in removed.into_iter().rev() {
+            if source[..range.start].ends_with('{') {
+                // The next entry already has a comma after the new beepky entry.
+                empty = true;
+            }
+            next.replace_range(range, "");
+        }
+        (raw.get(), empty, format!("\"beepky\": {entry}"))
     } else {
         (
             source.trim(),
             root.is_empty(),
-            format!("\"mcpServers\": {}", json!({key:entry})),
+            format!("\"mcpServers\": {}", json!({"beepky":entry})),
         )
     };
     let offset = object.as_ptr() as usize - source.as_ptr() as usize + 1;
-    let mut next = source.to_owned();
     let comma = if empty { "" } else { "," };
     next.insert_str(offset, &format!("\n  {addition}{comma}"));
+    serde_json::from_str::<&RawValue>(&next).map_err(|_| invalid())?;
     Ok(Some(next))
 }
 
-fn add_toml(
-    source: &str,
-    key: &str,
-    command: &str,
-    id: &str,
-    token: &str,
-    custom: bool,
-) -> io::Result<Option<String>> {
+fn add_toml(source: &str, command: &str, custom: bool) -> io::Result<Option<String>> {
     let invalid = || {
         io::Error::other(
             "Could not add an MCP table. Check the TOML configuration. Nothing was changed.",
@@ -197,50 +224,94 @@ fn add_toml(
             "This file has no mcp_servers table. Copy the configuration instead.",
         ));
     }
+    let mut next = source.to_owned();
     if let Some(servers) = config.get("mcp_servers") {
         let servers = servers.as_table().ok_or_else(invalid)?;
-        if let Some(server) = servers.get(key) {
+        if let Some(server) = servers.get("beepky") {
             let args = server.get("args").and_then(toml::Value::as_array);
             if server.get("command").and_then(toml::Value::as_str) != Some(command)
-                || !args.is_some_and(|a| {
-                    a.len() == 2
-                        && a[0].as_str() == Some("--mcp")
-                        && a[1].as_str().is_some_and(|arg| arg == id || arg == token)
-                })
+                || !args.is_some_and(|a| a.len() == 1 && a[0].as_str() == Some("--mcp"))
                 || server.get("enabled").and_then(toml::Value::as_bool) == Some(false)
+                || server.get("disabled").and_then(toml::Value::as_bool) == Some(true)
                 || server.get("url").is_some()
             {
                 return Err(conflict());
             }
             return Ok(None);
         }
+        for (key, server) in servers {
+            if !legacy_key(key) || server.as_table().is_none_or(|table| table.len() != 2) {
+                continue;
+            }
+            let Some(folder) = server
+                .get("args")
+                .and_then(toml::Value::as_array)
+                .and_then(|args| args.get(1))
+                .and_then(toml::Value::as_str)
+            else {
+                continue;
+            };
+            // Only the exact table emitted by the old installer, never a user's custom table.
+            let old = format!(
+                "\n[mcp_servers.{key}]\ncommand = {}\nargs = {}\n",
+                json!(command),
+                json!(["--mcp", folder])
+            );
+            if let Some((before, after)) = next.split_once(&old) {
+                let candidate = format!("{before}\n{after}");
+                if candidate.parse::<toml::Table>().is_ok_and(|config| {
+                    config
+                        .get("mcp_servers")
+                        .is_none_or(|t| t.get(key).is_none())
+                }) {
+                    next = candidate;
+                }
+            }
+        }
     }
-    let next = format!(
-        "{source}\n[mcp_servers.{key}]\ncommand = {}\nargs = {}\n",
-        json!(command),
-        json!(["--mcp", id])
-    );
+    next.push_str(&format!(
+        "\n[mcp_servers.beepky]\ncommand = {}\nargs = [\"--mcp\"]\n",
+        json!(command)
+    ));
     // Inline tables, for example, cannot be extended by appending another table.
     next.parse::<toml::Table>().map_err(|_| invalid())?;
     Ok(Some(next))
 }
 
+#[test]
+fn reinstall_consolidates_only_unmodified_beepky_entries() -> io::Result<()> {
+    let source = r#"{"mcpServers":{
+        "documents-12345678":{"args":["--mcp","/one"],"command":"editor"},
+        "documents-12345679": {"command":"editor","args":["--mcp","/two"],"disabled":true},
+        "documents-12345680": {"command":"other","args":["--mcp","/three"]},
+        "documents-abcdef01": {"command":"editor","args":["--mcp","/four"]}
+    }}"#;
+    let next = add_json(source, "editor", false)?.unwrap();
+    let config: Value = serde_json::from_str(&next)?;
+    let servers = &config["mcpServers"];
+    assert_eq!(servers.as_object().unwrap().len(), 3);
+    assert_eq!(servers["beepky"]["args"], json!(["--mcp"]));
+    assert_eq!(servers["documents-12345679"]["disabled"], true);
+    assert_eq!(servers["documents-12345680"]["command"], "other");
+    assert!(add_json(&next, "editor", false)?.is_none());
+
+    let old =
+        "\n[mcp_servers.documents-12345678]\ncommand = \"editor\"\nargs = [\"--mcp\",\"/one\"]\n";
+    let custom = old.replace("12345678", "abcdef01") + "enabled = false\n";
+    let next = add_toml(&format!("# keep\n{old}{custom}"), "editor", false)?.unwrap();
+    assert!(next.starts_with("# keep") && next.contains(&custom));
+    assert!(!next.contains("12345678"));
+    assert!(add_toml(&next, "editor", false)?.is_none());
+    Ok(())
+}
+
 #[cfg(unix)]
-#[tokio::test]
-async fn install_is_scoped_additive_and_idempotent() -> io::Result<()> {
+#[test]
+fn install_is_additive_and_idempotent() -> io::Result<()> {
     use std::os::unix::fs::{MetadataExt, symlink};
     let tmp = tempfile::tempdir()?;
     let home = tmp.path().canonicalize()?;
-    let root = home.join("notes");
-    fs::create_dir(&root)?;
-    let store = FolderStore::new(home.join("grants"));
-    let grant = store
-        .remember_folder(root.to_str().unwrap().into())
-        .await?
-        .unwrap();
-    let id = grant["path"].as_str().unwrap();
-    let key = format!("documents-{}", &grant["id"].as_str().unwrap()[..8]);
-    let custom = |path: &Path| install(&store, &home, id, "Custom", Some(path), false);
+    let custom = |path: &Path| install(&home, "Custom", Some(path), false);
     for (name, original, incompatible) in [
         (
             "client.json",
@@ -263,16 +334,14 @@ async fn install_is_scoped_additive_and_idempotent() -> io::Result<()> {
         assert!(custom(&path)?);
         assert!(!custom(&path)?);
         let updated = fs::read_to_string(path)?;
-        assert!(updated.contains(id) && updated.contains("other"));
+        assert!(updated.contains("beepky") && updated.contains("other"));
     }
-    let setup = |id, client, skill| install(&store, &home, id, client, None, skill);
-    let file = store.remember_file(root.join("one.md")).await?;
-    assert!(setup(file["id"].as_str().unwrap(), "Pi", true).is_err());
-    assert!(setup(id, "../not-a-client", false).is_err());
-    assert!(setup(id, "Claude Desktop", true).is_err());
+    let setup = |client, skill| install(&home, client, None, skill);
+    assert!(setup("../not-a-client", false).is_err());
+    assert!(setup("Claude Desktop", true).is_err());
     assert!(!home.join(".pi").exists());
     let command = std::env::current_exe()?;
-    let expected = json!({"command":command,"args":["--mcp",id]});
+    let expected = json!({"command":command,"args":["--mcp"]});
     for (client, path, original) in [
         (
             "Claude Desktop",
@@ -300,10 +369,10 @@ async fn install_is_scoped_additive_and_idempotent() -> io::Result<()> {
             fs::create_dir_all(path.parent().unwrap())?;
             fs::write(&path, original)?;
         }
-        assert!(setup(id, client, false)?);
+        assert!(setup(client, false)?);
         let installed = fs::read_to_string(&path)?;
         let inode = path.metadata()?.ino();
-        assert!(!setup(id, client, false)?);
+        assert!(!setup(client, false)?);
         if client != "Claude Desktop" {
             let skill = home.join(if client == "Claude Code" {
                 ".claude/skills/beepky/SKILL.md"
@@ -311,12 +380,17 @@ async fn install_is_scoped_additive_and_idempotent() -> io::Result<()> {
                 ".agents/skills/beepky/SKILL.md"
             });
             assert!(!skill.exists());
-            assert!(setup(id, client, true)?);
+            assert!(setup(client, true)?);
             assert_eq!(fs::read_to_string(&skill)?, SKILL);
-            assert!(!setup(id, client, true)?);
+            assert!(!setup(client, true)?);
+            let previous = previous_skill();
+            assert_ne!(previous, SKILL);
+            fs::write(&skill, previous)?;
+            assert!(setup(client, true)?);
+            assert_eq!(fs::read_to_string(&skill)?, SKILL);
             fs::write(&skill, "personal instructions")?;
             assert!(
-                setup(id, client, true)
+                setup(client, true)
                     .unwrap_err()
                     .to_string()
                     .contains("not overwritten")
@@ -328,12 +402,12 @@ async fn install_is_scoped_additive_and_idempotent() -> io::Result<()> {
         if client == "Codex" {
             assert!(installed.starts_with(original));
             let config = installed.parse::<toml::Table>().unwrap();
-            let entry = &config["mcp_servers"][&key];
+            let entry = &config["mcp_servers"]["beepky"];
             assert_eq!(entry["command"].as_str(), command.to_str());
-            assert_eq!(entry["args"][1].as_str(), Some(id));
+            assert_eq!(json!(entry["args"]), json!(["--mcp"]));
         } else {
             let config: Value = serde_json::from_str(&installed)?;
-            assert_eq!(config["mcpServers"][&key], expected);
+            assert_eq!(config["mcpServers"]["beepky"], expected);
             if client == "Claude Code" {
                 assert_eq!(config["theme"], "dark");
                 assert_eq!(config["projects"], json!({}));
@@ -343,21 +417,17 @@ async fn install_is_scoped_additive_and_idempotent() -> io::Result<()> {
                 assert_eq!(config["mcpServers"]["existing"]["command"], "example");
             }
         }
-        let legacy = installed.replace(id, grant["id"].as_str().unwrap());
-        fs::write(&path, &legacy)?;
-        assert!(!setup(id, client, false)?);
-        assert_eq!(fs::read_to_string(&path)?, legacy);
-        let conflict = installed.replace(id, "another-grant");
+        let conflict = installed.replace("--mcp", "--other");
         for invalid in [conflict.as_str(), "{ invalid config"] {
             fs::write(&path, invalid)?;
-            assert!(setup(id, client, client != "Claude Desktop").is_err());
+            assert!(setup(client, client != "Claude Desktop").is_err());
             assert_eq!(fs::read_to_string(&path)?, invalid);
         }
         fs::remove_file(&path)?;
         let target = home.join("unrelated");
         fs::write(&target, original)?;
         symlink(&target, &path)?;
-        assert!(setup(id, client, false).is_err());
+        assert!(setup(client, false).is_err());
         assert_eq!(fs::read_to_string(target)?, original);
     }
     let path = home.join("settings");

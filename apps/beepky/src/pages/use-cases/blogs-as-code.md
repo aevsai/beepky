@@ -4,14 +4,9 @@ title: Blogs as code
 description: Already write your blog in Markdown or MDX? See where Beepky fits between your first draft and your next Git push.
 ---
 
-You open your code editor to finish a blog post. You see the files for your site, a test you need to fix and six open tabs. All you want to do is read the story and write a better ending.
+Last week you sent readers a link to `/blog/sunset-walk/`. Today you’ve written a better ending, and “A sunset walk” no longer fits. You want to call the post “Why we missed the last boat” without breaking that link.
 
-Open your blog folder in Beepky instead. You can read your posts by title, see photos next to the text and work offline. Keep the same files, the same Git history and the same way to publish.
-
-Where you start depends on the files you use:
-
-- **Markdown (`.md` or `.markdown`):** Open the post in Beepky and edit it where it is. There’s no need to import or export it.
-- **MDX (`.mdx`):** Open the post in [Source mode](#what-if-your-blog-uses-mdx). You can edit your words and see the code for maps, charts and videos in the same file.
+Open the Markdown file in your site’s repository. If your post has an `.mdx` extension, [edit it in Source mode](#what-if-your-blog-uses-mdx).
 
 ## Open your blog, not just one post
 
@@ -32,7 +27,7 @@ Can’t remember which post had the story about the last boat? Open **Search loc
 
 ## Write in one view, check the file in another
 
-Let’s say you’re working on `sunset-walk.md`. Open it in **Editor** and read it from the start. Use the outline to jump to the last section. Write your new ending there.
+Open `sunset-walk.md` in **Editor**. Use the outline to jump to **The last boat home** and replace the old ending.
 
 Choose **File actions (⋯) → Source** to see the Markdown. Here’s what the end of the post might look like:
 
@@ -53,9 +48,7 @@ Check that your site supports this kind of link before you change it. If your si
 
 ## Change the title without changing the address
 
-Maybe the post started as “A sunset walk”. Now the best part is the missed boat. You want a new title, but people already have a link to the post.
-
-Open **File actions → Metadata…**. This shows the details at the top of your post, often called *frontmatter*. Here’s an example:
+Open **File actions → Metadata…**. This site uses the `slug` field at the top of the file to build each post’s address. Here’s the original *frontmatter*:
 
 ```yaml
 title: "A sunset walk"
@@ -64,11 +57,16 @@ pubDate: 2026-06-14
 tags: [island, walking]
 ```
 
-Change `title` to `Why we missed the last boat`. Leave the filename and `slug` alone. Many blogs use one of them for the web address. Other blogs use the title itself, so check the old link in your site preview.
+Change only `title` to `Why we missed the last boat`. Check that `slug` still says `sunset-walk`.
 
-Use **Edit YAML** if you want to change the list of tags. Keep the field names your blog already uses. Choose **Apply** to update the draft, then **Save** to write the file.
+![The Metadata panel shows the new title “Why we missed the last boat” and the unchanged slug sunset-walk before Apply.](../../../public/screens/metadata.webp)
 
-![Beepky’s Metadata panel shows the post title, slug and publication date.](../../../public/screens/metadata.webp)
+Choose **Apply**. If the post also has a `# A sunset walk` heading in the body, edit that separately. **Save**, then open last week’s link in your site preview. Here’s what you should see on this site:
+
+- **Before:** `/blog/sunset-walk/` → A sunset walk
+- **After:** `/blog/sunset-walk/` → Why we missed the last boat
+
+If the old link returns a 404, check how your site builds URLs before publishing. Some sites use the title or filename instead of `slug`.
 
 ## What if your blog uses MDX?
 
@@ -94,4 +92,4 @@ Beepky doesn’t run the code or draw the map. Open your site preview to see the
 
 Then check the changes in Git. For a Markdown post, you should see the `.md` file you edited. For an MDX post, check that only the words you meant to change are different. If you added a photo, include it in the same commit. A photo can look fine on your computer and still be missing from the live site.
 
-Push or open a pull request as you normally do. You don’t need to change how your blog goes online to change where you write.
+Push or open a pull request as you normally do. After your site deploys, open the link you sent last week one more time.
