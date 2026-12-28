@@ -42,6 +42,30 @@ const extensions = [
   SearchHighlightExtension,
 ];
 
+export function csvDocument(table: CsvTable) {
+  const rows = table.rows.length ? table.rows : [[""]];
+  return {
+    type: "doc",
+    content: [
+      {
+        type: "table",
+        content: rows.map((row, i) => ({
+          type: "tableRow",
+          content: row.map((text) => ({
+            type: i ? "tableCell" : "tableHeader",
+            content: [
+              {
+                type: "paragraph",
+                content: text ? [{ type: "text", text }] : [],
+              },
+            ],
+          })),
+        })),
+      },
+    ],
+  };
+}
+
 export function CsvEditor({
   table,
   autoFocus,
@@ -53,29 +77,7 @@ export function CsvEditor({
   register: (editor: Editor | null) => void;
   onChange: (value: string) => void;
 }) {
-  const content = useMemo(() => {
-    const rows = table.rows.length ? table.rows : [[""]];
-    return {
-      type: "doc",
-      content: [
-        {
-          type: "table",
-          content: rows.map((row, i) => ({
-            type: "tableRow",
-            content: row.map((text) => ({
-              type: i ? "tableCell" : "tableHeader",
-              content: [
-                {
-                  type: "paragraph",
-                  content: text ? [{ type: "text", text }] : [],
-                },
-              ],
-            })),
-          })),
-        },
-      ],
-    };
-  }, [table]);
+  const content = useMemo(() => csvDocument(table), [table]);
   const editor = useEditor({
     extensions,
     content,

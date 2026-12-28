@@ -5418,7 +5418,7 @@ test("MCP setup installs only the selected location and client, keeping Untitled
   expect(invoke).not.toHaveBeenCalledWith("share_draft", expect.anything());
 });
 
-test("MCP streams revision-checked changes into review without overwriting the draft or saving", async () => {
+test("MCP streams in the open document without overwriting the draft or saving", async () => {
   const root = { id: "film", path: "/Film" };
   const path = "scene.md";
   localStorage.setItem("workspace", JSON.stringify({ locations: [root] }));
@@ -5481,15 +5481,34 @@ test("MCP streams revision-checked changes into review without overwriting the d
     "stopped",
   );
   expect(screen.queryByText("Accept")).toBeNull();
+  expect(field.readOnly).toBe(true);
+  expect(field.closest(".md-body")?.querySelector("ins")?.textContent).toBe(
+    "partial",
+  );
   fireEvent.click(screen.getByText("Stop preview"));
+  expect(screen.getByLabelText("Markdown source")).toBe(field);
+  expect(field.readOnly).toBe(false);
+  expect(field.value).toBe("# Ferry\n\nGo Go!");
   expect(
     call("write_document", {
       revision: initial.revision,
       content: "late final",
     }).error,
   ).toContain("Draft changed");
+  fireEvent.click(screen.getByTitle("Return to editor"));
+  const rendered = screen.getByLabelText("Document text") as HTMLElement & {
+    editor: import("@beepky/ui/rich-editor").RichEditorInstance;
+  };
+  const panel = rendered.closest<HTMLElement>(".md-prose")!;
+  panel.scrollTop = 73;
+  const { editor } = rendered;
+  act(() => {
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    editor.commands.insertContent("?");
+  });
+  const draft = editor.state;
   const { revision, content } = call("current_document");
-  expect(content).toBe("# Ferry\r\n\r\nGo Go!");
+  expect(content).toBe("# Ferry\r\n\r\nGo Go!?");
   expect(
     call("edit_document", { revision, old_text: "Go", new_text: "Wait" }).error,
   ).toContain("exactly once");
@@ -5499,20 +5518,29 @@ test("MCP streams revision-checked changes into review without overwriting the d
   ).toContain("512 KiB");
   const edit = call("edit_document", {
     revision,
-    old_text: "Go Go!",
+    old_text: "Go Go!?",
     new_text: "Wait",
   });
-  const rendered = screen.getByLabelText("Proposed Markdown");
+  expect(screen.getByLabelText("Document text")).toBe(rendered);
+  expect(document.querySelectorAll(".md-body")).toHaveLength(1);
+  expect(rendered.querySelector(".md-proposed")?.textContent).toBe("Wait");
   expect(rendered.getAttribute("contenteditable")).toBe("false");
   expect(rendered.querySelector("h1")?.textContent).toBe("Ferry");
-  expect(rendered.querySelector("p")?.textContent).toBe("Wait");
+  const controls = screen.getByRole("complementary", { name: "Assistant edits" });
+  expect(controls.matches(".md-workspace > .md-island")).toBe(true);
+  expect(within(controls).getByText("1 edit to review")).toBeTruthy();
+  expect(within(controls).getByText("Accept")).toBeTruthy();
+  expect(rendered.querySelector("del")?.textContent).toBe("Go Go!?");
+  expect(editor.getText()).toBe("Ferry\n\nWait");
   const scroll = vi.mocked(HTMLElement.prototype.scrollIntoView);
-  expect(scroll.mock.instances).toContain(rendered.querySelector("p"));
-  fireEvent.click(screen.getByText("Changes"));
+  expect(scroll.mock.instances).toContain(
+    rendered.querySelector(".md-change-end"),
+  );
+  fireEvent.click(within(controls).getByText("Changes"));
   expect(
-    screen.getByLabelText("Assistant proposal").querySelector("del")
+    screen.getByLabelText("Assistant proposal").querySelector("pre del")
       ?.textContent,
-  ).toBe("Go Go!");
+  ).toBe("Go Go!?");
   fireEvent.click(screen.getByText("Preview"));
   expect(
     call("append_document", { revision, content: "stale" }).error,
@@ -5520,18 +5548,26 @@ test("MCP streams revision-checked changes into review without overwriting the d
   const partial = (text: string) =>
     call("append_document", { revision: edit.revision, content: text }, "pi");
   partial(" f");
-  const preview = screen.getByLabelText("Proposed Markdown");
-  expect(preview.querySelector("p")?.textContent).toBe("Wait f");
+  expect(within(controls).getByText("Assistant is writing…")).toBeTruthy();
+  expect(within(controls).getByText("Stop preview")).toBeTruthy();
+  expect(rendered.closest('[data-proposal="streaming"]')).toBeTruthy();
+  act(() => {
+    editor.commands.insertContent("blocked");
+  });
+  expect(editor.getText()).toBe("Ferry\n\nWait f");
+  expect(rendered.querySelector(".md-stream-tail")?.textContent).toContain("f");
   partial(" for **🌊**");
   call("cancel_preview", {}, "unrelated");
-  expect(preview.querySelector("strong")?.textContent).toBe("🌊");
+  expect(rendered.querySelector("strong")?.textContent).toBe("🌊");
+  expect(rendered.querySelector(".md-change-end")).toBeTruthy();
   expect(screen.queryByText("Accept")).toBeNull();
   expect(call("current_document")).toMatchObject({
     revision: edit.revision,
     content: "# Ferry\r\n\r\nWait",
   });
   call("cancel_preview", {}, "pi");
-  expect(preview.querySelector("p")?.textContent).toBe("Wait");
+  expect(editor.getText()).toBe("Ferry\n\nWait");
+  expect(rendered.closest('[data-proposal="streaming"]')).toBeNull();
   expect(screen.getByText("1 edit to review")).toBeTruthy();
   partial(" fo");
   const chunk = call("append_document", {
@@ -5545,22 +5581,28 @@ test("MCP streams revision-checked changes into review without overwriting the d
     pendingReview: true,
     content: "# Ferry\r\n\r\nWait for **me**.",
   });
-  expect(field.value).toBe("# Ferry\n\nGo Go!");
-  expect(
-    screen.getByLabelText("Proposed Markdown").querySelector("strong")
-      ?.textContent,
-  ).toBe("me");
+  expect(rendered.querySelector("strong")?.textContent).toBe("me");
   await act(async () => menu({ payload: "save" }));
   expect(invoke).not.toHaveBeenCalledWith(
     "save_folder_file",
     expect.anything(),
   );
-  fireEvent.click(screen.getByText("Discard"));
-  expect(screen.getByLabelText("Markdown source")).toBe(field);
+  fireEvent.click(within(controls).getByText("Discard"));
+  expect(controls.isConnected).toBe(false);
+  expect(rendered.querySelector("del")).toBeNull();
+  expect(screen.getByLabelText("Document text")).toBe(rendered);
+  expect(rendered.getAttribute("contenteditable")).toBe("true");
+  expect(editor.state.doc).toBe(draft.doc);
+  expect(editor.state.selection.eq(draft.selection)).toBe(true);
+  expect(panel.scrollTop).toBe(73);
   expect(invoke).not.toHaveBeenCalledWith("stop_sharing", expect.anything());
+  expect(call("current_document").content).toBe(content);
+  act(() => {
+    editor.commands.undo();
+  });
   const current = call("current_document");
   expect(current.pendingReview).toBe(false);
-  expect(current.content).toBe(content);
+  expect(current.content).toBe("# Ferry\r\n\r\nGo Go!");
   call("write_document", {
     revision: current.revision,
     content: "# Final\r\n",
@@ -5585,6 +5627,29 @@ test("MCP streams revision-checked changes into review without overwriting the d
     }),
   );
   expect(localStorage.getItem("workspace")).not.toContain("Final");
+});
+
+test("MCP shows deletions at their original positions without changing the draft", () => {
+  const value = "We left very early.\n\nWe took the slow train.";
+  const onChange = vi.fn();
+  const props = { name: "Trip.md", value, onChange };
+  const { rerender } = render(<DocumentEditor {...props} />);
+  const surface = screen.getByLabelText("Document text");
+  const review = {
+    proposal: "We left early.\n\nWe took the train.",
+    changes: 2,
+    discard: vi.fn(),
+    accept: vi.fn(),
+  };
+  rerender(<DocumentEditor {...props} review={review} />);
+  expect(
+    Array.from(surface.querySelectorAll("del"), (el) => el.textContent),
+  ).toEqual(["very ", "slow "]);
+  expect(surface.querySelector(".md-proposed")).toBeNull();
+  rerender(<DocumentEditor {...props} />);
+  expect(surface.querySelector("del")).toBeNull();
+  expect(surface.querySelector("p")?.textContent).toBe("We left very early.");
+  expect(onChange).not.toHaveBeenCalled();
 });
 
 test("MCP proposes a sibling in the open file’s subfolder without replacing it", async () => {
@@ -5701,13 +5766,16 @@ test("MCP follows open files without overlapping sockets or exposing unrelated d
         args: { revision, content: 'Item,Count\n"Tea, iced",3' },
       }),
     );
+  const table = screen.getByLabelText("CSV table");
   const current = reply;
   write(first.revision);
   expect(reply.error).toContain("Draft changed");
   write(current.revision);
-  const proposal = within(screen.getByLabelText("Assistant proposal"));
-  expect(proposal.getByRole("cell", { name: "Tea, iced" })).toBeTruthy();
+  expect(screen.getByLabelText("CSV table")).toBe(table);
+  expect(table.getAttribute("contenteditable")).toBe("false");
+  expect(within(table).getByRole("cell", { name: "Tea, iced" })).toBeTruthy();
   fireEvent.click(screen.getByText("Discard"));
+  expect(within(table).getByRole("cell", { name: "Tea" })).toBeTruthy();
   fireEvent.click(screen.getByText("Pause MCP for this draft"));
   await screen.findByText("Resume MCP for this draft");
   fireEvent.click(screen.getByText("Resume MCP for this draft"));

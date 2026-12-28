@@ -156,7 +156,7 @@ function Margins({
   }, [editor, scroll, surface, notes]);
   useEffect(() => {
     const track = ({ transaction }: { transaction: Editor["state"]["tr"] }) => {
-      if (transaction.docChanged) map(transaction);
+      if (editor.isEditable && transaction.docChanged) map(transaction);
     };
     editor.on("transaction", track);
     return () => {

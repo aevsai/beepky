@@ -413,7 +413,7 @@ export function Metadata({
       </footer>
     </>
   );
-  const className = "md-settings md-inspector md-metadata";
+  const className = "md-settings md-inspector md-island md-metadata";
   return compact ? (
     <dialog
       ref={ref}

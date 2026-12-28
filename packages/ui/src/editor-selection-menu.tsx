@@ -61,7 +61,7 @@ export function SelectionMenu({
     }
 
     const { selection } = editor.state;
-    if (selection.empty) {
+    if (!editor.isEditable || selection.empty) {
       setPosition(null);
       return;
     }

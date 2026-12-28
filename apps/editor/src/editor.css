@@ -1570,7 +1570,7 @@ textarea,
 .md-settings.md-git {
   width: min(680px, 92vw);
 }
-.md-app .md-metadata {
+.md-app .md-island {
   display: flex;
   flex-direction: column;
   width: min(320px, 100vw - 24px);
@@ -1580,7 +1580,7 @@ textarea,
   overflow: hidden;
   box-shadow: none;
 }
-.md-workspace > .md-metadata {
+.md-workspace > .md-island {
   --border: color-mix(in srgb, var(--foreground) 10%, var(--surface-2));
   position: fixed;
   top: 56px;
@@ -1591,15 +1591,15 @@ textarea,
   .md-workspace:has(> .md-metadata) .md-find {
     --find-right: 344px;
   }
-  .md-workspace:has(> .md-metadata) .md-body {
+  .md-workspace:has(> .md-island) .md-body {
     --right-inset: max(var(--inset), 352px);
   }
 }
 @media (width < 560px) {
-  .md-workspace:has(> .md-metadata):not(:has(> .md-locations)) {
+  .md-workspace:has(> .md-island):not(:has(> .md-locations)) {
     flex-direction: column;
   }
-  .md-workspace > .md-metadata {
+  .md-workspace > .md-island {
     position: static;
     align-self: flex-end;
     margin: 0 12px 12px;
@@ -1607,7 +1607,7 @@ textarea,
   }
 }
 @media (width < 760px) {
-  .md-workspace:has(> .md-locations) > .md-metadata {
+  .md-workspace:has(> .md-locations) > .md-island {
     display: none;
   }
 }
@@ -1616,13 +1616,13 @@ textarea,
     display: none;
   }
 }
-.md-metadata header,
-.md-metadata footer {
+.md-island header,
+.md-island footer {
   flex: none;
   padding: 8px;
   gap: 4px;
 }
-.md-app .md-metadata h2 {
+.md-app .md-island h2 {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1630,12 +1630,12 @@ textarea,
   font: inherit;
   font-weight: 600;
 }
-.md-app .md-metadata button {
+.md-app .md-island button {
   min-width: 28px;
   min-height: 28px;
   color: var(--muted-foreground);
 }
-.md-app .md-metadata button:hover {
+.md-app .md-island button:hover {
   color: var(--foreground);
 }
 .md-properties {
@@ -1718,12 +1718,12 @@ textarea,
     opacity: 0;
   }
 }
-.md-app .md-metadata footer {
+.md-app .md-island footer {
   margin: 0;
   gap: 4px;
   flex-wrap: wrap;
 }
-.md-app .md-metadata footer button {
+.md-app .md-island footer button {
   padding-inline: 8px;
 }
 .md-app .md-metadata footer .md-add-property {
@@ -2142,8 +2142,35 @@ textarea,
   --outline-space: clamp(184px, var(--gutter) - var(--page-margin), 232px);
   --inset: var(--gutter);
 }
-.md-body[hidden] {
-  display: none;
+.md-app .md-proposal {
+  overflow: auto;
+}
+.md-proposal p {
+  margin: 0 14px 8px;
+}
+.md-proposal footer {
+  border-top: 1px solid var(--border);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .md-proposal .lucide-loader-circle {
+    animation: md-writing 1s linear infinite;
+  }
+  /* The mask travels with the live edge, not the entire paragraph. */
+  .md-stream-tail {
+    mask-image: linear-gradient(to right, black max(50%, 100% - 6em), rgb(0 0 0 / 22%));
+    mask-size: 200% 100%;
+    mask-position: left;
+    transition: mask-position 180ms ease-out;
+  }
+  [data-proposal="streaming"] .md-stream-tail {
+    mask-position: right;
+    transition: none;
+  }
+}
+@keyframes md-writing {
+  to {
+    transform: rotate(1turn);
+  }
 }
 .md-sharing {
   display: flex;
@@ -2159,20 +2186,20 @@ textarea,
 .md-sharing button {
   color: var(--foreground);
 }
-.md-page .md-sharing .md-accept {
-  background: var(--foreground);
-  color: var(--background);
-}
-.md-page .md-sharing .md-accept:hover:enabled {
-  opacity: 0.9;
-  background: var(--foreground);
-}
 .md-page .md-draft-diff {
   font: var(--type-ui-size)/1.75 var(--font-mono);
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.md-removed {
+  margin-inline-end: 0.18em;
+  border-radius: 2px;
+  text-decoration: line-through;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.md-removed,
 .md-draft-diff del {
   background: var(--status-danger-bg);
   color: var(--status-danger-fg);
@@ -2182,10 +2209,23 @@ textarea,
   color: var(--status-success-fg);
   text-decoration: none;
 }
+.md-proposed {
+  background: var(--status-success-bg);
+  border-radius: 2px;
+}
 .md-change-end {
   display: inline-block;
   height: 1em;
+  vertical-align: text-bottom;
   scroll-margin-block: 40px;
+}
+[data-proposal="streaming"] .md-change-end {
+  background: var(--link-accent, currentColor);
+  width: 2px;
+  margin-inline: -1px;
+}
+[data-proposal] .is-editor-empty::before {
+  display: none;
 }
 .md-body:has(.md-docs) {
   --minimum-gutter: clamp(184px, 20vw, 276px);

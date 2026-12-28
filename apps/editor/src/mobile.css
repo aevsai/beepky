@@ -969,8 +969,16 @@ body:has(.md-mobile .md-page[data-reading]) {
   text-align: left;
   text-decoration: underline;
 }
-.md-mobile .md-page:has(.md-accept) header {
+.md-mobile-frame:has(> .md-proposal) {
+  flex-direction: column;
+}
+.md-mobile .md-page:has([data-proposal]) > header {
   display: none;
+}
+.md-mobile-frame > .md-proposal {
+  align-self: center;
+  margin: 8px;
+  max-height: 48dvh;
 }
 /* The diagram viewer is portaled outside the writing column. */
 body:has(.md-mobile) .editor-mermaid-dialog {

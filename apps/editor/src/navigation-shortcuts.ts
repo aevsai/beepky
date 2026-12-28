@@ -88,7 +88,7 @@ function navigationShortcuts(
   let numbered: HTMLButtonElement[] = [];
   const blocked = () =>
     !!workspace.closest("[inert]") ||
-    !!workspace.querySelector(".md-accept") ||
+    !!workspace.querySelector(".md-proposal") ||
     !!document.querySelector(
       'dialog[open]:not(.md-search-dialog), [role="dialog"], :popover-open',
     );

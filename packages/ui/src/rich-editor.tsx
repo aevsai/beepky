@@ -56,8 +56,6 @@ export interface RichEditorProps {
   preserveSource?: boolean;
   /** Change only when another view has edited this file. */
   sourceRevision?: number;
-  /** Bring the block containing this Markdown offset into view in a preview. */
-  revealOffset?: number;
   /** Optional host syntax highlighter in place of StarterKit's plain code block. */
   codeBlock?: Node;
   ariaLabel?: string;
@@ -81,7 +79,6 @@ export function RichEditor({
   onChange,
   preserveSource = false,
   sourceRevision,
-  revealOffset,
   codeBlock,
   ariaLabel,
   editable = true,
@@ -227,11 +224,7 @@ export function RichEditor({
         .run();
       file.current.bind(editor.state.doc);
     }
-    if (revealOffset !== undefined && file.current) {
-      const index = file.current.blockAt(revealOffset);
-      editor.view.dom.children[index]?.scrollIntoView?.({ block: "nearest" });
-    }
-  }, [editor, editable, preserveSource, content, sourceRevision, revealOffset]);
+  }, [editor, editable, preserveSource, content, sourceRevision]);
 
   // Apply *external* content changes only. While the editor is focused the user
   // is typing, and the incoming `content` is just our own onChange echoing back

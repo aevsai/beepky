@@ -1,8 +1,10 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -20,16 +22,19 @@ import {
 } from "@beepky/ui/document-outline";
 import { mermaidNodeView } from "@beepky/ui/mermaid-code-block";
 import { csvTable, isCsv } from "@beepky/ui/csv";
-import { CsvEditor } from "@beepky/ui/csv-editor";
+import { CsvEditor, csvDocument } from "@beepky/ui/csv-editor";
+import { proposalParts, useEditorPreview } from "@beepky/ui/editor-preview";
 import {
   CodeXml,
   Ellipsis,
   Eye,
   EyeOff,
   FileDown,
+  FilePenLine,
   FileSliders,
   Folder,
   ListTree,
+  LoaderCircle,
   Maximize2,
   Minimize2,
   Pin,
@@ -223,108 +228,47 @@ type Review = {
   discard: () => void;
 };
 
-// Keep the real editor mounted underneath. Discard must restore its exact draft,
-// selection and undo history, not a document reconstructed from preview HTML.
-function DraftReview({
-  review,
+// A source mirror keeps the textarea's native undo stack and selection intact.
+function ProposalSource({
   original,
-  csv,
+  proposal,
+  diff,
 }: {
-  review: Review;
   original: string;
-  csv: boolean;
+  proposal: string;
+  diff: boolean;
 }) {
-  const { proposal, changes } = review;
-  const [diff, setDiff] = useState(false);
-  const markdown = csv ? undefined : richSource(proposal);
-  const metadataChanged =
-    markdown && markdown.metadata !== richSource(original).metadata;
-  const panel = useRef<HTMLDivElement>(null);
-  let first = 0,
-    last = 0;
-  while (first < original.length && original[first] === proposal[first])
-    first++;
-  while (
-    diff &&
-    last < Math.min(original.length, proposal.length) - first &&
-    original.at(-1 - last) === proposal.at(-1 - last)
-  )
-    last++;
-  const before = diff && original.slice(first, original.length - last);
-  const after = diff && proposal.slice(first, proposal.length - last);
-  const appended = !review.newName && first === original.length;
+  const edge = useRef<HTMLSpanElement>(null);
+  const parts = useMemo(
+    () => proposalParts(original, proposal),
+    [original, proposal],
+  );
+  const last = parts.reduce(
+    (index, part, i) => (part.added || part.removed ? i : index),
+    -1,
+  );
   useLayoutEffect(() => {
-    const area = panel.current!;
-    if (diff)
-      area
-        .querySelector(".md-change-end")
-        ?.scrollIntoView?.({ block: "nearest" });
-    else if (appended) area.scrollTop = area.scrollHeight;
-  }, [proposal, appended, diff]);
+    edge.current?.scrollIntoView?.({ block: "nearest" });
+  }, [proposal, diff]);
   return (
-    <>
-      <div className="md-sharing">
-        <span role="status">
-          {review.newName && `New file: ${review.newName} · `}
-          {review.accept
-            ? `${changes} ${changes === 1 ? "edit" : "edits"} to review`
-            : "Assistant is writing…"}
-          {metadataChanged && " · Metadata changed"}
-        </span>
-        <button onClick={() => setDiff(!diff)}>
-          {diff ? "Preview" : "Changes"}
-        </button>
-        {review.accept ? (
-          <>
-            <button onClick={review.discard}>Discard</button>
-            <button className="md-accept" onClick={review.accept}>
-              Accept
-            </button>
-          </>
-        ) : (
-          <button onClick={review.discard}>Stop preview</button>
-        )}
-      </div>
-      <div className="md-body">
-        <div
-          className="md-prose editor-document-scroll"
-          ref={panel}
-          tabIndex={0}
-          aria-label="Assistant proposal"
-          onClickCapture={(event) => {
-            if ((event.target as Element).closest("a")) event.preventDefault();
-          }}
-        >
-          {diff ? (
-            <pre className="md-draft-diff">
-              {original.slice(0, first)}
-              {before && <del>{before}</del>}
-              {after && <ins>{after}</ins>}
-              <span className="md-change-end" />
-              {original.slice(original.length - last)}
-            </pre>
-          ) : !markdown ? (
-            <CsvPreview text={proposal} />
+    <pre className="md-draft-diff">
+      {parts.map(({ added, removed, value }, i) => (
+        <Fragment key={i}>
+          {removed ? (
+            diff && <del>{value}</del>
+          ) : added ? (
+            <ins className={i === last ? "md-stream-tail" : undefined}>
+              {value}
+            </ins>
           ) : (
-            <RichEditor
-              content={markdown.content}
-              revealOffset={
-                appended || metadataChanged
-                  ? undefined
-                  : proposal
-                      .slice(markdown.metadata.length, first)
-                      .replace(/\r\n?/g, "\n").length
-              }
-              editable={false}
-              preserveSource
-              codeBlock={scripts}
-              placeholder=""
-              ariaLabel="Proposed Markdown"
-            />
+            value
           )}
-        </div>
-      </div>
-    </>
+          {i === last && (
+            <span ref={edge} className="md-change-end" aria-hidden="true" />
+          )}
+        </Fragment>
+      ))}
+    </pre>
   );
 }
 
@@ -516,9 +460,30 @@ function DocumentSession({
   const page = useRef<HTMLElement>(null);
   const [area, setArea] = useState<HTMLTextAreaElement | null>(null);
   const [prose, setProse] = useState<HTMLDivElement | null>(null);
-  const sourceMargin = source && !!notes?.scope;
+  const sourceMargin = source && !review && !!notes?.scope;
   const addSticky = useRef<(selection?: boolean) => void>(null);
   const [editor, setEditor] = useState<RichEditorInstance | null>(null);
+  const [diff, setDiff] = useState(false);
+  if (!review && diff) setDiff(false);
+  const original = review?.newName ? "" : value;
+  const proposal = review?.proposal;
+  const proposedCsv = isCsv(review?.newName ?? name);
+  const differentFormat = proposedCsv !== csv;
+  const preview = useMemo(() => {
+    if (proposal === undefined) return;
+    if (!proposedCsv) return richSource(proposal);
+    if (source || differentFormat) return;
+    const table = csvTable(proposal);
+    if (!table.error) return { content: csvDocument(table) };
+  }, [proposal, proposedCsv, source, differentFormat]);
+  const metadataChanged =
+    preview && "metadata" in preview &&
+    preview.metadata !== richSource(original).metadata;
+  const mirror = !!review && (diff || source || differentFormat || !preview);
+  useEditorPreview(
+    editor,
+    source || differentFormat ? undefined : preview?.content,
+  );
   const focus = actions?.focus ?? "";
   const writing = !csv && !source && !review ? editor : null;
   useWritingFocus(writing, focus);
@@ -530,7 +495,8 @@ function DocumentSession({
     !compact && !csv && splitMarkdownFrontmatter(value).body !== value;
   const canToggleOutline = !!contents && !zen && !(writing && focus);
   const visible =
-    !zen && !metadataOpen && (outlinePreference?.visible ?? localOutline);
+    !zen && !metadataOpen && !review &&
+    (outlinePreference?.visible ?? localOutline);
   function toggleOutline() {
     if (metadataOpen) setInspector(undefined);
     setVisible(!visible);
@@ -577,7 +543,7 @@ function DocumentSession({
     };
     const moved = () => {
       if (
-        panel.closest("[hidden]") ||
+        panel.closest("[hidden], [data-proposal]") ||
         panel.querySelector("[data-table-focus]")
       )
         return;
@@ -995,13 +961,6 @@ function DocumentSession({
           </div>
         </header>
         {notice}
-        {review && (
-          <DraftReview
-            review={review}
-            original={review.newName ? "" : value}
-            csv={review.newName ? isCsv(review.newName) : csv}
-          />
-        )}
         {!review && grid?.error && (
           <div role="status" className="md-csv-warning">
             {grid.error}. Editing the complete file in Source.
@@ -1012,12 +971,46 @@ function DocumentSession({
           data-writing-focus={(writing && focus) || undefined}
           data-source={source ? value.replace(/\r\n?/g, "\n") : undefined}
           data-margin-source={sourceMargin || undefined}
-          hidden={!!review}
-          inert={!!review}
+          data-proposal={
+            review ? (review.accept ? "ready" : "streaming") : undefined
+          }
+          role={review ? "group" : undefined}
+          aria-label={review ? "Assistant proposal" : undefined}
+          aria-busy={review ? !review.accept : undefined}
         >
+          {mirror && review && (
+            <div
+              className="md-prose editor-document-scroll"
+              tabIndex={0}
+              onClickCapture={(event) => {
+                if ((event.target as Element).closest("a")) event.preventDefault();
+              }}
+            >
+              {diff || !differentFormat ? (
+                <ProposalSource
+                  original={original}
+                  proposal={review.proposal}
+                  diff={diff}
+                />
+              ) : preview && "metadata" in preview ? (
+                <RichEditor
+                  content={preview.content}
+                  editable={false}
+                  preserveSource
+                  codeBlock={scripts}
+                  placeholder=""
+                  ariaLabel={review.newName}
+                />
+              ) : (
+                <CsvPreview text={review.proposal} />
+              )}
+            </div>
+          )}
           {source ? (
             <textarea
               ref={setArea}
+              hidden={mirror}
+              readOnly={!!review}
               autoFocus
               aria-label={
                 csv ? "CSV source" : mdx ? "MDX source" : "Markdown source"
@@ -1033,6 +1026,8 @@ function DocumentSession({
           ) : grid ? (
             <div
               ref={setProse}
+              hidden={mirror}
+              tabIndex={review ? 0 : undefined}
               className="md-prose editor-document-scroll md-csv"
             >
               <CsvEditor
@@ -1045,6 +1040,8 @@ function DocumentSession({
           ) : (
             <div
               ref={setProse}
+              hidden={mirror}
+              tabIndex={review ? 0 : undefined}
               className="md-prose editor-document-scroll"
               onKeyDownCapture={(event) => {
                 if (
@@ -1065,6 +1062,7 @@ function DocumentSession({
                 if (href == null) return;
                 event.preventDefault();
                 event.stopPropagation();
+                if (review) return;
                 const raw = link?.dataset.mdRef;
                 if (raw?.startsWith("[^")) {
                   const target = raw.endsWith(":")
@@ -1083,8 +1081,9 @@ function DocumentSession({
                 else onLink?.(href);
               }}
             >
-              {pageIcon && !review && (
+              {pageIcon && !review?.newName && (
                 <button
+                  disabled={!!review}
                   className="md-heading-icon"
                   aria-label="Change page icon"
                   title="Change page icon"
@@ -1132,7 +1131,7 @@ function DocumentSession({
             </div>
           )}
           {(!zen || compact) && navigation}
-          {!compact && !metadataOpen && !visible && canToggleOutline && (
+          {!compact && !review && !metadataOpen && !visible && canToggleOutline && (
             <button
               className="md-outline-restore"
               aria-label="Expand page outline"
@@ -1161,7 +1160,7 @@ function DocumentSession({
               />
             )}
           </div>
-          {notes && (
+          {notes && !review && (
             <Stickies
               ref={addSticky}
               tools={notes}
@@ -1175,6 +1174,40 @@ function DocumentSession({
           )}
         </div>
       </section>
+      {review && (
+        <aside
+          className="md-settings md-inspector md-island md-proposal"
+          aria-label="Assistant edits"
+        >
+          <header>
+            <h2>
+              {review.accept ? (
+                <FilePenLine aria-hidden="true" />
+              ) : (
+                <LoaderCircle aria-hidden="true" />
+              )}
+              <span role="status">
+                {review.accept
+                  ? `${review.changes} ${review.changes === 1 ? "edit" : "edits"} to review`
+                  : "Assistant is writing…"}
+              </span>
+            </h2>
+            <button onClick={() => setDiff(!diff)}>
+              {diff ? "Preview" : "Changes"}
+            </button>
+          </header>
+          {review.newName && <p>New file: {review.newName}</p>}
+          {metadataChanged && <p>Metadata changed</p>}
+          <footer>
+            <button onClick={review.discard}>
+              {review.accept ? "Discard" : "Stop preview"}
+            </button>
+            {review.accept && (
+              <button onClick={review.accept}>Accept</button>
+            )}
+          </footer>
+        </aside>
+      )}
       {metadataOpen && (
         <Metadata
           value={value}
