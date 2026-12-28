@@ -32,7 +32,37 @@ function previewText(content: Fragment) {
   return result.padEnd(content.size, "\n");
 }
 
-export function proposalParts(before: string, after: string) {
+type ProposalPart = {
+  value: string;
+  added: boolean;
+  removed: boolean;
+  rewrite?: boolean;
+};
+
+const limits = { timeout: 10, maxEditLength: 250 };
+
+function replacementParts(old: string, next: string): ProposalPart[] {
+  const words = diffWordsWithSpace(old, next, limits);
+  if (words) {
+    // A single correction stays inline. For fragmented edits, compare actual
+    // words rather than letting shared spaces and punctuation anchor a rewrite.
+    let kept = 0, removed = 0, added = 0, edits = 0;
+    for (const part of words) {
+      const size = part.value.replace(/[^\p{L}\p{N}]/gu, "").length;
+      if (part.added || part.removed) edits++;
+      if (part.added) added += size;
+      else if (part.removed) removed += size;
+      else kept += size;
+    }
+    if (edits < 4 || kept >= Math.min(removed, added)) return words;
+  }
+  return [
+    { removed: true, added: false, value: old, rewrite: true },
+    { removed: false, added: true, value: next },
+  ];
+}
+
+export function proposalParts(before: string, after: string): ProposalPart[] {
   // Don't tokenize the whole file for a streamed append or a local edit.
   let first = 0,
     last = 0;
@@ -52,22 +82,22 @@ export function proposalParts(before: string, after: string) {
   const next = after.slice(first, after.length - last);
   // Anchor unchanged paragraphs before matching words. A deletion and an
   // addition on opposite sides of a kept paragraph are separate edits.
-  const limits = { timeout: 10, maxEditLength: 250 };
   const lines = diffLines(old, next, limits) ?? [
     { removed: true, added: false, value: old },
     { removed: false, added: true, value: next },
   ];
-  const changes: (typeof lines)[number][] = [];
+  const changes: ProposalPart[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     const replacement = lines[i + 1];
     if (line.removed && replacement?.added) {
-      changes.push(
-        ...(diffWordsWithSpace(line.value, replacement.value, limits) ?? [
-          line,
-          replacement,
-        ]),
-      );
+      // Markdown list items can be adjacent lines with no blank separator.
+      const from = line.value.split(/(?<=\n)/);
+      const to = replacement.value.split(/(?<=\n)/);
+      if (from.length === to.length && from.length <= limits.maxEditLength) {
+        for (const [j, value] of from.entries())
+          changes.push(...replacementParts(value, to[j]!));
+      } else changes.push(...replacementParts(line.value, replacement.value));
       i++;
     } else changes.push(line);
   }
@@ -99,7 +129,9 @@ function proposalMarks(before: Fragment, after: Node, newText: string) {
     return marks;
   }
   let pos = 0;
-  for (const { added, removed, value } of proposalParts(oldText, newText)) {
+  const parts = proposalParts(oldText, newText);
+  for (const [index, part] of parts.entries()) {
+    const { added, removed, value, rewrite } = part;
     if (removed) {
       const text = value
         .replace(/^\n+|\n+$/g, "")
@@ -111,7 +143,8 @@ function proposalMarks(before: Fragment, after: Node, newText: string) {
       if (block) {
         const at = after.resolve(pos);
         let depth = at.depth;
-        while (depth > 1 && at.index(depth - 1) === 0) depth--;
+        // A replacement belongs inside its list item, above the new paragraph.
+        while (!rewrite && depth > 1 && at.index(depth - 1) === 0) depth--;
         if (depth && !at.parentOffset) anchor = at.before(depth);
       }
       // A widget is visual only: removed text never enters the proposed file.
@@ -134,10 +167,54 @@ function proposalMarks(before: Fragment, after: Node, newText: string) {
       continue;
     }
     const end = pos + value.length;
-    if (added) marks.push(Decoration.inline(pos, end, { class: "md-proposed" }));
+    if (added)
+      marks.push(
+        Decoration.inline(
+          pos,
+          end,
+          { class: "md-proposed" },
+          { replacement: !!parts[index - 1]?.removed },
+        ),
+      );
     pos = end;
   }
   return marks;
+}
+
+// Use the browser's actual strike timeline, including delays, rather than a
+// second timeout that can drift or outlive a cancelled preview.
+const scheduled = new WeakSet<Animation>();
+export function sequenceReview(root: Element, streaming: boolean) {
+  const strikes = root.getAnimations?.({ subtree: true }).filter(
+    (animation) => (animation as CSSAnimation).animationName === "md-strike",
+  );
+  if (!strikes?.length) return;
+  let delay = 0;
+  let pending = false;
+  const byElement = new Map(
+    strikes.map((strike) => [(strike.effect as KeyframeEffect).target, strike]),
+  );
+  const nodes = root.querySelectorAll(".md-removed > span, del, .md-proposed, ins");
+  for (const node of nodes) {
+    const strike = byElement.get(node);
+    if (strike) {
+      if (pending) delay += 160;
+      pending = false;
+      if (!scheduled.has(strike)) {
+        strike.effect!.updateTiming({ delay, fill: "backwards" });
+        scheduled.add(strike);
+      }
+      delay = Number(strike.effect!.getComputedTiming().endTime) -
+        Number(strike.currentTime ?? 0);
+    } else if (!streaming && delay > 0 && node.matches(".md-proposed, ins")) {
+      node.animate(
+        [{ opacity: 0, filter: "blur(2px)" }, { opacity: 1, filter: "blur(0)" }],
+        { duration: 160, delay, fill: "backwards" },
+      );
+      pending = true;
+    }
+  }
+  return Promise.allSettled(strikes.map((strike) => strike.finished));
 }
 
 const symbols = new Intl.Segmenter();
@@ -154,11 +231,20 @@ export function useStreamReveal() {
       before: string,
       after: string,
       paint: (edge: number, end: number, pairs: RevealPair[]) => void,
-      range?: { start: number; end: number },
+      range?: { start: number; end: number; replacements?: Decoration[] },
+      container?: Element | null,
     ) => {
       let edge = range?.start ?? 0;
       let end = range?.end ?? after.length;
-      while (edge < end && before[edge] === after[edge]) edge++;
+      const replacements = range?.replacements ?? [];
+      if (replacements.length) {
+        // Hide shared letters and punctuation with the rest of the replacement.
+        edge = Math.min(edge, replacements[0]!.from);
+        const last = replacements.at(-1)!;
+        end = Math.max(end, last.from + after.slice(last.from, last.to).trimEnd().length);
+      } else {
+        while (edge < end && before[edge] === after[edge]) edge++;
+      }
       if (!range) {
         const offset = before.length - after.length;
         while (
@@ -181,12 +267,24 @@ export function useStreamReveal() {
       const last = segments.containing(end - 1)!;
       end = last.index + last.segment.length;
       let frame: number;
+      let cancelled = false;
+      const stops = replacements
+        .map((mark) => mark.from)
+        .filter((pos) => pos > edge && pos < end);
+      function afterStrike(now: number) {
+        const strike = container && sequenceReview(container, true);
+        if (!strike) return tick(now);
+        void strike.then(() => {
+          if (!cancelled) frame = requestAnimationFrame(tick);
+        });
+      }
       function tick(now: number) {
         if (now + 1 >= due.current) {
           // Allow 1 ms of frame jitter, but don't bank time between chunks.
           due.current = (now - due.current >= step ? now : due.current) + step;
           const from = edge;
-          for (let i = 0; i < 2 && edge < end; i++)
+          const stop = stops[0] ?? end;
+          for (let i = 0; i < 2 && edge < stop; i++)
             edge += segments.containing(edge)!.segment.length;
           // Keep each pair mounted for its fade, not the whole stream.
           recent.current = recent.current.filter(
@@ -194,11 +292,22 @@ export function useStreamReveal() {
           );
           recent.current.push({ from, to: edge, time: now });
           paint(edge, end, recent.current);
+          if (stops.length && edge >= stop) {
+            stops.shift();
+            frame = requestAnimationFrame(afterStrike);
+            return;
+          }
         }
         if (edge < end) frame = requestAnimationFrame(tick);
       }
-      frame = requestAnimationFrame(tick);
-      return () => cancelAnimationFrame(frame);
+      // Mount the deletion first. Later snapshots join its existing animation.
+      if (container && end - edge > after.length - before.length)
+        paint(edge, end, []);
+      frame = requestAnimationFrame(afterStrike);
+      return () => {
+        cancelled = true;
+        cancelAnimationFrame(frame);
+      };
     },
     [],
   );
@@ -293,9 +402,21 @@ export function useEditorPreview(
     };
     // Follow the latest snapshot, not an earlier edit later in the file.
     const range = changedRange(previous, next.content);
-    if (streaming && range)
-      return reveal(previewText(previous), text, paint, range);
+    if (streaming && range) {
+      const before = previewText(previous);
+      const replacing = before !== text &&
+        range.end - range.start > text.length - before.length;
+      const replacements = replacing
+        ? marks
+            .find(range.start, range.end, (spec) => spec.replacement)
+            .sort((a, b) => a.from - b.from)
+        : [];
+      return reveal(
+        before, text, paint, { ...range, replacements }, editor.view.dom,
+      );
+    }
     const edge = range?.end ?? change?.end ?? 0;
     paint(edge, edge);
+    sequenceReview(editor.view.dom, streaming);
   }, [editor, content, streaming, reveal]);
 }

@@ -5742,6 +5742,36 @@ test("MCP reveals two whole symbols per step across snapshots and cancels queued
   expect(props.onChange).not.toHaveBeenCalled();
 });
 
+test("MCP finishes the strike before revealing the latest replacement", async () => {
+  const props = { name: "Ideas.md", value: "We want less bugs.", onChange: vi.fn() };
+  const { rerender } = render(<DocumentEditor {...props} />);
+  const surface = screen.getByLabelText("Document text");
+  let finish!: () => void;
+  const strike = {
+    animationName: "md-strike",
+    finished: new Promise<void>((resolve) => (finish = resolve)),
+    effect: {
+      get target() { return surface.querySelector("del span"); },
+      updateTiming: vi.fn(),
+      getComputedTiming: () => ({ endTime: 160 }),
+    },
+  };
+  Object.defineProperty(surface, "getAnimations", { value: () => [strike] });
+  function stream(proposal: string) {
+    const review = { proposal, changes: 0, discard: vi.fn() };
+    rerender(<DocumentEditor {...props} review={review} />);
+  }
+  stream("We want few bugs.");
+  await waitFor(() => expect(strike.effect.updateTiming).toHaveBeenCalled());
+  expect(surface.querySelector("del")?.textContent).toBe("less");
+  stream("We want fewer bugs.");
+  await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  expect(surface.querySelector(".md-proposed")).toBeNull();
+  finish();
+  await waitFor(() => expect(surface.textContent).toBe("We want lessfewer bugs."));
+  expect(strike.effect.updateTiming).toHaveBeenCalledTimes(1);
+});
+
 test("MCP keeps a removed paragraph out of the next sentence with the same opening", () => {
   const removed = `The ${"long paragraph ".repeat(16)}ends here.`;
   const kept = "The feature I wish I hadn’t built.";
@@ -5775,6 +5805,55 @@ test("MCP keeps a removed paragraph out of the next sentence with the same openi
   expect(surface.querySelector(".md-proposed")?.textContent).toBe(
     "The next paragraph.",
   );
+});
+
+test("MCP pairs rewritten bullets without interleaving their words or absorbing small edits", () => {
+  const old = [
+    "The compliment I mistook for demand. Was there a demo or conversation that sounded like a win?",
+    "Tell that scene, then explain what you now count as evidence.",
+  ];
+  const next = [
+    "The conversation I kept putting off. Think of a hard conversation with a cofounder, teammate, or customer.",
+    "What building a startup changed about my ambition. Compare what you wanted when you started with what you wanted by the end.",
+  ];
+  const list = (items: string[], day: string) =>
+    `- ${items.map((item) => item.replace(/^(.*?)\./, "**$1.**")).join("\n- ")}\n- We met on ${day}.`;
+  const value = list(old, "Monday");
+  const props = { name: "Ideas.md", value, onChange: vi.fn() };
+  const { rerender } = render(<DocumentEditor {...props} />);
+  const surface = screen.getByLabelText("Document text");
+  const review = {
+    proposal: list(next, "Friday"),
+    changes: 1,
+    discard: vi.fn(),
+    accept: vi.fn(),
+  };
+  rerender(<DocumentEditor {...props} review={review} />);
+  const bullets = surface.querySelectorAll("li");
+  expect(bullets).toHaveLength(3);
+  for (const [i, text] of old.entries()) {
+    const bullet = bullets[i];
+    expect(bullet.querySelector("del.md-removed-block")?.textContent).toBe(text);
+    expect(bullet.querySelector("p")?.textContent).toBe(next[i]);
+    expect(bullet.querySelector("strong")).toBeTruthy();
+  }
+  expect(bullets[2].querySelector("p del")?.textContent).toBe("Monday");
+  expect(
+    Array.from(
+      bullets[2].querySelectorAll(".md-proposed"),
+      (el) => el.textContent,
+    ).join(""),
+  ).toBe("Friday");
+  fireEvent.click(screen.getByText("Changes"));
+  const diff = document.querySelector(".md-draft-diff")!;
+  expect(diff.querySelectorAll("del")).toHaveLength(3);
+  expect(diff.querySelectorAll("ins")).toHaveLength(3);
+  for (const [omit, expected] of [["ins", value], ["del", review.proposal]]) {
+    const copy = diff.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll(omit).forEach((el) => el.remove());
+    expect(copy.textContent).toBe(expected);
+  }
+  expect(props.onChange).not.toHaveBeenCalled();
 });
 
 test("MCP shows deletions at their original positions without changing the draft", () => {

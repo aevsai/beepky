@@ -26,6 +26,7 @@ import { CsvEditor, csvDocument } from "@beepky/ui/csv-editor";
 import {
   proposalParts,
   type RevealPair,
+  sequenceReview,
   useEditorPreview,
   useStreamReveal,
 } from "@beepky/ui/editor-preview";
@@ -246,6 +247,7 @@ function ProposalSource({
   diff: boolean;
 }) {
   const edge = useRef<HTMLSpanElement>(null);
+  const mirror = useRef<HTMLPreElement>(null);
   const reveal = useStreamReveal();
   // Opening Changes mid-stream shouldn't replay everything written so far.
   const [{ shown, pairs }, setShown] = useState({
@@ -259,11 +261,17 @@ function ProposalSource({
       setShown({ shown: proposal, pairs: [] });
       return;
     }
-    return reveal(visible.current, proposal, (start, end, pairs) => {
-      visible.current = proposal.slice(0, start) + proposal.slice(end);
-      setShown({ shown: visible.current, pairs });
-    });
-  }, [proposal, streaming, reveal]);
+    return reveal(
+      visible.current,
+      proposal,
+      (start, end, pairs) => {
+        visible.current = proposal.slice(0, start) + proposal.slice(end);
+        setShown({ shown: visible.current, pairs });
+      },
+      undefined,
+      diff ? mirror.current : null,
+    );
+  }, [proposal, streaming, reveal, diff]);
   const parts = useMemo(
     () => proposalParts(original, shown),
     [original, shown],
@@ -273,8 +281,9 @@ function ProposalSource({
     -1,
   );
   useLayoutEffect(() => {
+    if (diff && !streaming && mirror.current) sequenceReview(mirror.current, false);
     edge.current?.scrollIntoView?.({ block: "nearest" });
-  }, [shown, diff]);
+  }, [shown, diff, streaming]);
   function insertion(start: number, end: number) {
     const nodes: ReactNode[] = [];
     for (const { from, to } of pairs) {
@@ -291,14 +300,22 @@ function ProposalSource({
   }
   let offset = 0;
   return (
-    <pre className="md-draft-diff">
-      {parts.map(({ added, removed, value }, i) => {
+    <pre className="md-draft-diff" ref={mirror}>
+      {parts.map(({ added, removed, value, rewrite }, i) => {
         const start = offset;
         if (!removed) offset += value.length;
         return (
           <Fragment key={i}>
             {removed ? (
-              diff && <del>{value}</del>
+              diff && (
+                <del
+                  className={
+                    rewrite && !value.endsWith("\n") ? "md-removed-block" : undefined
+                  }
+                >
+                  {value}
+                </del>
+              )
             ) : added ? (
               insertion(start, offset)
             ) : (
