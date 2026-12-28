@@ -92,6 +92,19 @@ import {
   type Target,
 } from "./Workspace";
 
+function dismissBackdrop({ target, clientX, clientY }: React.MouseEvent) {
+  if (!(target instanceof HTMLDialogElement) || !target.open) return;
+  // The dialog itself receives clicks on both its padding and its backdrop.
+  const { left, right, top, bottom } = target.getBoundingClientRect();
+  if (clientX >= left && clientX < right && clientY >= top && clientY < bottom)
+    return;
+  // Older WebViews lack requestClose(). Preserve Escape's cancel guards.
+  if ("requestClose" in target && typeof target.requestClose === "function")
+    target.requestClose();
+  else if (target.dispatchEvent(new Event("cancel", { cancelable: true })))
+    target.close();
+}
+
 type IncomingItem = Target | { location: Location } | { error: string };
 type NativeItem = (IncomingItem | { cancelled: true }) & {
   position?: DropPoint;
@@ -1605,6 +1618,7 @@ export function App() {
   return (
     <main
       className="md-app"
+      onClick={dismissBackdrop}
       data-desktop=""
       data-size={workspace.size}
       data-width={workspace.width}

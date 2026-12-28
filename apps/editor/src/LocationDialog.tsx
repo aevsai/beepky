@@ -115,9 +115,6 @@ export function LocationDialog({
       className="md-search-dialog md-add-location"
       aria-label="Add location"
       onCancel={close}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) close();
-      }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === "Enter" && event.metaKey) {

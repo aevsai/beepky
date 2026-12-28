@@ -311,7 +311,9 @@ export function SearchDialog({
         close();
       }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) close();
+        if (event.target !== event.currentTarget) return;
+        event.stopPropagation();
+        close();
       }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;

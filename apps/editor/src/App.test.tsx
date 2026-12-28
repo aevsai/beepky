@@ -3808,6 +3808,32 @@ async function openGitTools(name: string) {
   );
 }
 
+test("desktop backdrop clicks dismiss dialogs but respect padding and cancellation", async () => {
+  const root = { id: "film", path: "/Film" };
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ locations: [root], sidebar: true }),
+  );
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files") return [];
+    if (cmd === "git_repositories") return [[root.id, false]];
+    if (cmd === "folder_files") return { entries: [] };
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByLabelText("Location settings for Film"));
+  const settings = screen.getByRole("dialog", { name: "Film" });
+  settings.getBoundingClientRect = () => new DOMRect(100, 100, 400, 300);
+  fireEvent.click(settings, { clientX: 102, clientY: 102 });
+  expect(screen.getByRole("dialog")).toBe(settings);
+  settings.addEventListener("cancel", (event) => event.preventDefault(), {
+    once: true,
+  });
+  fireEvent.click(settings, { clientX: 50, clientY: 150 });
+  expect(screen.getByRole("dialog")).toBe(settings);
+  fireEvent.click(settings, { clientX: 50, clientY: 150 });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 test("Git history is opt-in, compares versions, filters the tree and restores only a draft", async () => {
   const root = { id: "film", path: "/Film" },
     path = "Scene.md";
