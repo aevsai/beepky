@@ -2007,6 +2007,11 @@ function LocationCard({
   );
 }
 
+type LocationDragProps = Pick<
+  React.DOMAttributes<HTMLButtonElement>,
+  "onPointerDown" | "onKeyDown"
+>;
+
 function Branch({
   root,
   path: start,
@@ -2014,9 +2019,11 @@ function Branch({
   depth = 0,
   nav,
   settings,
+  reorder,
   card,
   icon,
 }: Target & {
+  reorder?: LocationDragProps;
   card?: LocationControls;
   depth?: number;
   compactPath?: string;
@@ -2166,6 +2173,7 @@ function Branch({
       <button
         ref={row}
         data-nav-item=""
+        {...reorder}
         aria-current={book ? "location" : selected ? "page" : undefined}
         title={folder}
         aria-description={
@@ -2173,7 +2181,7 @@ function Branch({
             ? "Unsaved changes"
             : destination
               ? "New document destination"
-              : undefined
+              : reorder ? "Drag or press Alt+Up or Alt+Down to reorder" : undefined
         }
         aria-expanded={nameToggles && !nav.browse ? expanded : undefined}
         onClick={activate}
@@ -2223,7 +2231,7 @@ function Branch({
     </div>
   );
   return (
-    <div className="md-tree-node">
+    <div className="md-tree-node" data-location-id={reorder && root.id}>
       {card ? (
         <LocationCard root={root} {...card}>
           {header}
@@ -2941,6 +2949,7 @@ export function transitionLocations(change: () => void) {
 }
 
 export function Sidebar({
+  locationProps,
   recentDrafts,
   builtIn,
   locationStyleKey,
@@ -2964,6 +2973,7 @@ export function Sidebar({
   pick,
   actions,
 }: {
+  locationProps: (root: Location, index: number) => LocationDragProps | undefined;
   recentDrafts?: ReactNode[];
   builtIn?: { id: string; icon: ReactNode };
   locationStyleKey?: (location: Location) => string;
@@ -3001,11 +3011,12 @@ export function Sidebar({
       ? builtIn.icon
       : locationIcon(root, workspace.books, nav.book);
   }
-  function location(root: Workspace["locations"][number]) {
+  function location(root: Workspace["locations"][number], index: number) {
     const team = teams.find((item) => item.id === root.id);
     return (
       <Branch
         key={root.id}
+        reorder={locationProps(root, index)}
         root={{ id: root.id, path: root.path, branch: root.branch }}
         path=""
         icon={

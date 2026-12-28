@@ -9,6 +9,7 @@ import { isCsv } from "@beepky/ui/csv";
 import { SearchButton, SearchDialog, type SearchMode } from "../../editor/src/SearchDialog";
 import { pageKey } from "../../editor/src/mobile-library";
 import { useEditorActions } from "../../editor/src/navigation-shortcuts";
+import { useSidebarDrops } from "../../editor/src/file-drag";
 import { NoteCard, useStickies } from "../../editor/src/Notes";
 import {
   attachNotes,
@@ -208,6 +209,10 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
     [roots, stored.locations],
   );
   const workspace = { ...stored, locations };
+  const drops = useSidebarDrops(locations, (ordered) => {
+    const byId = new Map(roots.map((root) => [root.id, root]));
+    setRoots(ordered.map(({ id }) => byId.get(id)!));
+  });
   const [revision, refresh] = useState(0);
   const source = useMemo(() => browserLibrary(roots), [roots, revision]);
   const [navigation] = useState(() => webNavigation(guides));
@@ -640,6 +645,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
         )}
         {sidebar && (
           <Sidebar
+            locationProps={drops.locationProps}
             activeLocation={id}
             add={pickFolder}
             workspace={workspace}

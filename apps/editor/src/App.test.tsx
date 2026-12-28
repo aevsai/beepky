@@ -6981,6 +6981,52 @@ test("desktop drops keep all locations visible and in order when switching docum
   await screen.findByDisplayValue("Keep my edits");
 });
 
+test("sidebar location drops reorder whole trees without moving files or opening the overview", async () => {
+  const one = { id: "one", path: "/one", icon: "🌲" };
+  const two = { id: "two", path: "/two" };
+  const three = { id: "three", path: "/three" };
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ sidebar: true, locations: [one, two, three] }),
+  );
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files" || cmd === "git_repositories") return [];
+    if (cmd === "folder_files") return { entries: [{ path: "a.md" }] };
+  });
+  render(<App />);
+  const tree = screen.getByLabelText("Locations");
+  const source = within(tree).getByTitle("/one");
+  const child = await within(tree).findByTitle("/two/a.md");
+  const hit = vi.fn(() => child);
+  document.elementFromPoint = hit;
+  tree.setPointerCapture = vi.fn();
+  const down = { pointerId: 1, clientX: 30, clientY: 40, button: 0 };
+  const over = { ...down, clientY: 140 };
+  const saved = () => JSON.parse(localStorage.workspace).locations;
+  fireEvent.pointerDown(source, down);
+  fireEvent.pointerMove(tree, over);
+  expect(child.closest('[data-insert="after"]')).toBeTruthy();
+  expect(tree.querySelector("[data-drop]")).toBeNull();
+  fireEvent.keyDown(window, { key: "Escape" });
+  fireEvent.pointerUp(tree, over);
+  expect(tree.querySelector("[data-insert]")).toBeNull();
+  expect(saved()).toEqual([one, two, three]);
+
+  fireEvent.pointerDown(source, down);
+  fireEvent.pointerMove(tree, over);
+  await act(async () => fireEvent.pointerUp(tree, over));
+  expect(saved()).toEqual([two, one, three]);
+  expect(within(tree).getAllByLabelText(/^Location settings for /)[1].ariaLabel)
+    .toBe("Location settings for one");
+  expect(within(tree).getByTitle("/two/a.md")).toBe(child);
+  expect(screen.queryByLabelText("Location overview")).toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith("move_folder_file", expect.anything());
+  expect(invoke).not.toHaveBeenCalledWith("save_folder_file", expect.anything());
+
+  await act(async () => fireEvent.keyDown(source, { altKey: true, key: "ArrowUp" }));
+  expect(saved()).toEqual([one, two, three]);
+});
+
 test("a sidebar move keeps the dirty draft, pin and next save on the new path", async () => {
   const root = { id: "one", path: "/one" };
   const file = { root, path: "a.md" };

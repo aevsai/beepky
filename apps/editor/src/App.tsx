@@ -56,7 +56,7 @@ import {
 } from "./Versions";
 import { ShareDialog, useSharedDraft } from "./SharedDraft";
 import { useEditorActions } from "./navigation-shortcuts";
-import { inFolder, useFileDrops, type DropPoint } from "./file-drag";
+import { inFolder, useSidebarDrops, type DropPoint } from "./file-drag";
 import { useUpdater } from "./useUpdater";
 import { desktopWelcome, useWelcomeNote } from "./welcome";
 import guide from "../../../docs/editor.md?raw";
@@ -1288,7 +1288,8 @@ export function App() {
     if (team) refreshProject(team);
   }
 
-  const drops = useFileDrops(locations, (source, folder) => {
+  const drops = useSidebarDrops(locations, (locations) => update({ locations }), moveFile);
+  function moveFile(source: Target, folder: Target) {
     if (gitBlocked || pending.current) return;
     if (source.root.id !== folder.root.id) {
       incoming.current.push({ copy: source, folder });
@@ -1339,7 +1340,7 @@ export function App() {
         `Moved ${basename(source.path)} to ${folder.path || basename(folder.root.path)}`,
       );
     });
-  });
+  }
 
   // Finder and native drops can arrive while a picker or save is running.
   const [dailyRoot, setDailyRoot] = useState<Location>();
@@ -1670,6 +1671,7 @@ export function App() {
         )}
         {sidebar && (
           <Sidebar
+            locationProps={drops.locationProps}
             recentDrafts={drafts
               .flatMap((item, i) => {
                 if (item === tab) return [];

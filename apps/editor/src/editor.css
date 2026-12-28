@@ -671,6 +671,25 @@ textarea,
   white-space: nowrap;
   font-size: var(--type-meta-size);
 }
+.md-app [data-location-id] .md-location-card [data-nav-item] {
+  cursor: grab;
+}
+.md-tree-node[data-insert] {
+  position: relative;
+}
+.md-tree-node[data-insert]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: -2px;
+  height: 2px;
+  z-index: 4;
+  pointer-events: none;
+  background: var(--ring);
+}
+.md-tree-node[data-insert="after"]::after {
+  top: 100%;
+}
 .md-file-drag {
   position: fixed;
   inset: 0 auto auto 0;

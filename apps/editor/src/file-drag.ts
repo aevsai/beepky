@@ -6,7 +6,7 @@ import {
 } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { basename, fullPath, type Location, type Target } from "./Workspace";
+import { basename, fullPath, rootName, type Location, type Target } from "./Workspace";
 
 export type DropPoint = { x: number; y: number };
 
@@ -36,15 +36,16 @@ function nativePoint({ x, y }: DropPoint) {
   return { x: x / scale, y: y / scale };
 }
 
-export function useFileDrops(
+export function useSidebarDrops(
   locations: Location[],
-  move: (file: Target, folder: Target) => void,
+  reorder: (locations: Location[]) => void,
+  move?: (file: Target, folder: Target) => void,
 ) {
   const dropped = useRef<
     { point: DropPoint; folder?: Target; remaining: number }[]
   >([]);
   const drag = useRef<{
-    file: Target;
+    source: Target | Location;
     start: DropPoint;
     pointer: number;
     sidebar: HTMLElement;
@@ -61,7 +62,37 @@ export function useFileDrops(
     if (file && fullPath(inFolder(file.path, folder)) === fullPath(file)) return;
     return folder;
   });
-  const commit = useEffectEvent(move);
+  function moveLocation(id: string, to: number) {
+    const from = locations.findIndex((root) => root.id === id);
+    if (from < 0 || from === to || to < 0 || to >= locations.length) return;
+    const next = locations.slice();
+    const [location] = next.splice(from, 1);
+    next.splice(to, 0, location);
+    reorder(next);
+  }
+  const commit = useEffectEvent((file: Target, folder: Target) =>
+    move?.(file, folder),
+  );
+  const insertion = useEffectEvent((id: string, hit: Element | null, y: number) => {
+    let node = hit?.closest<HTMLElement>("[data-location-id]");
+    // Include the gaps between trees and the space below the last location.
+    if (hit?.matches(".md-locations > .md-sidebar-scroll")) {
+      const nodes = hit.querySelectorAll<HTMLElement>("[data-location-id]");
+      node = Array.from(nodes).find(
+        (row) => row.getBoundingClientRect().bottom >= y,
+      ) ?? nodes[nodes.length - 1];
+    }
+    if (!node) return;
+    const from = locations.findIndex((root) => root.id === id);
+    const index = locations.findIndex((root) => root.id === node.dataset.locationId);
+    if (from < 0 || index < 0 || index === from) return;
+    // A drop on the middle third of a name takes its place in either direction.
+    const { top, height } = node.querySelector(".md-folder")!.getBoundingClientRect();
+    const after = y > top + height * (from < index ? 1 / 3 : 2 / 3);
+    const to = index + (after ? 1 : 0) - (from < index ? 1 : 0);
+    if (from !== to) return { node, after, to };
+  });
+  const dropLocation = useEffectEvent(moveLocation);
   useEffect(() => {
     let highlighted: HTMLElement | undefined;
     let expand: number | undefined;
@@ -88,12 +119,18 @@ export function useFileDrops(
       }
       return folder;
     }
+    let marker: HTMLElement | undefined;
     let scroll = 0;
-    function hover(point: DropPoint, file?: Target) {
+    function hover(point: DropPoint, source?: Target | Location) {
       window.cancelAnimationFrame(scroll);
       const { x, y } = point;
       const hit = document.elementFromPoint(x, y);
-      highlight(folderRow(hit), file);
+      if (source && !("root" in source)) {
+        const slot = insertion(source.id, hit, y);
+        if (marker && marker !== slot?.node) delete marker.dataset.insert;
+        marker = slot?.node;
+        if (slot) slot.node.dataset.insert = slot.after ? "after" : "before";
+      } else highlight(folderRow(hit), source);
       const panel = hit?.closest<HTMLElement>(
         ".md-locations > .md-sidebar-scroll",
       );
@@ -104,12 +141,14 @@ export function useFileDrops(
         scroll = window.requestAnimationFrame(() => {
           const before = panel.scrollTop;
           panel.scrollTop += step;
-          if (panel.scrollTop !== before) hover(point, file);
+          if (panel.scrollTop !== before) hover(point, source);
         });
     }
     function clear() {
       window.cancelAnimationFrame(scroll);
       highlight();
+      if (marker) delete marker.dataset.insert;
+      marker = undefined;
       drag.current?.ghost?.remove();
       drag.current = undefined;
     }
@@ -126,17 +165,23 @@ export function useFileDrops(
         item.sidebar.setPointerCapture(item.pointer);
         item.ghost = document.createElement("div");
         item.ghost.className = "md-file-drag";
-        item.ghost.textContent = basename(item.file.path);
+        item.ghost.textContent = "root" in item.source
+          ? basename(item.source.path)
+          : rootName(item.source);
         document.body.append(item.ghost);
       }
       item.ghost.style.transform = `translate(${x + 12}px, ${y + 12}px)`;
-      if (event.type !== "pointerup") return hover({ x, y }, item.file);
-      const folder = target(
-        folderRow(document.elementFromPoint(x, y)),
-        item.file,
-      );
+      const { source } = item;
+      if (event.type !== "pointerup") return hover({ x, y }, source);
+      const hit = document.elementFromPoint(x, y);
       clear();
-      if (folder) commit(item.file, folder);
+      if ("root" in source) {
+        const folder = target(folderRow(hit), source);
+        if (folder) commit(source, folder);
+      } else {
+        const slot = insertion(source.id, hit, y);
+        if (slot) dropLocation(source.id, slot.to);
+      }
     }
     function escape(event: KeyboardEvent) {
       if (event.key === "Escape" && drag.current) clear();
@@ -186,24 +231,41 @@ export function useFileDrops(
         void off.then((unlisten) => unlisten(), console.error);
     };
   }, []);
+  function start(event: ReactPointerEvent<HTMLElement>, source: Target | Location) {
+    if (event.button !== 0 || event.pointerType === "touch" || drag.current)
+      return;
+    const sidebar = event.currentTarget.closest<HTMLElement>(".md-locations");
+    if (sidebar)
+      drag.current = {
+        source,
+        start: { x: event.clientX, y: event.clientY },
+        pointer: event.pointerId,
+        sidebar,
+      };
+  }
   return {
+    start,
     destination(point: DropPoint) {
       const drop = dropped.current[0];
       if (!drop || drop.point.x !== point.x || drop.point.y !== point.y) return;
       if (--drop.remaining === 0) dropped.current.shift();
       return drop.folder;
     },
-    start(event: ReactPointerEvent<HTMLElement>, file: Target) {
-      if (event.button !== 0 || event.pointerType === "touch" || drag.current)
-        return;
-      const sidebar = event.currentTarget.closest<HTMLElement>(".md-locations");
-      if (sidebar)
-        drag.current = {
-          file,
-          start: { x: event.clientX, y: event.clientY },
-          pointer: event.pointerId,
-          sidebar,
-        };
+    locationProps(root: Location, index: number) {
+      if (locations.length < 2) return;
+      return {
+        onPointerDown: (event: ReactPointerEvent<HTMLElement>) => start(event, root),
+        onKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
+          if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+          event.preventDefault();
+          const button = event.currentTarget;
+          moveLocation(root.id, index + (event.key === "ArrowUp" ? -1 : 1));
+          requestAnimationFrame(() => {
+            button.focus();
+            button.scrollIntoView({ block: "nearest" });
+          });
+        },
+      };
     },
   };
 }

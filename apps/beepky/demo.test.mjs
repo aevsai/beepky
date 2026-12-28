@@ -339,6 +339,11 @@ test("the homepage edits local documents, protects external changes and shares o
   await row('Résumé.md').nth(1).waitFor();
   assert.equal(await nav.getByTitle('Private folder/Notes/Résumé.md').getAttribute('aria-current'), 'page');
   assert.equal(await nav.getByTitle('Second/Notes/Résumé.md').getAttribute('aria-current'), null);
+  const firstLocation = nav.locator('.md-location-card [data-nav-item]').first();
+  await row('Private folder').dragTo(row('Second'));
+  assert.equal(await firstLocation.innerText(), 'Private folder');
+  await row('Private folder').dragTo(row('Second'));
+  assert.equal(await firstLocation.innerText(), 'Second');
   assert.equal(await source.inputValue(), '# Saved');
   await row('Location settings for Second').click();
   await button('Disconnect Second').click();
