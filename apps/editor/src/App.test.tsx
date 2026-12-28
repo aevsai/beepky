@@ -5531,8 +5531,10 @@ test("MCP streams in the open document without overwriting the draft or saving",
   );
   expect(screen.queryByText("Accept")).toBeNull();
   expect(field.readOnly).toBe(true);
-  expect(field.closest(".md-body")?.querySelector("ins")?.textContent).toBe(
-    "partial",
+  await waitFor(() =>
+    expect(field.closest(".md-body")?.querySelector("ins")?.textContent).toBe(
+      "partial",
+    ),
   );
   fireEvent.click(screen.getByText("Stop preview"));
   expect(screen.getByLabelText("Markdown source")).toBe(field);
@@ -5603,11 +5605,12 @@ test("MCP streams in the open document without overwriting the draft or saving",
   act(() => {
     editor.commands.insertContent("blocked");
   });
-  expect(editor.getText()).toBe("Ferry\n\nWait f");
-  expect(rendered.querySelector(".md-stream-tail")?.textContent).toContain("f");
+  await waitFor(() => expect(editor.getText()).toBe("Ferry\n\nWait f"));
   partial(" for **🌊**");
   call("cancel_preview", {}, "unrelated");
-  expect(rendered.querySelector("strong")?.textContent).toBe("🌊");
+  await waitFor(() =>
+    expect(rendered.querySelector("strong")?.textContent).toBe("🌊"),
+  );
   expect(rendered.querySelector(".md-change-end")).toBeTruthy();
   expect(screen.queryByText("Accept")).toBeNull();
   expect(call("current_document")).toMatchObject({
@@ -5676,6 +5679,102 @@ test("MCP streams in the open document without overwriting the draft or saving",
     }),
   );
   expect(localStorage.getItem("workspace")).not.toContain("Final");
+});
+
+test("MCP reveals two whole symbols per step across snapshots and cancels queued frames", () => {
+  const props = { name: "Trip.md", value: "Start old end", onChange: vi.fn() };
+  const { rerender } = render(<DocumentEditor {...props} />);
+  const surface = screen.getByLabelText("Document text");
+  const frames = new Map<number, FrameRequestCallback>();
+  let id = 0;
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    frames.set(++id, cb);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+  function tick(time: number) {
+    const pending = [...frames.values()];
+    frames.clear();
+    act(() => pending.forEach((frame) => frame(time)));
+    return surface.querySelector("strong")?.textContent;
+  }
+  function stream(text: string) {
+    const review = {
+      proposal: `Start **${text}** end`,
+      changes: 0,
+      discard: vi.fn(),
+    };
+    rerender(<DocumentEditor {...props} review={review} />);
+  }
+  stream("a👩🏽‍💻bcd");
+  expect(tick(0)).toBe("a👩🏽‍💻");
+  const firstPair = surface.querySelector("[data-reveal]");
+  expect(firstPair?.textContent).toBe("a👩🏽‍💻");
+  expect(surface.textContent).toMatch(/ end$/);
+  stream("a👩🏽‍💻bcdefgh");
+  expect(tick(8)).toBe("a👩🏽‍💻");
+  expect(tick(17)).toBe("a👩🏽‍💻bc");
+  expect(tick(34)).toBe("a👩🏽‍💻bcde");
+  expect(surface.querySelector("[data-reveal]")).toBe(firstPair);
+  expect(
+    Array.from(surface.querySelectorAll("[data-reveal]"), (el) => el.textContent),
+  ).toEqual(["a👩🏽‍💻", "bc", "de"]);
+  rerender(<DocumentEditor {...props} />);
+  expect(tick(51)).toBeUndefined();
+  expect(surface.textContent).toBe(props.value);
+
+  const review = {
+    proposal: "# Trip\n\n- First\n- Second\n\nLast paragraph",
+    changes: 0,
+    discard: vi.fn(),
+  };
+  rerender(<DocumentEditor {...props} review={review} />);
+  for (let time = 68; time < 600; time += 17) tick(time);
+  const { editor } = surface as HTMLElement & {
+    editor: import("@beepky/ui/rich-editor").RichEditorInstance;
+  };
+  expect(editor.state.doc.firstChild?.textContent).toBe("Trip");
+  expect(surface.querySelectorAll("li")).toHaveLength(2);
+  expect(editor.state.doc.lastChild?.textContent).toBe("Last paragraph");
+  expect(surface.querySelectorAll("[data-reveal]").length).toBeLessThanOrEqual(10);
+  rerender(<DocumentEditor {...props} review={{ ...review, accept: vi.fn() }} />);
+  expect(surface.querySelector("[data-reveal]")).toBeNull();
+  expect(props.onChange).not.toHaveBeenCalled();
+});
+
+test("MCP keeps a removed paragraph out of the next sentence with the same opening", () => {
+  const removed = `The ${"long paragraph ".repeat(16)}ends here.`;
+  const kept = "The feature I wish I hadn’t built.";
+  const props = {
+    name: "Trip.md",
+    value: `# Ideas\n\n${removed}\n\n${kept}`,
+    onChange: vi.fn(),
+  };
+  const { rerender } = render(<DocumentEditor {...props} />);
+  const surface = screen.getByLabelText("Document text");
+  const review = {
+    proposal: `# Ideas\n\n${kept}`,
+    changes: 1,
+    discard: vi.fn(),
+    accept: vi.fn(),
+  };
+  rerender(<DocumentEditor {...props} review={review} />);
+  const deletion = surface.querySelector(":scope > del.md-removed-block");
+  expect(deletion?.textContent).toBe(removed);
+  expect(deletion?.nextElementSibling?.textContent).toBe(kept);
+  expect(surface.querySelector("p")?.textContent).toBe(kept);
+  rerender(
+    <DocumentEditor
+      {...props}
+      review={{ ...review, proposal: `${review.proposal}\n\nThe next paragraph.` }}
+    />,
+  );
+  expect(surface.querySelector("del")).toBe(deletion);
+  expect(deletion?.querySelector("span")?.textContent).toBe(removed);
+  expect(surface.querySelector("p")?.textContent).toBe(kept);
+  expect(surface.querySelector(".md-proposed")?.textContent).toBe(
+    "The next paragraph.",
+  );
 });
 
 test("MCP shows deletions at their original positions without changing the draft", () => {

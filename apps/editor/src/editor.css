@@ -2267,17 +2267,6 @@ textarea,
   .md-proposal .lucide-loader-circle {
     animation: md-writing 1s linear infinite;
   }
-  /* The mask travels with the live edge, not the entire paragraph. */
-  .md-stream-tail {
-    mask-image: linear-gradient(to right, black max(50%, 100% - 6em), rgb(0 0 0 / 22%));
-    mask-size: 200% 100%;
-    mask-position: left;
-    transition: mask-position 180ms ease-out;
-  }
-  [data-proposal="streaming"] .md-stream-tail {
-    mask-position: right;
-    transition: none;
-  }
 }
 @keyframes md-writing {
   to {
@@ -2306,15 +2295,62 @@ textarea,
 }
 .md-removed {
   margin-inline-end: 0.18em;
-  border-radius: 2px;
-  text-decoration: line-through;
+  text-decoration: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.md-removed,
+.md-removed-block {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+}
+.md-removed > span,
 .md-draft-diff del {
   background: var(--status-danger-bg);
   color: var(--status-danger-fg);
+  border-radius: 2px;
+  text-decoration: line-through;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  [data-proposal] [data-reveal] {
+    animation: md-reveal 160ms linear;
+    border-radius: 0;
+  }
+  @supports (background-clip: text) {
+    .md-removed > span,
+    .md-draft-diff del {
+      animation: md-strike 250ms linear;
+    }
+  }
+}
+@keyframes md-reveal {
+  from {
+    opacity: 0.2;
+    filter: blur(2px);
+  }
+}
+/* A sliced inline background is one continuous strip across wrapped rows.
+   Draw the strike, red ink and tint together, then restore native <del>. */
+@keyframes md-strike {
+  from, to {
+    color: transparent;
+    text-decoration: none;
+    background-color: transparent;
+    background-image:
+      linear-gradient(var(--status-danger-fg) 0 0),
+      linear-gradient(var(--status-danger-fg) 0 0),
+      linear-gradient(var(--foreground) 0 0),
+      linear-gradient(var(--status-danger-bg) 0 0);
+    background-clip: border-box, text, text, border-box;
+    background-position: left 54%, left, left, left;
+    background-repeat: no-repeat;
+  }
+  from {
+    background-size: 0% 0.08em, 0% 100%, 100% 100%, 0% 100%;
+  }
+  to {
+    background-size: 100% 0.08em, 100% 100%, 100% 100%, 100% 100%;
+  }
 }
 .md-draft-diff ins {
   background: var(--status-success-bg);

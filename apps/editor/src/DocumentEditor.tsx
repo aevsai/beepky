@@ -23,7 +23,12 @@ import {
 import { mermaidNodeView } from "@beepky/ui/mermaid-code-block";
 import { csvTable, isCsv } from "@beepky/ui/csv";
 import { CsvEditor, csvDocument } from "@beepky/ui/csv-editor";
-import { proposalParts, useEditorPreview } from "@beepky/ui/editor-preview";
+import {
+  proposalParts,
+  type RevealPair,
+  useEditorPreview,
+  useStreamReveal,
+} from "@beepky/ui/editor-preview";
 import {
   CodeXml,
   Ellipsis,
@@ -232,16 +237,36 @@ type Review = {
 function ProposalSource({
   original,
   proposal,
+  streaming,
   diff,
 }: {
   original: string;
   proposal: string;
+  streaming: boolean;
   diff: boolean;
 }) {
   const edge = useRef<HTMLSpanElement>(null);
+  const reveal = useStreamReveal();
+  // Opening Changes mid-stream shouldn't replay everything written so far.
+  const [{ shown, pairs }, setShown] = useState({
+    shown: streaming && !diff ? original : proposal,
+    pairs: [] as RevealPair[],
+  });
+  const visible = useRef(shown);
+  useLayoutEffect(() => {
+    if (!streaming) {
+      visible.current = proposal;
+      setShown({ shown: proposal, pairs: [] });
+      return;
+    }
+    return reveal(visible.current, proposal, (start, end, pairs) => {
+      visible.current = proposal.slice(0, start) + proposal.slice(end);
+      setShown({ shown: visible.current, pairs });
+    });
+  }, [proposal, streaming, reveal]);
   const parts = useMemo(
-    () => proposalParts(original, proposal),
-    [original, proposal],
+    () => proposalParts(original, shown),
+    [original, shown],
   );
   const last = parts.reduce(
     (index, part, i) => (part.added || part.removed ? i : index),
@@ -249,25 +274,42 @@ function ProposalSource({
   );
   useLayoutEffect(() => {
     edge.current?.scrollIntoView?.({ block: "nearest" });
-  }, [proposal, diff]);
+  }, [shown, diff]);
+  function insertion(start: number, end: number) {
+    const nodes: ReactNode[] = [];
+    for (const { from, to } of pairs) {
+      if (from >= end || to <= start) continue;
+      if (from > start) nodes.push(shown.slice(start, from));
+      nodes.push(
+        <span key={from} data-reveal={from}>
+          {shown.slice(Math.max(start, from), Math.min(end, to))}
+        </span>,
+      );
+      start = to;
+    }
+    return <ins>{nodes}{shown.slice(start, end)}</ins>;
+  }
+  let offset = 0;
   return (
     <pre className="md-draft-diff">
-      {parts.map(({ added, removed, value }, i) => (
-        <Fragment key={i}>
-          {removed ? (
-            diff && <del>{value}</del>
-          ) : added ? (
-            <ins className={i === last ? "md-stream-tail" : undefined}>
-              {value}
-            </ins>
-          ) : (
-            value
-          )}
-          {i === last && (
-            <span ref={edge} className="md-change-end" aria-hidden="true" />
-          )}
-        </Fragment>
-      ))}
+      {parts.map(({ added, removed, value }, i) => {
+        const start = offset;
+        if (!removed) offset += value.length;
+        return (
+          <Fragment key={i}>
+            {removed ? (
+              diff && <del>{value}</del>
+            ) : added ? (
+              insertion(start, offset)
+            ) : (
+              value
+            )}
+            {i === last && (
+              <span ref={edge} className="md-change-end" aria-hidden="true" />
+            )}
+          </Fragment>
+        );
+      })}
     </pre>
   );
 }
@@ -467,6 +509,7 @@ function DocumentSession({
   if (!review && diff) setDiff(false);
   const original = review?.newName ? "" : value;
   const proposal = review?.proposal;
+  const streaming = !!review && !review.accept;
   const proposedCsv = isCsv(review?.newName ?? name);
   const differentFormat = proposedCsv !== csv;
   const preview = useMemo(() => {
@@ -483,6 +526,7 @@ function DocumentSession({
   useEditorPreview(
     editor,
     source || differentFormat ? undefined : preview?.content,
+    streaming && !mirror,
   );
   const focus = actions?.focus ?? "";
   const writing = !csv && !source && !review ? editor : null;
@@ -972,11 +1016,11 @@ function DocumentSession({
           data-source={source ? value.replace(/\r\n?/g, "\n") : undefined}
           data-margin-source={sourceMargin || undefined}
           data-proposal={
-            review ? (review.accept ? "ready" : "streaming") : undefined
+            review ? (streaming ? "streaming" : "ready") : undefined
           }
           role={review ? "group" : undefined}
           aria-label={review ? "Assistant proposal" : undefined}
-          aria-busy={review ? !review.accept : undefined}
+          aria-busy={review ? streaming : undefined}
         >
           {mirror && review && (
             <div
@@ -990,6 +1034,7 @@ function DocumentSession({
                 <ProposalSource
                   original={original}
                   proposal={review.proposal}
+                  streaming={streaming}
                   diff={diff}
                 />
               ) : preview && "metadata" in preview ? (
