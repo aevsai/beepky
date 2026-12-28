@@ -26,7 +26,6 @@ import {
   FileIcon,
   fullPath,
   LocationSettings,
-  orderedEntries,
   parentFolder,
   PageAuthor,
   SavedPageTitle,
@@ -34,12 +33,12 @@ import {
   writingStyle,
   type Workspace,
   type LibrarySource,
-  type Listing,
   type Location,
   type OpenTarget,
   type Target,
 } from "./Workspace";
 import { writingAttributes } from "./Writing";
+import type { mobileLibrary } from "./mobile-library";
 
 export function LocationStyleDialog({
   root,
@@ -344,7 +343,7 @@ export function FolderContents({
   folder: Target & { top?: number };
   current?: string;
   currentIcon?: string;
-  source: LibrarySource;
+  source: ReturnType<typeof mobileLibrary>;
   docs: boolean;
   hideEmpty: boolean;
   revision: number;
@@ -354,17 +353,18 @@ export function FolderContents({
   refresh: () => void;
 }) {
   const { root, path } = folder;
-  const [listing, setListing] = useState<Listing>();
+  const [listing, setListing] = useState(() =>
+    source.cachedList(root.id, path, docs, hideEmpty),
+  );
   const [error, setError] = useState("");
   const panel = useRef<HTMLDivElement>(null);
   const restored = useRef(false);
   useEffect(() => {
     let active = true;
     setError("");
-    source.list(root.id, path, docs, hideEmpty).then(
+    source.browse(root.id, path, docs, hideEmpty).then(
       (result) => {
-        if (active)
-          setListing({ ...result, entries: orderedEntries(result, docs) });
+        if (active) setListing(result);
       },
       (cause) => {
         if (active) setError(String(cause));
@@ -376,7 +376,11 @@ export function FolderContents({
   }, [source, root.id, path, docs, hideEmpty]);
   useLayoutEffect(() => {
     if (listing && !restored.current) {
-      panel.current!.closest(".md-go-list")!.scrollTop = folder.top ?? 0;
+      // On Back, cached rows can mount before the parent dialog calls showModal().
+      const list = panel.current!.closest(".md-go-list")!;
+      queueMicrotask(() => {
+        list.scrollTop = folder.top ?? 0;
+      });
       restored.current = true;
     }
   }, [listing, folder.top]);

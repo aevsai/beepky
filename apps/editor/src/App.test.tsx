@@ -1695,7 +1695,18 @@ test("mobile shares the documentation tree, compact folders and book resume with
   const view = renderOverview();
   const locations = () => within(screen.getByRole("dialog", { name: "Go to" }));
   fireEvent.click(await locations().findByRole("button", { name: "Notes" }));
-  await locations().findByText("empty");
+  const list = (await locations().findByText("empty")).closest(".md-go-list")!;
+  list.scrollTop = 175;
+  fireEvent.click(locations().getByTitle("Notes/shelf"));
+  await locations().findByTitle("Notes/shelf/manual");
+  expect(list.scrollTop).toBe(0);
+  fireEvent.click(locations().getByLabelText("Back to Notes"));
+  // Returning to a local folder must render its rows in the click, not a loading frame.
+  expect(locations().getByTitle("Notes/shelf")).toBeTruthy();
+  await waitFor(() => expect(list.scrollTop).toBe(175));
+  tree[""].push("new.md");
+  fireEvent.click(locations().getByText("Refresh folder"));
+  await locations().findByTitle("Notes/new.md");
   fireEvent.click(screen.getByText("Hide empty folders"));
   await locations().findByTitle("Notes/shelf/manual");
   expect(locations().queryByText("empty")).toBeNull();

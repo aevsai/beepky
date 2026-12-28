@@ -1,5 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { LibrarySource, Listing, PagePreview, Target } from "./Workspace";
+import {
+  orderedEntries,
+  type LibrarySource,
+  type Listing,
+  type PagePreview,
+  type Target,
+} from "./Workspace";
 import { hasMultipleAuthors, type Commit } from "./Versions";
 import { readPageIcon } from "./Metadata";
 
@@ -20,6 +26,10 @@ type Entry = { name: string; directory: boolean; modified?: number };
 
 // One cache per Library refresh. Only metadata and page labels, never drafts.
 export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
+  browse: LibrarySource["list"];
+  cachedList: (
+    ...args: Parameters<LibrarySource["list"]>
+  ) => Listing | undefined;
   sharedAuthors: (id: string) => Promise<boolean>;
   foldersChanged: () => Promise<boolean>;
 } {
@@ -44,8 +54,24 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
   }
   const watched = new Map<
     string,
-    { id: string; path: string[]; names: string }
+    {
+      id: string;
+      path: string[];
+      names: string;
+      view?: { docs: boolean; hideEmpty: boolean; listing: Listing };
+    }
   >();
+  // Keep the last sorted view with its local folder, under the same eviction and refresh rules.
+  function cachedList(
+    id: string,
+    path: string,
+    docs: boolean,
+    hideEmpty: boolean,
+  ) {
+    const view = watched.get(`${id}/${path}`)?.view;
+    if (view?.docs === docs && view.hideEmpty === hideEmpty)
+      return view.listing;
+  }
   const names = (entries: Entry[]) =>
     JSON.stringify(
       entries.map((entry) => (entry.directory ? "/" : "") + entry.name).sort(),
@@ -83,6 +109,16 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
   const icons = new Map<string, Promise<string | undefined>>();
   return {
     ...folders,
+    cachedList,
+    async browse(id, path, docs, hideEmpty) {
+      const cached = cachedList(id, path, docs, hideEmpty);
+      if (cached && !cached.truncated) return cached;
+      const result = await folders.list(id, path, docs, hideEmpty);
+      const listing = { ...result, entries: orderedEntries(result, docs) };
+      const folder = watched.get(`${id}/${path}`);
+      if (folder) folder.view = { docs, hideEmpty, listing };
+      return listing;
+    },
     async foldersChanged() {
       // Rotate through cached folders without making a full provider scan every tick.
       for (const [key, folder] of Array.from(watched).slice(0, 4)) {

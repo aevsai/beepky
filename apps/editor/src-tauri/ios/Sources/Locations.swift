@@ -182,6 +182,10 @@ private func accessFolder(_ root: URL, path: [String], request: Request) throws 
             guard size <= maxBytes else { throw LocationError("This file exceeds 512 KB.") }
             if request.action == .title || request.action == .icon {
                 let prefix = try handle.read(upToCount: request.prefixBytes) ?? Data()
+                // Most pages have no custom icon. Don't send their text across the bridge.
+                if request.action == .icon, prefix.range(of: Data("beepky-icon:".utf8)) == nil {
+                    return Reply(content: "")
+                }
                 return Reply(content: String(decoding: prefix, as: UTF8.self))
             }
             let data = try handle.read(upToCount: maxBytes + 1) ?? Data()
@@ -236,6 +240,7 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
 
     private var pickerCall: Invoke?
     private let queue = DispatchQueue(label: "app.beepky.locations", qos: .userInitiated)
+    private let previews = DispatchQueue(label: "app.beepky.previews", qos: .utility)
 
     private func saved() throws -> [Location] {
         guard let data = UserDefaults.standard.data(forKey: storeKey) else { return [] }
@@ -392,7 +397,10 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
             }
             return
         }
-        queue.async {
+        // A provider can block on any visible row. Keep navigation and saves out of that queue.
+        let preview = request.action == .icon || request.action == .title
+        let work = preview ? previews : queue
+        work.async {
             do {
                 var roots = try self.saved()
                 if request.action == .locations { return call.resolve(self.listing(roots)) }
@@ -429,7 +437,8 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
                     throw LocationError("Folder access was lost. Remove the location and add it again in Files.")
                 }
                 defer { url.stopAccessingSecurityScopedResource() }
-                if stale {
+                // Only the foreground queue may update the saved locations.
+                if stale && !preview {
                     roots[index].bookmark = try url.bookmarkData(options: .minimalBookmark)
                     _ = try self.store(roots)
                 }
