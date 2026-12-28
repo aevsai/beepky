@@ -53,7 +53,7 @@ A **location** is a folder you can browse and search in Beepky. Your files stay 
 
 ## 🌿 Review changes with Git
 
-If your notes are in Git, add the repository’s top-level folder as a location. Open a file from the sidebar and choose **⋯ → Version history… → View local history**. Only enable Git for repositories you trust, since Git hooks can run programs.
+If your notes are in Git, add the repository’s top-level folder as a location. Click the location name and choose **Trust Git…** to see recent document changes under **Changes**. The overview shows what’s new since your last visit. Choose **Publish changes…** to review what you’ll share before confirming. Open a file and choose **⋯ → Version history…** for that file’s history. Only enable Git for repositories you trust, since Git hooks can run programs.
 
 Compare your draft with an earlier version, or choose **Restore as draft** to try it without overwriting the file.
 
