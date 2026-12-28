@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
 import test from "node:test";
 import { chromium } from "@playwright/test";
-import { preview } from "astro";
+import { dev, preview } from "astro";
 import worker from './worker.mjs';
 
 test('downloads follow the newest stable Main release with an uploaded installer for each platform', async (t) => {
@@ -58,6 +58,16 @@ test('updater requires signed newer builds, separates Preview and only opts Main
   const preview = await (await get('darwin/aarch64', '0.1.0-preview', 'production-preview')).json();
   assert.match(preview.url, /Beepky-Preview_4\.0\.0-preview_aarch64\.app\.tar\.gz$/);
   assert.equal((await get('darwin/x86_64', '1.0.0')).status, 404);
+});
+
+test('the editor mounts with React Fast Refresh on the Astro dev server', async (t) => {
+  const server = await dev({ server: { host: '127.0.0.1', port: 0 } });
+  t.after(() => server.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(`http://127.0.0.1:${server.address.port}/`);
+  assert.ok(await page.getByLabel('Document text').isEditable({ timeout: 10000 }));
 });
 
 test('the welcome document is readable before JS and keeps its place when editing starts', async (t) => {
@@ -175,6 +185,19 @@ test("the homepage edits local documents, protects external changes and shares o
   await row('Expand Beepky').click();
   await row('Local folders').waitFor();
   await row('Documentation as code').waitFor();
+  assert.equal(await row('Features').getAttribute('title'), null);
+  assert.equal(await row('Local folders').getAttribute('title'), null);
+  await row('Local folders').locator('.md-page-icon').waitFor();
+  const labelX = name => row(name).locator('> span').evaluate(el => el.getBoundingClientRect().left);
+  assert.equal(await labelX('Local folders'), await labelX('Documentation as code'));
+  const folder = await row('Collapse Features').boundingBox();
+  assert.ok(await row('Local folders').evaluate((row, center) => {
+    const branch = row.closest('.md-branch');
+    const box = branch.getBoundingClientRect();
+    const guide = getComputedStyle(branch, '::after');
+    return guide.width === '1px' && Math.abs(parseFloat(guide.height) - box.height) < 1 &&
+      Math.abs(box.left + parseFloat(guide.left) - center) < 1;
+  }, folder.x + folder.width / 2), 'One continuous guide lines up with the folder icon');
   const sticky = page.getByRole('complementary', { name: 'GitHub sticky' });
   await sticky.waitFor();
   assert.ok(await sticky.evaluate(el => el.getBoundingClientRect().left > document.querySelector('.rich-editor').getBoundingClientRect().right));

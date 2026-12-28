@@ -1581,6 +1581,7 @@ export function PageNavigation({
 
 type Navigation = {
   source?: LibrarySource;
+  builtIn?: boolean;
   mobileRoot?: (id: string) => { name: string; account?: string } | undefined;
   browse?: (folder: Target) => void;
   createIn?: (folder: Target) => void;
@@ -1663,6 +1664,7 @@ const FileRow = memo(function FileRow({
   path,
   title,
   docs,
+  builtIn,
   source,
   current,
   currentIcon,
@@ -1671,7 +1673,7 @@ const FileRow = memo(function FileRow({
   dirty,
   actions,
 }: Target &
-  Pick<Navigation, "docs" | "current" | "currentIcon"> & {
+  Pick<Navigation, "docs" | "builtIn" | "current" | "currentIcon"> & {
     title?: string;
     source: LibrarySource;
     tree?: TeamTree;
@@ -1687,7 +1689,7 @@ const FileRow = memo(function FileRow({
       ref={active}
       aria-current={active ? "page" : undefined}
       aria-description={dirty ? "Unsaved changes" : undefined}
-      title={fullPath(target)}
+      title={builtIn ? undefined : fullPath(target)}
       onPointerDown={(event) => actions.current.nav.drag?.(event, target)}
       onClick={() =>
         actions.current.nav.open({
@@ -1697,7 +1699,7 @@ const FileRow = memo(function FileRow({
       }
     >
       <FileIcon file={target} nav={{ source, current, currentIcon }} />
-      <span title={docs ? title : undefined}>
+      <span title={docs && !builtIn ? title : undefined}>
         {docs && source.lazyTitles && !title && !csv ? (
           <SavedPageTitle file={target} source={source} />
         ) : docs ? (
@@ -1787,6 +1789,7 @@ function Directory({
               {...target}
               title={entry.title}
               docs={docs}
+              builtIn={nav.builtIn}
               source={source}
               current={selected ? current : undefined}
               currentIcon={selected ? nav.currentIcon : undefined}
@@ -1838,7 +1841,7 @@ function LocationCard({
     setAnchor(undefined);
   }, []);
   useEffect(() => {
-    if (!active || mobile) return;
+    if (!active || mobile || builtIn) return;
     const timer = window.setTimeout(() => {
       setAnchor(card.current?.getBoundingClientRect());
     }, 350);
@@ -1855,7 +1858,7 @@ function LocationCard({
       panel?.removeEventListener("scroll", dismiss);
       window.removeEventListener("resize", dismiss);
     };
-  }, [active, mobile, dismiss]);
+  }, [active, mobile, builtIn, dismiss]);
 
   function preview(target: Element) {
     if (target.closest("button[aria-label]")) dismiss();
@@ -2104,7 +2107,7 @@ function Branch({
             ? "location"
             : selected ? "page" : undefined
         }
-        title={folder}
+        title={nav.builtIn ? undefined : folder}
         aria-description={
           readme && nav.unsaved?.has(source.key({ root, path: readme }))
             ? "Unsaved changes"
@@ -2944,7 +2947,7 @@ export function Sidebar({
             ? icon(root)
             : undefined
         }
-        nav={{ ...nav, revision: revision(root.id) }}
+        nav={{ ...nav, builtIn: builtIn?.id === root.id, revision: revision(root.id) }}
         settings={() => setEditing(root)}
         card={
           (nav.overview || builtIn || nav.mobileRoot) && {
@@ -2982,7 +2985,7 @@ export function Sidebar({
             <button
               key={source.key(file)}
               data-nav-item=""
-              title={fullPath(file)}
+              title={builtIn?.id === file.root.id ? undefined : fullPath(file)}
               aria-current={
                 nav.current === source.key(file) ? "page" : undefined
               }

@@ -22,7 +22,7 @@ Suppose your branch just changed that port from `4321` to `4322`. The command co
 
 Check out the feature branch in your usual Git client. In the Beepky desktop app, choose **Locations → Add location…** and select the repository root. Opening just `docs/` would leave the root `README.md` outside your search.
 
-1. Click the book beside **Locations** to turn on **Documentation view**. This shows page titles instead of filenames. Open the quickstart and look for the section on running the site locally.
+1. Open **View options** beside **Locations** and turn on **Documentation view**. This shows page titles instead of filenames. Open the quickstart and look for the section on running the site locally.
 2. Open **Search locations**, select **Text** and search this repository for `4321`. Check the README, tutorials and troubleshooting notes. Leave historical release notes alone if they describe the old version correctly.
 3. Search for `dev:beepky` as well. A page may say “open the default Astro port” without mentioning a number. Searching only for the old port would miss it.
 

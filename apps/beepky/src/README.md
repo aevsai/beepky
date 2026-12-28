@@ -2,23 +2,25 @@
 
 # Beepky
 
-A Markdown and CSV editor for local files. Choose **File actions (…) → Open file** for a document or **+** beside **Locations** for a folder.
+Edit local Markdown and CSV files right here. Choose **File actions (⋯) → Open file** for a document or **+** beside **Locations** for a folder.
 
 ## Browse a folder like a book
 
 Open a folder of docs, blog posts or notes. Beepky uses page titles as chapter names and headings as an outline. Search across files and jump straight to a matching paragraph. Nothing gets moved or renamed.
 
+## New in Beepky 1.1.0 for desktop
+
+Click a location’s name to see its overview. Pick up a draft under **Continue working** or check **Changes** for recent saves. In a trusted Git repository, you’ll see commits there instead.
+
+On a shared branch, choose **Publish changes…** to preview edits in each document before deciding which to share. **Save** writes to disk without publishing. [What is Git?](Use%20cases/what-is-git.md)
+
 ## Styles for folders and files
 
 Try **Editorial** for essays, **Handwritten** for your journal or **Technical** for project notes. [Compare all four styles](Features/writing-styles.md) and customize them without changing your Markdown.
 
-## Review and publish with Git
-
-In the desktop app, select a paragraph to see who wrote it. Compare drafts, restore an earlier version or review changes before publishing. **Save** writes to disk. **Publish** shares commits with your team. [What is Git?](Use%20cases/what-is-git.md)
-
 ## Work with Claude, Codex or Pi
 
-Connect your assistant to a folder in the desktop app. On macOS and Linux, it can read your open draft and suggest edits. Review the changes in Beepky, accept or discard them, then decide when to save.
+Connect your assistant to a folder in the desktop app. On macOS and Linux, it can read your open draft and suggest edits. Watch the edits appear in the text, accept or discard them, then decide when to save.
 
 ## Writing and reference tools
 

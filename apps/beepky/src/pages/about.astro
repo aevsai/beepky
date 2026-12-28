@@ -6,18 +6,17 @@ import { glyph } from '../../../editor/src/page-icons';
 const questions = [
   ['Where are my notes stored?', 'In the files you open on your device. Beepky works with .md, .markdown, .mdx and .csv files. MDX opens in Source mode. You can keep using your file manager and other editors.'],
   ['Do I need an account?', 'No. Opening, editing, and saving files work offline. Connecting to GitHub or an assistant is optional.'],
-  ['Can I use Beepky with my team?', 'Yes, if your team shares a Git repository. Save a version locally, review incoming changes, and choose when to publish. It’s version history, not live co-editing.'],
+  ['Can I use Beepky with my team?', 'Yes, if you share a Git repository. Click the location name to see recent commits under Changes. You can preview edits and select documents to publish. Saving a file doesn’t share it through Git.'],
   ['Can my AI assistant read my drafts?', 'An MCP client can read saved files in the folder you connect. On macOS and Linux, it can also read the open file’s unsaved edits by default. You can pause live access from File actions. Only you can accept and save proposed changes.'],
   ['Which platforms does Beepky support?', 'Beepky runs on Apple silicon Macs. Experimental builds are available for Windows x64 and Debian-based Linux on amd64. iOS and Android are planned.'],
 ];
 ---
-<Site title="Desktop editor">
+<Site title="Desktop editor" description="Edit local Markdown and CSV files offline. Resume drafts from a folder overview, review Git changes and connect Claude, Codex or Pi on desktop.">
   <section class="intro" aria-labelledby="title">
     <h1 id="title">Beepky for <mark>desktop</mark></h1>
-    <p>Edit local Markdown and CSV files, review changes with Git and connect Claude, Codex or Pi.</p>
+    <p>Edit local Markdown and CSV files offline. Open a folder to resume a draft, see what changed and choose what to publish with Git.</p>
     <button class="key sunny" aria-haspopup="dialog" aria-controls="downloads">Download Beepky <Download size={20} aria-hidden="true"/></button>
-    <small>For macOS, Windows and Linux.</small>
-    <noscript><a href="https://github.com/aevsai/beepky/releases">Download installers from GitHub</a></noscript>
+    <small>For macOS, Windows and Linux · <a href="https://github.com/aevsai/beepky/releases/tag/editor-v1.1.0">Download 1.1.0 from GitHub</a></small>
   </section>
   <ul id="features" aria-label="Feature screenshots">
     {features.map(({ icon, title, src, alt }, index) => {

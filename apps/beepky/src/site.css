@@ -304,7 +304,7 @@ footer p {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   box-sizing: content-box;
-  aspect-ratio: 2220 / 1440;
+  aspect-ratio: 2220 / 1520;
   padding: 4%;
   border-radius: clamp(16px, 3vw, 40px);
   background: #a45e32 url('/dusk.webp') center / cover;
@@ -371,6 +371,7 @@ footer p {
   font-size: 15px;
 }
 #use-cases { margin: 32px 0 clamp(64px, 8vw, 112px); }
+.intro small a,
 #use-cases a { text-decoration: underline; text-underline-offset: 4px; }
 #use-cases a:hover { color: var(--quiet); }
 .links > :is(a, button) { line-height: 44px; }

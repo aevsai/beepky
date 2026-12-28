@@ -26,7 +26,7 @@ my-site/
     sunset.jpg
 ```
 
-Click the book next to **Locations** to turn on **Documentation view**. Instead of `first-ferry.md`, you might see “The first ferry to the island”. Beepky looks for the `title` at the top of the file or a heading that starts with `#`.
+Open **View options** beside **Locations** and turn on **Documentation view**. Instead of `first-ferry.md`, you might see “The first ferry to the island”. Beepky looks for the `title` at the top of the file or a heading that starts with `#`.
 
 Can’t remember which post had the story about the last boat? Open **Search locations**, choose **Text** and search for `last boat`. You can read a few words around each match before you open a post.
 

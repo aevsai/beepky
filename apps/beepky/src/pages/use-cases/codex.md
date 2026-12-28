@@ -47,7 +47,7 @@ In a real project, tell Codex where to check the new syntax, such as the command
 
 ## Read the diff like a reviewer
 
-Beepky shows the formatted proposal. Choose **Changes** to inspect what Codex actually changed. The two lines should now read:
+Beepky highlights proposed edits in your draft as Codex writes. Choose **Changes** in the review panel to inspect the Markdown. The two lines should now read:
 
 ```markdown
 Run `atlas export --output map.png --output-format png`.
@@ -56,7 +56,7 @@ The `--output` flag sets the destination file.
 
 Check the parts that **shouldn’t** change, too. The version 1 note must still say `--out`, the format flag should appear exactly once and your unsaved introduction should still be there. Choose **Preview** to check that the command renders as code.
 
-![A proposed edit in Beepky with removed and added words highlighted and controls to preview, discard or accept it.](../../../public/screens/review.webp)
+![Beepky highlights the change from --out to --output in two places, with Discard and Accept in the review panel.](../../../public/screens/review.webp)
 
 - **Wrong section changed?** Choose **Discard**. Your original draft, including the unsaved sentence, stays in the editor. Ask for a narrower change.
 - **Codex reports a stale revision?** The draft changed after Codex read it. Ask it to reread the current draft and reconsider the edit rather than replaying the old proposal.

@@ -755,16 +755,23 @@ textarea,
 /* Indent content, not the hit area. Keep space for labels even at minimum width. */
 .md-locations .md-branch {
   margin: 0;
-  --step: clamp(6px, 10cqw - 15px, 12px);
-  --indent: min(calc((var(--depth) + 1) * var(--step)), clamp(36px, 100cqw - 180px, 96px));
+  position: relative;
+  --parent-indent: calc(var(--depth) * 16px);
+  --indent: min(var(--parent-indent) + 16px, clamp(36px, 100cqw - 180px, 96px));
 }
-.md-locations .md-branch .md-folder,
-.md-app .md-locations .md-branch > [data-nav-item] {
+/* One guide under each folder icon. Stop when capped indentation leaves no room. */
+.md-locations .md-branch .md-branch::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset-block: 0;
+  --guide: min(var(--parent-indent) + 12px, var(--indent));
+  inset-inline-start: var(--guide);
+  width: min(1px, var(--indent) - var(--guide));
+  background: color-mix(in srgb, var(--border) 65%, transparent);
+}
+.md-locations .md-branch .md-folder {
   padding-inline-start: var(--indent);
-  background-image: linear-gradient(to right, color-mix(in srgb, var(--border) 65%, transparent) 1px, transparent 1px);
-  background-position: calc(12px + var(--indent) - var(--step)) center;
-  background-size: min(var(--indent), 1px) 100%;
-  background-repeat: no-repeat;
 }
 .md-app .md-locations .md-branch > [data-nav-item] {
   padding-inline-start: calc(var(--indent) + 4px);

@@ -18,11 +18,13 @@ Not sure? Choose **Not now**. You can still edit and save your documents. Beepky
 
 **Save** (⌘S) writes the chapter to your computer. Nobody else receives your edits through Git.
 
-**Publish** checks for newer versions and lists changed documents in the folder. Your current edit is selected first. Choose individual documents or **Select all** to see a summary and a short preview of the edits in each. If the open document hasn’t changed, use **Publish** in the sidebar. Check the destination and choose **Publish** to share, or **Cancel** to keep writing.
+After saving, choose **Publish** in the document toolbar to review your changes. To start from the whole folder, click the location name in the sidebar and choose **Publish changes…**.
+
+Beepky checks for updates and shows a preview for each changed document, even the ones you haven’t selected. In this example, the ferry time is ready to share, but the hiking itinerary is still a draft. Leave `Itinerary.csv` unchecked, verify the branch and choose **Publish** to share or **Cancel** to keep writing.
 
 ![The Publish dialog shows the ferry time changing from 7pm to 8pm in Sunset walk.md. Itinerary.csv is unchecked and will stay local.](../../../public/screens/publish.webp)
 
-Beepky saves the chapter, records a version (a **commit**) and sends it to the shared folder (a **push**). If you want to record a version without sharing it, use **Location settings (⋯) → Git tools… → Commit locally only**.
+Beepky records a version of the selected documents (a **commit**) and sends it to the shared repository (a **push**). If you want to record a version without sharing it, use **Location settings (⋯) → Git tools… → Commit locally only**.
 
 ## What will other people receive?
 
@@ -34,6 +36,6 @@ Git and GitHub are different. Git keeps the history. GitHub is one place you can
 
 ## What if someone else changed the chapter?
 
-Choose **Keep documents up to date** when you trust the folder or in **Location settings**. Beepky checks while you work and downloads newer versions when it’s safe. If you have edits of your own, it won’t replace them. You can also choose **Get latest** when a newer version is available.
+Choose **Keep documents up to date** when you trust the folder or in **Location settings**. Beepky checks while you work and downloads newer versions when it’s safe. If you have edits of your own, it won’t replace them. When updates are available, the location overview offers **Pull changes…** or **Review updates**, depending on whether your local work needs attention.
 
 In **Git tools…**, **Pull updates** brings incoming commits into your branch and can update files on your computer. Save and commit your changes first. If you both edited the same passage, Git may ask you to resolve a conflict. Review both versions, save the text you want to keep and mark the conflict resolved before finishing the merge. If you edit it again, choose **Use latest save in merge** so the correction is included.

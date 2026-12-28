@@ -52,6 +52,20 @@
 .web-editor .md-tools {
   padding-inline: 12px;
 }
+/* Keep custom icons and plain files in the same sidebar column. */
+.web-editor .md-locations [data-nav-item] > .md-page-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  font-size: 14px;
+}
+.web-editor .md-locations [data-nav-item] > .md-page-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.web-editor .md-locations [data-nav-item] > svg:first-of-type {
+  width: 18px;
+}
 .web-editor .md-path img {
   width: 18px;
   height: 18px;

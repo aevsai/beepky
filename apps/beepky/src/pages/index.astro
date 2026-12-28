@@ -6,6 +6,7 @@ import { compiledContent } from '../README.md';
 import type { Guides } from '../web-navigation';
 import Site from '../Site.astro';
 import '../../../editor/src/main.css';
+import '../../../editor/src/editor.css';
 import '../web.css';
 
 // Only render the bundled README here, never a shared or local document.
@@ -69,7 +70,8 @@ for (const { slug, icon, content } of features) {
     </div>
   </div>
   <script>
-    // Let the HTML preload scanner discover the editor without waiting for island hydration.
+    // This entry mounts React directly, so Astro's island loader never starts Fast Refresh.
+    import '@vitejs/plugin-react/preamble';
     import { createElement } from 'react';
     import { createRoot } from 'react-dom/client';
     import WebEditor from '../WebEditor';
