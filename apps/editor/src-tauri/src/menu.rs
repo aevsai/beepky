@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use tauri::menu::{
-    AboutMetadata, HELP_SUBMENU_ID, Menu, MenuEvent, MenuItem, Submenu, SubmenuBuilder,
-    WINDOW_SUBMENU_ID,
+    AboutMetadata, HELP_SUBMENU_ID, Menu, MenuBuilder, MenuEvent, MenuItem, Submenu,
+    SubmenuBuilder, WINDOW_SUBMENU_ID,
 };
 use tauri::{App, AppHandle, Emitter, Manager, State, WebviewWindow, Wry};
 
@@ -206,6 +206,11 @@ pub fn install(app: &App, bundled: bool) -> tauri::Result<()> {
 
     menu.append(
         &SubmenuBuilder::new(app, "Notes")
+            .item(&action(
+                "new-floating-note",
+                "New Floating Note",
+                crate::notes::NEW_NOTE,
+            )?)
             .item(&control("sticky", "Add Sticky", None)?)
             .item(&control("margin-note", "Add Margin Note", None)?)
             .text("editor:capture", "Quick Capture…")
@@ -240,13 +245,12 @@ pub fn install(app: &App, bundled: bool) -> tauri::Result<()> {
         .separator()
         .item(&action(
             "small-window",
-            "Toggle Small Window",
+            "Open in Small Window",
             "CmdOrCtrl+Shift+K",
         )?);
     #[cfg(target_os = "macos")]
     let window = window
         .item(&control("agent", "Ask Agent…", None)?)
-        .item(&control("choose-agent", "Choose Another Agent…", None)?)
         .separator()
         .bring_all_to_front();
     menu.append(&window.build()?)?;
@@ -260,6 +264,106 @@ pub fn install(app: &App, bundled: bool) -> tauri::Result<()> {
     app.manage(EditorMenu { items, recent });
     app.set_menu(menu)?;
     Ok(())
+}
+
+#[tauri::command]
+pub fn document_context_menu(
+    window: WebviewWindow,
+    menu: State<'_, EditorMenu>,
+    editing: bool,
+) -> tauri::Result<()> {
+    if window.label() != "main" {
+        return Ok(());
+    }
+    let mut popup = MenuBuilder::new(&window);
+    if editing {
+        popup = popup.cut().copy().paste().select_all().separator();
+    }
+    // Reuse the menu bar's live titles, selection guards and command dispatch.
+    let actions: &[&str] = if editing {
+        &[
+            "copy-markdown",
+            "margin-note",
+            "authors",
+            "sticky",
+            "stickies",
+            "table",
+        ]
+    } else {
+        &[
+            "sticky",
+            "stickies",
+            "pin",
+            "page-icon",
+            "metadata",
+            "source",
+            "history",
+        ]
+    };
+    for id in actions {
+        if let Some(item) = menu.items.get(*id)
+            && item.is_enabled()?
+        {
+            popup = popup.item(item);
+        }
+    }
+    if !editing {
+        popup = popup
+            .separator()
+            .text("editor:small-window", "Open in Small Window");
+    }
+    let popup = popup.build()?;
+    #[cfg(target_os = "macos")]
+    context_icons(&popup, &popup.items()?);
+    window.popup_menu(&popup)
+}
+
+#[cfg(target_os = "macos")]
+fn context_icons(popup: &impl tauri::menu::ContextMenu, items: &[tauri::menu::MenuItemKind<Wry>]) {
+    use objc2::{MainThreadMarker, sel};
+    use objc2_app_kit::{NSImage, NSMenu};
+    use objc2_foundation::NSString;
+
+    if MainThreadMarker::new().is_none() || !objc2::available!(macos = 11.0) {
+        return;
+    }
+    // SAFETY: We're on the main thread and the popup owns this NSMenu.
+    // Setting images here preserves native actions and leaves the menu bar alone.
+    let menu = unsafe { &*popup.inner_context().ns_menu().cast::<NSMenu>() };
+    debug_assert_eq!(items.len(), menu.numberOfItems() as usize);
+    for (command, item) in items.iter().zip(menu.itemArray().iter()) {
+        let symbol = match command.id().as_ref() {
+            "editor:copy-markdown" => "doc.plaintext",
+            "editor:margin-note" => "text.bubble",
+            "editor:authors" => "person.crop.circle",
+            "editor:sticky" => "note.text.badge.plus",
+            "editor:stickies" if item.title().to_string() == "Hide Stickies" => "eye.slash",
+            "editor:stickies" => "eye",
+            "editor:table" => "tablecells",
+            "editor:pin" if item.title().to_string() == "Unpin Document" => "pin.slash",
+            "editor:pin" => "pin",
+            "editor:page-icon" => "face.smiling",
+            "editor:metadata" => "slider.horizontal.3",
+            "editor:source" if item.title().to_string() == "Return to Editor" => {
+                "square.and.pencil"
+            }
+            "editor:source" => "chevron.left.forwardslash.chevron.right",
+            "editor:history" => "clock.arrow.circlepath",
+            "editor:small-window" => "pip.enter",
+            _ => match item.action() {
+                Some(action) if action == sel!(cut:) => "scissors",
+                Some(action) if action == sel!(copy:) => "doc.on.doc",
+                Some(action) if action == sel!(paste:) => "doc.on.clipboard",
+                Some(action) if action == sel!(selectAll:) => "rectangle.dashed",
+                _ => continue,
+            },
+        };
+        let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+            &NSString::from_str(symbol),
+            None,
+        );
+        item.setImage(image.as_deref());
+    }
 }
 
 #[tauri::command]
@@ -305,6 +409,9 @@ pub fn dispatch(app: &AppHandle, event: MenuEvent) {
     let Some(id) = event.id().as_ref().strip_prefix("editor:") else {
         return;
     };
+    if id == "new-floating-note" {
+        return crate::notes::open_shortcut(app, true);
+    }
     let focused = app
         .webview_windows()
         .into_values()

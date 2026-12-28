@@ -29,13 +29,15 @@ export function AskAgent({
   rememberedId,
   initialError,
   close,
-  arranged,
+  preferenceOnly = false,
+  onChoose,
 }: {
   icon: string;
   rememberedId?: string;
   initialError?: string;
   close: () => void;
-  arranged: (name: string, bundleId?: string | null) => void;
+  preferenceOnly?: boolean;
+  onChoose: (name: string, bundleId?: string | null) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [apps, setApps] = useState<OpenApp[]>([]);
@@ -45,6 +47,7 @@ export function AskAgent({
   const [status, setStatus] = useState<"loading" | "arranging" | "idle">(
     "loading",
   );
+  const title = preferenceOnly ? "Chat app" : "Ask agent";
   const busy = status !== "idle";
   const arranging = status === "arranging";
   const saved = apps.find((app) => app.bundleId === rememberedId);
@@ -56,7 +59,7 @@ export function AskAgent({
     try {
       const open = await invoke<OpenApp[]>("agent_apps");
       setApps(
-        open.sort(
+        (preferenceOnly ? open.filter((app) => app.bundleId) : open).sort(
           (a, b) =>
             Number(b.bundleId === rememberedId) -
               Number(a.bundleId === rememberedId) ||
@@ -83,7 +86,7 @@ export function AskAgent({
       await invoke("arrange_agent", { pid: selected.pid, name: selected.name });
       // A one-off fallback when the saved app is closed keeps the preference.
       const forget = saved && selected.bundleId && !checked;
-      arranged(
+      onChoose(
         selected.name,
         checked ? selected.bundleId : forget ? null : undefined,
       );
@@ -97,14 +100,14 @@ export function AskAgent({
     <dialog
       ref={dialog}
       className="md-settings md-inspector md-agent"
-      aria-label="Ask agent"
+      aria-label={title}
       onClose={close}
       onCancel={(event) => {
         if (arranging) event.preventDefault();
       }}
     >
       <header>
-        <h2>Ask agent</h2>
+        <h2>{title}</h2>
         <button
           aria-label="Close app picker"
           disabled={arranging}
@@ -172,27 +175,44 @@ export function AskAgent({
             : "Open Claude, Codex or another app, then refresh the list."}
         </p>
       )}
-      <p>
-        macOS requires Accessibility access. Arranging windows won’t share your
-        draft or change MCP access.
-      </p>
+      {!preferenceOnly && (
+        <p>
+          macOS requires Accessibility access. Arranging windows won’t share your
+          draft or change MCP access.
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       <footer>
-        <label title="Skip the picker next time this app is open">
-          <input
-            type="checkbox"
-            checked={checked}
-            disabled={busy || !selected?.bundleId}
-            onChange={(event) => setRemember(event.target.checked)}
-          />
-          Remember choice
-        </label>
+        {preferenceOnly ? (
+          rememberedId && (
+            <button onClick={() => onChoose("", null)}>Ask every time</button>
+          )
+        ) : (
+          <label title="Skip the picker next time this app is open">
+            <input
+              type="checkbox"
+              checked={checked}
+              disabled={busy || !selected?.bundleId}
+              onChange={(event) => setRemember(event.target.checked)}
+            />
+            Remember choice
+          </label>
+        )}
         <button onClick={close} disabled={arranging}>
           Cancel
         </button>
-        <button onClick={arrange} disabled={!selected || busy}>
-          <PanelsLeftRight /> Arrange windows
-        </button>
+        {preferenceOnly ? (
+          <button
+            disabled={!selected || busy}
+            onClick={() => onChoose(selected.name, selected.bundleId)}
+          >
+            Save choice
+          </button>
+        ) : (
+          <button onClick={arrange} disabled={!selected || busy}>
+            <PanelsLeftRight /> Arrange windows
+          </button>
+        )}
       </footer>
     </dialog>
   );

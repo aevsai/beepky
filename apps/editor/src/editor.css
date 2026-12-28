@@ -23,6 +23,33 @@ textarea,
 .md-prose :is(pre, .tableWrapper, .file-embed, [data-type="block-math"]) {
   overscroll-behavior-x: none;
 }
+#md-icon-tooltip {
+  position: fixed;
+  z-index: 1001;
+  pointer-events: none;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(280px, 100vw - 12px);
+  padding: 5px 8px;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--popover);
+  box-shadow: var(--shadow-md);
+  color: var(--popover-foreground);
+  font: 500 12px/16px var(--font-body);
+  text-align: left;
+}
+#md-icon-tooltip kbd {
+  margin-inline-start: 4px;
+  color: var(--muted-foreground);
+  font: inherit;
+  white-space: nowrap;
+}
 .md-app {
   --menu-row: 36px;
   accent-color: var(--link-accent, var(--primary));
@@ -202,7 +229,7 @@ textarea,
   gap: 4px;
   justify-content: flex-end;
 }
-.md-page header :is(.md-find, .md-actions) {
+.md-page header .md-actions {
   flex: 0 0 min(276px, 74%);
 }
 .md-app .md-page header {
@@ -219,6 +246,27 @@ textarea,
 .md-page header strong {
   flex: 1;
   text-align: center;
+}
+.md-page header .md-document-name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+.md-page header .md-document-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.md-document-name i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-inline-start: 6px;
+  background: currentColor;
+}
+.md-workspace:has(> .md-locations) .md-document-name {
+  justify-content: flex-start;
 }
 .md-workspace:has(> .md-locations) .md-page header {
   padding-left: 16px;
@@ -252,9 +300,9 @@ textarea,
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.md-path > span > svg {
-  height: 12px;
-  width: 12px;
+.md-path > span::after {
+  content: "/";
+  color: var(--text-tertiary);
 }
 .md-page header .md-path strong {
   flex: 0 0 auto;
@@ -275,21 +323,16 @@ textarea,
 .md-workspace :is(.md-tools, .md-actions) > button {
   color: var(--muted-foreground);
 }
-.md-workspace .md-actions > button[aria-expanded="true"],
-.md-workspace .md-tools > button[aria-expanded="true"],
-.md-actions:has(> :popover-open) > button[popovertarget] {
-  color: var(--foreground);
-  background: var(--selected);
+[data-desktop] .md-actions > button[aria-label] {
+  color: color-mix(in srgb, var(--foreground) 78%, var(--background));
 }
-.md-workspace .md-actions > .md-save-status:is([data-unsaved="true"], [data-git]) {
-  margin-inline: 8px 6px;
+.md-workspace .md-actions > button:is([aria-expanded="true"], [aria-pressed="true"]),
+.md-workspace .md-tools > button[aria-expanded="true"],
+.md-workspace .md-actions:has(> :popover-open) > button[popovertarget] {
+  color: var(--foreground);
+  background: var(--muted);
 }
 @media (min-width: 600px) {
-  .md-workspace
-    .md-actions
-    > :is(.md-add-sticky, .md-ask-agent, [popovertarget]) {
-    margin-inline-start: 6px;
-  }
   .md-app .md-workspace :is(.md-tools, .md-actions) > button {
     min-width: 28px;
     height: 28px;
@@ -297,6 +340,18 @@ textarea,
   .md-workspace :is(.md-tools, .md-actions) > button svg {
     width: 16px;
     height: 16px;
+  }
+  .md-app[data-desktop] .md-actions {
+    gap: 5px;
+  }
+  .md-app[data-desktop] .md-actions > button[aria-label] {
+    min-width: 30px;
+    height: 30px;
+    border-radius: 8px;
+  }
+  .md-app[data-desktop] .md-actions > button svg {
+    width: 17px;
+    height: 17px;
   }
 }
 .md-workspace .md-actions > [popover] {
@@ -330,27 +385,14 @@ textarea,
     color: var(--foreground);
   }
 }
+/* Announce saves without adding a second visual status beside Publish. */
 .md-save-status {
-  white-space: nowrap;
-  color: var(--muted-foreground);
-  font: var(--type-meta-size)/var(--type-meta-line) var(--font-body);
-}
-.md-save-status:not([data-unsaved="true"], [data-git]) {
   position: absolute;
   clip-path: inset(50%);
   width: 1px;
+  height: 1px;
+  white-space: nowrap;
   overflow: hidden;
-}
-.md-page .md-actions > .md-save {
-  background: var(--foreground);
-  color: var(--background);
-}
-.md-page .md-actions > .md-save:enabled:hover {
-  background: color-mix(in srgb, var(--foreground) 90%, var(--background));
-  color: var(--background);
-}
-.md-page .md-save:disabled {
-  opacity: 0.5;
 }
 .md-actions [popover] hr {
   margin: 4px 0;
@@ -445,6 +487,42 @@ textarea,
   color: var(--status-danger-fg);
   overflow-wrap: anywhere;
 }
+.md-app .md-toast[role="alert"] {
+  position: fixed;
+  z-index: 50;
+  right: 16px;
+  bottom: 16px;
+  max-width: min(384px, 100vw - 32px);
+  max-height: 50dvh;
+  overflow: auto;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 10px 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow-md);
+}
+.md-app .md-toast > svg {
+  margin-top: 4px;
+  width: 16px;
+  height: 16px;
+  color: var(--status-danger-fg);
+}
+.md-toast > div {
+  padding-block: 2px;
+}
+.md-app .md-toast > button {
+  flex: none;
+  color: var(--muted-foreground);
+}
+.md-app .md-toast > div button {
+  display: block;
+  margin: 6px 0 0 -6px;
+  background: var(--surface-1);
+}
 .md-locations {
   display: flex;
   flex-direction: column;
@@ -483,9 +561,6 @@ textarea,
   ::view-transition-old(locations):only-child {
     animation-direction: reverse;
     animation-timing-function: cubic-bezier(1, 0, 0.68, 0.28);
-  }
-  .md-workspace .md-locations summary svg {
-    transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
   }
 }
 @keyframes locations-slide {
@@ -613,11 +688,12 @@ textarea,
 .md-app .md-locations .md-folder button[aria-label][aria-expanded] {
   width: 24px;
 }
-.md-app .md-locations .md-location-card .md-row button[data-nav-item] {
+.md-app .md-locations .md-folder button[data-nav-item] {
   padding-inline-start: 6px;
 }
-.md-location-card .md-folder > [aria-label][aria-expanded] {
-  order: 1;
+.md-app .md-locations .md-folder:not(:has(> .md-disclosure)) button[data-nav-item] {
+  padding-inline-start: 4px;
+  gap: 10px;
 }
 .md-app
   .md-locations[data-docs="true"]
@@ -637,7 +713,7 @@ textarea,
 .md-locations .md-branch {
   margin: 0;
   --step: clamp(6px, 10cqw - 15px, 12px);
-  --indent: min(calc(var(--depth) * var(--step)), clamp(36px, 100cqw - 180px, 96px));
+  --indent: min(calc((var(--depth) + 1) * var(--step)), clamp(36px, 100cqw - 180px, 96px));
 }
 .md-locations .md-branch .md-folder,
 .md-app .md-locations .md-branch > [data-nav-item] {
@@ -648,8 +724,8 @@ textarea,
   background-repeat: no-repeat;
 }
 .md-app .md-locations .md-branch > [data-nav-item] {
-  padding-inline-start: calc(var(--indent) + 24px);
-  gap: 6px;
+  padding-inline-start: calc(var(--indent) + 4px);
+  gap: 10px;
   height: auto;
   min-height: 32px;
   padding-block: 6px;
@@ -661,16 +737,10 @@ textarea,
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.md-locations .md-branch .md-folder:not(:has(> [aria-label][aria-expanded])) {
-  padding-inline-start: calc(var(--indent) + 24px);
-}
-.md-locations .md-branch .md-folder > [data-nav-item] > svg {
+:is(.md-locations, .md-docs) :is(.md-disclosure, [data-nav-item]) > svg {
   color: var(--muted-foreground);
 }
 @container (width < 210px) {
-  .md-locations .md-branch .md-tree-icon {
-    display: none;
-  }
   .md-app .md-locations .md-branch > [data-nav-item] > span {
     -webkit-line-clamp: 3;
   }
@@ -706,6 +776,15 @@ textarea,
     z-index: 2;
   }
 }
+/* Custom art uses the same slot as the expand/collapse control. */
+.md-disclosure:not(:hover, :focus-visible) :is(.md-location-icon, .md-page-icon) + svg,
+.md-disclosure:is(:hover, :focus-visible) :is(.md-location-icon, .md-page-icon) {
+  display: none;
+}
+.md-locations .md-location-icon {
+  display: inline-flex;
+  font-style: normal;
+}
 .md-app .md-locations .md-location-icon img {
   width: 16px;
   height: 16px;
@@ -719,7 +798,7 @@ textarea,
 .md-app .md-locations .md-folder:has([aria-current]),
 .md-app
   .md-locations
-  :is(.md-branch > [aria-current="page"], [aria-pressed="true"]) {
+  :is(.md-branch > [aria-current="page"], .md-group > [data-filtered]) {
   background: linear-gradient(var(--sidebar-item-selected) 0 0), var(--sidebar);
   color: var(--sidebar-item-selected-foreground);
 }
@@ -728,17 +807,12 @@ textarea,
   color: var(--sidebar-item-selected-foreground);
 }
 .md-app .md-locations summary {
-  justify-content: space-between;
+  gap: 8px;
+  padding-inline-start: 5px;
 }
-.md-app .md-locations button[aria-expanded] > svg:last-child,
-.md-app summary svg {
-  height: 12px;
-  width: 12px;
-  color: var(--muted-foreground);
-}
-.md-app .md-locations [aria-expanded="true"] > svg:last-child,
-.md-app details[open] summary svg {
-  transform: rotate(90deg);
+.md-app .md-locations summary svg {
+  height: 15px;
+  width: 15px;
 }
 .md-app summary::-webkit-details-marker {
   display: none;
@@ -751,10 +825,23 @@ textarea,
     opacity: 0;
   }
 }
-.md-app .md-locations .md-group button {
+.md-app .md-locations .md-group > button {
   flex: none;
   justify-content: center;
   height: 24px;
+}
+.md-app #md-location-options {
+  --menu-row: 30px;
+  --menu-width: 216px;
+  --menu-space: 112px;
+  font: var(--type-ui-size)/var(--type-ui-line) var(--font-body);
+}
+#md-location-options button {
+  width: 100%;
+  padding-inline: 10px;
+}
+#md-location-options button svg {
+  margin-inline-start: auto;
 }
 .md-app .md-locations :is(.md-secondary, .md-group) svg {
   height: 14px;
@@ -911,7 +998,8 @@ textarea,
   inset: auto;
   margin: 0;
   padding: 4px;
-  width: min(292px, calc(100vw - 64px));
+  --menu-width: min(292px, 100vw - 64px);
+  width: var(--menu-width);
   max-height: min(340px, 100dvh - 150px, 70dvh - 64px);
   overflow: auto;
   color: var(--foreground);
@@ -1076,15 +1164,43 @@ textarea,
 }
 .md-find {
   padding: 2px 4px 2px 8px;
-  background: var(--surface-1);
-  border-radius: 6px;
+}
+.md-workspace .md-find {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 4px);
+  right: var(--find-right, 14px);
+  width: min(308px, 100% - var(--find-right, 14px) - 14px);
+  height: 40px;
+  gap: 0;
+  padding: 0 4px 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 17px;
+  background: var(--popover);
+  box-shadow: var(--shadow-md);
+  font-size: var(--type-body-size);
+}
+.md-workspace .md-find:focus-within {
+  border-color: color-mix(in srgb, var(--border) 80%, var(--muted-foreground));
+}
+.md-workspace .md-find button {
+  min-width: 28px;
+  height: 28px;
+  border-radius: 12px;
+}
+.md-workspace .md-find button:disabled {
+  opacity: 0.6;
+}
+.md-workspace .md-find svg {
+  width: 16px;
+  height: 16px;
 }
 .md-find [role="status"] {
   font: 500 var(--type-meta-size)/var(--type-meta-line) var(--font-body);
   font-variant-numeric: tabular-nums;
 }
-.md-find:focus-within {
-  box-shadow: inset 0 0 0 1px var(--ring);
+.md-find [role="status"]:not(:empty) {
+  margin-inline: 4px;
 }
 .md-page .md-find input:focus-visible {
   outline: none;
@@ -1344,14 +1460,6 @@ textarea,
     margin-top: 6px;
   }
 }
-@container (max-width: 720px) {
-  .md-actions > .md-ask-agent span {
-    display: none;
-  }
-}
-.md-actions:has(> .md-publish-button) > .md-ask-agent span {
-  display: none;
-}
 .md-mcp {
   margin: auto;
 }
@@ -1426,16 +1534,19 @@ textarea,
   padding: 0;
   border-radius: 16px;
   overflow: hidden;
-  background: var(--sidebar);
   box-shadow: none;
 }
 .md-workspace > .md-metadata {
+  --border: color-mix(in srgb, var(--foreground) 10%, var(--surface-2));
   position: fixed;
   top: 56px;
   right: 12px;
   z-index: 5;
 }
 @container (width >= 560px) {
+  .md-workspace:has(> .md-metadata) .md-find {
+    --find-right: 344px;
+  }
   .md-workspace:has(> .md-metadata) .md-body {
     --right-inset: max(var(--inset), 352px);
   }
@@ -1484,46 +1595,60 @@ textarea,
   color: var(--foreground);
 }
 .md-properties {
-  padding: 4px 8px;
+  padding: 8px;
   overflow: auto;
   border-block: 1px solid var(--border);
   overscroll-behavior: contain;
 }
 .md-property {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr) auto;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px;
-  padding-block: 2px;
+}
+.md-property + .md-property {
+  margin-top: 16px;
+}
+.md-property button {
+  grid-area: 1 / 2;
 }
 .md-metadata .md-property textarea,
 .md-metadata .md-property input:not([type="checkbox"]) {
   width: 100%;
-  min-height: 30px;
-  padding: 5px 6px;
   background: transparent;
   border: none;
-  font: inherit;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  resize: none;
 }
 .md-metadata .md-property input:not([type="checkbox"]) {
+  padding: 0 6px;
   text-overflow: ellipsis;
   color: var(--muted-foreground);
+  font: 500 12px/16px var(--font-body);
 }
 .md-metadata .md-property :is(input, textarea):is(:hover, :focus, :placeholder-shown) {
-  background: var(--surface-2);
+  background: var(--surface-1);
   color: var(--foreground);
 }
-.md-metadata .md-property textarea {
-  field-sizing: content;
-  max-height: 110px;
+/* The hidden copy sizes the same grid row on WebViews without field-sizing. */
+.md-property::after {
+  content: attr(data-value) " ";
+  visibility: hidden;
 }
-.md-mobile .md-metadata .md-property :is(input, textarea) {
+.md-metadata .md-property textarea,
+.md-property::after {
+  grid-area: 2 / 1 / 3 / -1;
+  padding: 2px 6px;
+  font: 14px/1.5 var(--font-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+  max-height: none;
+  overflow: hidden;
+  resize: none;
+}
+.md-mobile .md-metadata .md-property :is(input, textarea),
+.md-mobile .md-property::after {
   font-size: 16px;
   min-height: 44px;
-  padding-block: 12px;
+  padding-block: 10px;
 }
 .md-properties > textarea {
   margin-block: 4px;
@@ -1963,7 +2088,7 @@ textarea,
 .md-docs {
   position: absolute;
   top: 48px;
-  left: max(12px, var(--inset) - var(--locations-width) - 276px);
+  left: 12px;
   width: min(244px, var(--inset) - var(--locations-width) - 32px);
   max-height: calc(100% - 64px);
   color: var(--muted-foreground);
@@ -2046,7 +2171,7 @@ textarea,
   }
 }
 .md-docs h2,
-.md-body:has(.md-docs) .md-outline nav::before {
+.md-workspace .md-outline nav::before {
   display: block;
   margin: 0 0 6px;
   padding: 5px 8px;
@@ -2121,27 +2246,39 @@ textarea,
   flex: none;
   padding-inline: 6px;
 }
-.md-docs .md-row svg {
-  margin-left: auto;
+/* Keep leading icons centered on the first line of wrapped titles. */
+.md-docs [data-nav-item],
+.md-locations .md-branch > [data-nav-item],
+.md-locations[data-docs="true"] [role="group"] > [data-nav-item] {
+  > :is(svg, .md-page-icon) {
+    align-self: flex-start;
+  }
+  > svg {
+    height: 1lh;
+  }
 }
-.md-docs .md-row [aria-expanded="true"] svg {
-  transform: rotate(90deg);
+.md-docs .md-folder {
+  gap: 0;
+  align-items: flex-start;
+}
+.md-docs .md-folder button[aria-label] {
+  min-height: calc(1lh + 12px);
+}
+.md-page .md-docs .md-disclosure + button[data-nav-item] {
+  padding-inline-start: 0;
 }
 .md-page .md-docs nav button[aria-current],
-.md-page .md-body:has(.md-docs) .md-outline button[aria-current] {
+.md-workspace .md-page .md-outline button[aria-current] {
   background: var(--selected);
   color: var(--selected-foreground);
   font-weight: 500;
 }
 @media (width >= 784px) {
-  .md-body:has(.md-docs) .md-outline nav::before {
+  .md-workspace .md-outline nav::before {
     content: "On this page";
   }
-  .md-body:has(.md-docs) .md-outline button[aria-current]::before {
+  .md-workspace .md-outline button[aria-current]::before {
     display: none;
-  }
-  .md-page .md-body:has(.md-docs) .md-outline {
-    right: max(12px, var(--inset) - var(--outline-space));
   }
 }
 .md-locations + .md-page .md-body:has(.md-docs) {
@@ -2552,12 +2689,6 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
     &:has(.md-outline:not([hidden]) nav) {
       --table-right: 244px;
     }
-    .md-docs:not([data-collapsed]) {
-      left: 12px;
-    }
-    > .md-outline {
-      right: 12px;
-    }
   }
   .rich-editor {
     container-type: inline-size;
@@ -2668,7 +2799,7 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
   .md-workspace:not(:has(.md-locations)) .md-tools {
     gap: 0;
   }
-  .md-app:not([data-small="true"]) .md-workspace .md-page header {
+  .md-app .md-workspace .md-page header {
     padding-inline: 160px 8px;
   }
   .md-app .md-actions {
@@ -2679,30 +2810,14 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
   }
 }
 @media (max-width: 759px) {
-  .md-save-status {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    overflow: hidden;
-  }
   .md-app .md-page header {
     padding-left: 186px;
   }
-  .md-app[data-small="true"] .md-page header {
-    padding-left: 146px;
-  }
-  .md-page header :is(.md-find, .md-actions) {
+  .md-page header .md-actions {
     flex-basis: clamp(202px, 74%, 248px);
   }
-  .md-find {
+  .md-mobile .md-find {
     gap: 2px;
-  }
-  .md-find > svg {
-    display: none;
-  }
-  .md-app[data-small="true"]
-    :is(.md-prose:not(:has(.tableWrapper)), textarea, .md-source-match) {
-    padding-top: 20px;
   }
   .md-workspace:has(> .md-locations) .md-page {
     display: none;

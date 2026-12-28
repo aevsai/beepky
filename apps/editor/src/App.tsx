@@ -11,18 +11,12 @@ import { getVersion } from "@tauri-apps/api/app";
 import mainIcon from "../src-tauri/icons/icon.png";
 import previewIcon from "../src-tauri/icons/preview/icon.png";
 import { confirm } from "@tauri-apps/plugin-dialog";
+import { ArrowDownCircle, Note, PanelLeft, SquarePen, Table } from "@beepky/ui/icons";
 import {
-  ArrowDownCircle,
-  FolderOpen,
-  PanelLeft,
-  SquarePen,
-} from "@beepky/ui/icons";
-import {
-  ChevronDown,
+  CircleAlert,
   Plug,
-  Maximize2,
   MessageSquare,
-  Minimize2,
+  PictureInPicture2,
   PanelsLeftRight,
   Share,
   Save,
@@ -33,11 +27,13 @@ import { splitMarkdownFrontmatter } from "@beepky/ui/editor-markdown";
 import { isCsv } from "@beepky/ui/csv";
 import { AskAgent } from "./AskAgent";
 import { attachNotes } from "./Sticky";
+import { DocumentLink } from "./DocumentNote";
 import { dateKey, useStickies } from "./Notes";
 import {
   blankCsv,
   DocumentEditor,
   isMdx,
+  sourceEdit,
   type DocumentView,
 } from "./DocumentEditor";
 import { usePageIcon } from "./Metadata";
@@ -106,6 +102,8 @@ type Tab = {
   template?: { name: string; content: string };
   origin?: { beside: Target; name?: string };
   draft: string;
+  floating?: boolean;
+  noteRevision?: number;
   placeholder?: boolean;
 };
 function newTab(file?: Document, template?: Tab["template"]): Tab {
@@ -117,6 +115,7 @@ function newTab(file?: Document, template?: Tab["template"]): Tab {
     draft: file?.content ?? template?.content ?? "",
   };
 }
+const draftId = (tab: Tab) => tab.temporary.slice("draft:".length);
 function draftName(draft: string) {
   const { body } = splitMarkdownFrontmatter(draft);
   // Leave room for a numbered suffix and extension even with four-byte characters.
@@ -156,8 +155,10 @@ export function App() {
   } = useWorkspace();
   const workspaceElement = useRef<HTMLDivElement>(null);
   const { locations, recent, rememberedAgent } = workspace;
-  const [small, setSmall] = useState(false);
-  const [agentPicker, setAgentPicker] = useState<{ error?: string }>();
+  const [agentPicker, setAgentPicker] = useState<{
+    error?: string;
+    preferenceOnly?: boolean;
+  }>();
   const [agent, setAgent] = useState<string>();
   const [compactSidebar, setCompactSidebar] = useState(false);
   const [viewport, setViewport] = useState(window.innerWidth);
@@ -169,18 +170,20 @@ export function App() {
   const [browsing, setBrowsing] = useState(false);
   function showSidebar(visible: boolean) {
     if (visible && window.innerWidth < 760) setGit(undefined);
-    if (small || agent) setCompactSidebar(visible);
+    if (agent) setCompactSidebar(visible);
     else {
       setBrowsing(visible);
       update({ sidebar: visible });
     }
   }
-  function arranged(name: string, bundleId?: string | null) {
+  function agentChosen(name: string, bundleId?: string | null) {
     if (bundleId !== undefined) {
       update({ rememberedAgent: bundleId ? { name, bundleId } : null });
     }
-    setCompactSidebar(false);
-    setAgent(name);
+    if (!agentPicker?.preferenceOnly) {
+      setCompactSidebar(false);
+      setAgent(name);
+    }
     setAgentPicker(undefined);
   }
   async function askAgent() {
@@ -188,7 +191,7 @@ export function App() {
     const { name, bundleId } = rememberedAgent;
     try {
       await invoke("arrange_agent", { name, bundleId });
-      arranged(name);
+      agentChosen(name);
     } catch (error) {
       setAgentPicker({ error: String(error) });
     }
@@ -196,15 +199,6 @@ export function App() {
   async function restoreWindows() {
     await invoke("restore_windows");
     setAgent(undefined);
-  }
-  function toggleWindow() {
-    void run(async () => {
-      setAgentPicker(undefined);
-      if (agent) await restoreWindows();
-      const compact = await invoke<boolean>("toggle_small_window");
-      setCompactSidebar(false);
-      setSmall(compact);
-    });
   }
   const [settings, setSettings] = useState<"Editor" | "System">();
   const [version, setVersion] = useState("");
@@ -319,10 +313,10 @@ export function App() {
   const [session, setSession] = useState(0);
   const tab = tabs[index];
   const { file, temporary, draft, origin } = tab;
-  function patchTab(patch: Partial<Tab>) {
+  function patchTab(patch: Partial<Tab>, target = temporary) {
     setTabs((all) =>
       all.map((item) =>
-        item.temporary === temporary ? { ...item, ...patch } : item,
+        item.temporary === target ? { ...item, ...patch } : item,
       ),
     );
   }
@@ -335,9 +329,9 @@ export function App() {
   }
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
-  const incoming = useRef<(IncomingItem | { copy: Target; folder: Target })[]>(
-    [],
-  );
+  const incoming = useRef<
+    (IncomingItem | { copy: Target; folder: Target } | { note: string })[]
+  >([]);
   const [creating, setCreating] = useState<Target>();
   const [saving, setSaving] = useState(false);
   const dirty = edited(tab);
@@ -379,17 +373,23 @@ export function App() {
     });
   }, [tabs, current, session]);
   const pageIcon = usePageIcon(isCsv(name) ? "" : draft);
-  const shortcutEnabled = useRef(false);
+  const shortcuts = useRef({ captureShortcut: false, floatingShortcut: false });
   useEffect(() => {
-    const enabled = workspace.captureShortcut;
-    if (!isTauri() || (!enabled && !shortcutEnabled.current)) return;
-    shortcutEnabled.current = enabled;
-    void invoke("capture_shortcut", { enabled }).catch((cause) => {
-      if (shortcutEnabled.current !== enabled) return;
-      if (enabled) update({ captureShortcut: false });
-      setError(`Couldn’t change the quick capture shortcut. ${String(cause)}`);
-    });
-  }, [workspace.captureShortcut]);
+    if (!isTauri()) return;
+    for (const key of ["captureShortcut", "floatingShortcut"] as const) {
+      const enabled = workspace[key];
+      if (shortcuts.current[key] === enabled) continue;
+      shortcuts.current[key] = enabled;
+      const floating = key === "floatingShortcut";
+      void invoke("note_shortcut", { enabled, floating }).catch((cause) => {
+        if (shortcuts.current[key] !== enabled) return;
+        shortcuts.current[key] = !enabled;
+        update({ [key]: !enabled });
+        const name = floating ? "floating note" : "quick capture";
+        setError(`Couldn’t change the ${name} shortcut. ${String(cause)}`);
+      });
+    }
+  }, [workspace.captureShortcut, workspace.floatingShortcut]);
 
   const saveName = name === "Untitled" ? "Untitled.md" : name;
   const draftFolder = tab.folder && locations.some((root) => root.id === tab.folder?.root.id)
@@ -673,15 +673,6 @@ export function App() {
     offerTrust();
   }, [id, repository, trusted, git]);
   const change = project?.changes.find((c) => c.path === documentPath);
-  const showPublish = !!(
-    project?.supported &&
-    !project.busy &&
-    !project.behind &&
-    !saving &&
-    !reviewing &&
-    !error &&
-    (dirty || (change && canCommitDocument(change)))
-  );
   const checked = activeTeam?.checked;
   const synced =
     !dirty &&
@@ -724,15 +715,25 @@ export function App() {
     () => team && teamTree(team, changedPath),
     [team, changedPath],
   );
+  const outgoing =
+    documentPath && tree?.changed.get(documentPath) === "Not yet published";
+  const canPublish = !!(
+    project?.supported &&
+    project.origin &&
+    !project.busy &&
+    !project.behind &&
+    !saving &&
+    !reviewing &&
+    !error &&
+    (dirty || (change ? canCommitDocument(change) : outgoing))
+  );
+  // The native Publish command can also review a draft before saving it.
+  const showPublish = !dirty && canPublish;
   const gitStatus =
     synced && published?.file === file && published?.project === project
       ? "Published"
       : project &&
-          (change ||
-            !project.tip ||
-            justSaved === current ||
-            (documentPath &&
-              tree?.changed.get(documentPath) === "Not yet published"))
+          (change || !project.tip || justSaved === current || outgoing)
         ? "Saved locally"
         : undefined;
   function history(selection?: string) {
@@ -756,7 +757,7 @@ export function App() {
   const both = viewport >= 720 + 2 * (rail + 224);
   const sidebar =
     !(git && viewport < 760) &&
-    (small || agent
+    (agent
       ? compactSidebar
       : workspace.sidebar && (!book || both || browsing));
 
@@ -822,8 +823,21 @@ export function App() {
     setSession((value) => value + 1);
   }
 
+  function floatDocument() {
+    if (pending.current || reviewing) return;
+    if (typeof BroadcastChannel === "undefined")
+      return setError("This system doesn’t support syncing a floating document.");
+    patchTab({ floating: true });
+    void invoke("open_document_note", { id: draftId(tab) }).catch((cause) => {
+      if (!tab.floating) patchTab({ floating: false });
+      setError(String(cause));
+    });
+  }
+
   function retainedTabs() {
-    return tabs.length === 1 && tab.placeholder && !dirty ? [] : tabs;
+    return tabs.length === 1 && tab.placeholder && !dirty && !tab.floating
+      ? []
+      : tabs;
   }
 
   function addTab(next: Tab) {
@@ -1304,7 +1318,22 @@ export function App() {
         locations.find((item) => item.id === workspace.dailyLocation),
       );
     if (!incoming.current.length && !restored.length) return;
-    const items = incoming.current.splice(0);
+    // A note opens its own draft. Finish each tab change before the next batch.
+    const first = incoming.current[0];
+    if (first && "note" in first) {
+      incoming.current.shift();
+      void run(async () => {
+        if (!(await canLeave([]))) return;
+        setSettings(undefined);
+        startDraft(false, undefined, first.note);
+      });
+      return;
+    }
+    const nextNote = incoming.current.findIndex((item) => "note" in item);
+    const items = incoming.current.splice(
+      0,
+      nextNote < 0 ? incoming.current.length : nextNote,
+    );
     void run(async () => {
       const folders = items.flatMap((item) =>
         "location" in item ? [item.location] : [],
@@ -1362,15 +1391,8 @@ export function App() {
         !reviewing && [pinned ? "Unpin Document" : "Pin Document", pin],
       reload: !reviewing && reload,
       history: repository && !reviewing && (() => history()),
-      publish: showPublish && projectFile && (() => sync(projectFile.root)),
-      agent: mac &&
-        !small && [agent ? "Restore Windows" : "Ask Agent…", arrange],
-      "choose-agent":
-        mac &&
-        !small &&
-        !agent &&
-        !!rememberedAgent &&
-        (() => setAgentPicker({})),
+      publish: canPublish && projectFile && (() => sync(projectFile.root)),
+      agent: mac && [agent ? "Restore Windows" : "Ask Agent…", arrange],
       "share-draft": shareable &&
         !reviewing && [
           live
@@ -1399,6 +1421,20 @@ export function App() {
   useEditorActions(
     workspaceElement,
     (action) => {
+      if (action.startsWith("unfloat:")) {
+        patchTab({ floating: false }, action.slice("unfloat:".length));
+        return;
+      }
+      if (action.startsWith("draft:")) {
+        const next = tabs.findIndex((item) => item.temporary === action);
+        if (next >= 0) selectTab(next);
+        return;
+      }
+      if (action.startsWith("note:")) {
+        incoming.current.push({ note: action.slice(5) });
+        openIncoming();
+        return;
+      }
       if (gitBlocked && action !== "incoming") return;
       if (creating && action !== "incoming" && action !== "quit") return;
       const command = commands.get(action);
@@ -1411,6 +1447,7 @@ export function App() {
         if (target) void run(() => open(target));
         return;
       }
+      if (action === "small-window") return floatDocument();
       if (git && action !== "incoming" && action !== "sidebar")
         setGit(undefined);
       if (action === "incoming") {
@@ -1446,7 +1483,6 @@ export function App() {
       if (action === "settings" || action === "check-updates")
         setSettings(action === "check-updates" ? "System" : "Editor");
       if (action === "check-updates") void updater.perform("check");
-      if (action === "small-window") toggleWindow();
       if (action === "sidebar") showSidebar(!sidebar);
       if (action === "standard") update({ size: "Standard" });
       if (action === "mcp") setMcp(true);
@@ -1502,48 +1538,41 @@ export function App() {
       {(sidebar || viewport < 760) && <span>{updateLabel}</span>}
     </button>
   );
-  const narrow = viewport < 600;
-  const searchButton = (
-    <SearchButton
-      onClick={() => setSearch("search")}
-      label={!sidebar && narrow}
-    />
-  );
-  const agentActions = mac && !small && (
-    <>
-      <button
-        className="md-ask-agent"
-        aria-label={agent ? "Restore windows" : "Ask agent"}
-        aria-haspopup={agent || rememberedAgent ? undefined : "dialog"}
-        title={
-          agent
-            ? `Restore Beepky and ${agent}`
-            : rememberedAgent
-              ? `Arrange Beepky and ${rememberedAgent.name}`
-              : "Ask agent"
-        }
-        onClick={arrange}
-      >
-        {agent ? <PanelsLeftRight /> : <MessageSquare />}
-        <span>{agent ? "Restore windows" : "Ask agent"}</span>
-      </button>
-      {!agent && rememberedAgent && (
-        <button
-          aria-label="Choose another agent"
-          title="Choose another agent"
-          aria-haspopup="dialog"
-          onClick={() => setAgentPicker({})}
-        >
-          <ChevronDown />
-          {narrow && <span>Choose another agent</span>}
-        </button>
+  const documentName = (
+    <strong
+      className="md-document-name"
+      aria-current={location ? "page" : undefined}
+      title={current ?? name}
+      data-tauri-drag-region
+    >
+      <span data-tauri-drag-region>{name}</span>
+      {dirty && (
+        <i role="img" aria-label="Unsaved changes" title="Unsaved changes" />
       )}
-    </>
+    </strong>
+  );
+  const narrow = viewport < 600;
+  const agentAction = mac && (
+    <button
+      aria-label={agent ? "Restore windows" : "Ask agent"}
+      aria-haspopup={agent || rememberedAgent ? undefined : "dialog"}
+      title={
+        agent
+          ? `Restore Beepky and ${agent}`
+          : rememberedAgent
+            ? `Arrange Beepky and ${rememberedAgent.name}`
+            : "Ask agent"
+      }
+      onClick={arrange}
+    >
+      {agent ? <PanelsLeftRight /> : <MessageSquare />}
+      {narrow && <span>{agent ? "Restore windows" : "Ask agent"}</span>}
+    </button>
   );
   return (
     <main
       className="md-app"
-      data-small={small}
+      data-desktop=""
       data-size={workspace.size}
       data-width={workspace.width}
       {...writingAttributes(writing, pageIcon)}
@@ -1568,40 +1597,19 @@ export function App() {
             <PanelLeft />
           </button>
           {!sidebar && viewport >= 760 && updateButton}
-          {sidebar && searchButton}
-          {small ? (
-            <button
-              aria-label="Return to full window"
-              title="Return to full window (⇧⌘K)"
-              aria-keyshortcuts="Shift+Meta+K"
-              onClick={toggleWindow}
-            >
-              <Maximize2 />
-            </button>
-          ) : (
-            <button
-              aria-label="New document"
-              title={
-                destination
-                  ? `New document in ${destination.path || destination.root.path} (⌘N)`
-                  : "New document (⌘N)"
-              }
-              aria-keyshortcuts="Meta+N"
-              onClick={() => newDocument()}
-            >
-              <SquarePen />
-            </button>
-          )}
-          {!sidebar && !small && (
-            <button
-              aria-label="Open file"
-              title="Open file (⌘O)"
-              aria-keyshortcuts="Meta+O"
-              onClick={pick}
-            >
-              <FolderOpen />
-            </button>
-          )}
+          <SearchButton onClick={() => setSearch("search")} />
+          <button
+            aria-label="New document"
+            title={
+              destination
+                ? `New document in ${destination.path || destination.root.path} (⌘N)`
+                : "New document (⌘N)"
+            }
+            aria-keyshortcuts="Meta+N"
+            onClick={() => newDocument()}
+          >
+            <SquarePen />
+          </button>
         </div>
         {sidebar && viewport >= 760 && (
           <SidebarDivider
@@ -1631,6 +1639,7 @@ export function App() {
                     }
                     onClick={() => selectTab(tabs.indexOf(item))}
                   >
+                    {isCsv(label) ? <Table /> : <Note />}
                     <span>{label}</span>
                     <small>
                       {drafts.length > 1 ? `Draft ${i + 1}` : "Draft"}
@@ -1691,10 +1700,37 @@ export function App() {
             remove={(root) => void run(() => disconnect(root))}
           />
         )}
+        {tabs.map(
+          (item) =>
+            item.floating && (
+              <DocumentLink
+                key={item.temporary}
+                id={draftId(item)}
+                draft={item.draft}
+                markdown={!isCsv(tabName(item)) && !isMdx(tabName(item))}
+                revision={item.noteRevision}
+                locked={busy || (item === tab && reviewing)}
+                edit={(text) => {
+                  if (pending.current && !saving) return false;
+                  if (item === tab) sharing.edited();
+                  patchTab(
+                    {
+                      draft: sourceEdit(item.draft, text),
+                      noteRevision: (item.noteRevision ?? 0) + 1,
+                      placeholder: false,
+                    },
+                    item.temporary,
+                  );
+                  return true;
+                }}
+              />
+            ),
+        )}
         <DesktopMenu value={reviewing ? null : commands}>
           <FileImageLoader.Provider value={loadImage}>
             <DocumentEditor
               session={session}
+              noteRevision={tab.noteRevision}
               view={tab.view}
               pageIcon={pageIcon}
               position={file && readingPosition(file)}
@@ -1706,7 +1742,6 @@ export function App() {
               }}
               name={name}
               newCsv={newCsv}
-              title={current}
               breadcrumbs={
                 !file && !draftTarget && !dirty && !newCsv ? (
                   <strong data-tauri-drag-region>
@@ -1719,19 +1754,20 @@ export function App() {
                     />
                     {name}
                   </strong>
+                ) : breadcrumb && location ? (
+                  <Breadcrumbs
+                    target={breadcrumb}
+                    icon={locationIcon(location, workspace.books, book)}
+                    reveal={(folder) => {
+                      setReveal(folder);
+                      selectFolder(folder);
+                      showSidebar(true);
+                    }}
+                  >
+                    {documentName}
+                  </Breadcrumbs>
                 ) : (
-                  breadcrumb &&
-                  location && (
-                    <Breadcrumbs
-                      target={breadcrumb}
-                      icon={locationIcon(location, workspace.books, book)}
-                      reveal={(folder) => {
-                        setReveal(folder);
-                        selectFolder(folder);
-                        showSidebar(true);
-                      }}
-                    />
-                  )
+                  documentName
                 )
               }
               navigation={
@@ -1790,30 +1826,22 @@ export function App() {
                     }
                   : undefined
               }
-              notice={
-                error &&
-                !creating && (
-                  <div role="alert">
-                    {error}
-                    {file && (
-                      <button onClick={() => void run(() => open(file, true))}>
-                        Reload from disk…
-                      </button>
-                    )}
-                    <button onClick={clearErrors}>Dismiss</button>
-                  </div>
+              publishAction={
+                showPublish && projectFile && (
+                  <button
+                    className="md-publish-button"
+                    aria-haspopup="dialog"
+                    title="See what will be shared before publishing"
+                    onClick={() => sync(projectFile.root)}
+                  >
+                    Publish
+                  </button>
                 )
               }
-              searchAction={!sidebar && searchButton}
               saveActions={
                 <>
-                  {!narrow && agentActions}
-                  <span
-                    className="md-save-status"
-                    aria-live="polite"
-                    data-unsaved={dirty && !saving}
-                    data-git={!dirty && !saving ? gitStatus : undefined}
-                  >
+                  {!narrow && agentAction}
+                  <span className="md-save-status" aria-live="polite">
                     {saving
                       ? ""
                       : dirty
@@ -1822,27 +1850,14 @@ export function App() {
                           ? (gitStatus ?? "Saved")
                           : ""}
                   </span>
-                  {showPublish && projectFile && (
-                    <button
-                      className="md-publish-button"
-                      aria-haspopup="dialog"
-                      title="See what will be shared before publishing"
-                      onClick={() => sync(projectFile.root)}
-                    >
-                      Publish
-                    </button>
-                  )}
-                  {!showPublish && (dirty || saving) && (
-                    <button
-                      className="md-save"
-                      disabled={saving}
-                      title="Save (⌘S)"
-                      aria-keyshortcuts="Meta+S"
-                      onClick={() => void run(save, true)}
-                    >
-                      {saving ? "Saving…" : "Save"}
-                    </button>
-                  )}
+                  <button
+                    aria-label="Open in small window"
+                    title="Open in small window (⇧⌘K)"
+                    aria-keyshortcuts="Shift+Meta+K"
+                    onClick={floatDocument}
+                  >
+                    <PictureInPicture2 />
+                  </button>
                 </>
               }
               actions={{
@@ -1856,13 +1871,16 @@ export function App() {
                   }),
                 exitFocus: () => update({ writingFocus: "" }),
                 narrow,
-                save: dirty && showPublish && (
+                save: (dirty || saving) && (
                   <button
+                    className="md-save"
+                    disabled={saving}
                     title="Save on this device (⌘S)"
                     aria-keyshortcuts="Meta+S"
                     onClick={() => void run(save, true)}
                   >
-                    <Save /> Save
+                    <Save /> {saving ? "Saving…" : "Save"}
+                    <kbd aria-hidden="true">⌘S</kbd>
                   </button>
                 ),
                 pinned,
@@ -1872,16 +1890,9 @@ export function App() {
               }}
               fileActions={
                 <>
-                  {narrow && agentActions}
+                  {narrow && agentAction}
                   <button onClick={closeTab} title="Close document (⌘W)">
                     <X /> Close document
-                  </button>
-                  <button
-                    onClick={toggleWindow}
-                    title="Toggle small window (⇧⌘K)"
-                  >
-                    {small ? <Maximize2 /> : <Minimize2 />}
-                    {small ? "Return to full window" : "Open in small window"}
                   </button>
                   {repository && (
                     <button
@@ -1910,6 +1921,27 @@ export function App() {
             />
           </FileImageLoader.Provider>
         </DesktopMenu>
+        {!creating && (error || sharing.unavailable) && (
+          <div className="md-toast" role="alert">
+            <CircleAlert aria-hidden="true" />
+            <div>
+              {error || sharing.unavailable}
+              {error && reload && (
+                <button onClick={reload}>Reload from disk…</button>
+              )}
+            </div>
+            <button
+              aria-label="Dismiss"
+              onClick={() => {
+                if (actionError) setError("");
+                else if (diskNotice) setDiskNotice("");
+                else sharing.dismiss();
+              }}
+            >
+              <X />
+            </button>
+          </div>
+        )}
       </div>
       {creating && (
         <dialog
@@ -1999,7 +2031,8 @@ export function App() {
           rememberedId={rememberedAgent?.bundleId}
           initialError={agentPicker.error}
           close={() => setAgentPicker(undefined)}
-          arranged={arranged}
+          preferenceOnly={agentPicker.preferenceOnly}
+          onChoose={agentChosen}
         />
       )}
       {mcp && (
@@ -2094,6 +2127,9 @@ export function App() {
         <Settings
           section={settings}
           onSection={setSettings}
+          chooseAgent={
+            mac ? () => setAgentPicker({ preferenceOnly: true }) : undefined
+          }
           locationPath={location?.path}
           documentPath={
             current && !isCsv(name) && !isMdx(name) ? current : undefined

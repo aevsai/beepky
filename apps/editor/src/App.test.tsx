@@ -2895,6 +2895,12 @@ test("writing styles and private stickies follow their own scopes, never the sav
     target: { value: "Private" },
   });
   expect(screen.queryByText("Unsaved")).toBeNull();
+  const popOut = screen.getByLabelText("Open sticky in small window");
+  expect(popOut.closest("[popover]")).toBeNull();
+  fireEvent.click(popOut);
+  expect(invoke).toHaveBeenCalledWith("open_note", {
+    id: popOut.closest(".note-item")!.id,
+  });
   fireEvent.click(screen.getByText("Source"));
   fireEvent.change(screen.getByLabelText("Markdown source"), {
     target: { value: "Public" },
@@ -2908,7 +2914,7 @@ test("writing styles and private stickies follow their own scopes, never the sav
   });
   expect(screen.getByDisplayValue("Private")).toBeTruthy();
   fireEvent.click(screen.getByText("Workspace stickies"));
-  fireEvent.click(screen.getByLabelText("Add sticky"));
+  fireEvent.click(screen.getByLabelText("Add workspace sticky"));
   fireEvent.change(screen.getByLabelText("Sticky text"), {
     target: { value: "Project" },
   });
@@ -2928,7 +2934,7 @@ test("writing styles and private stickies follow their own scopes, never the sav
   expect(screen.getByDisplayValue("Project")).toBeTruthy();
   fireEvent.click(screen.getByText("Document stickies"));
   expect(screen.queryByDisplayValue("Private")).toBeNull();
-  await act(async () => fireEvent.click(screen.getByLabelText("Open file")));
+  await act(async () => menu({ payload: "open" }));
   expect(screen.getByDisplayValue("Private")).toBeTruthy();
   expect(localStorage.getItem("workspace")).not.toContain("Private");
 });
@@ -3019,7 +3025,7 @@ test("a location pin follows only that folder and returns to its original page",
   await screen.findByRole("heading", { name: "Home.md" });
   const open = async (target: typeof file) => {
     file = target;
-    await act(async () => fireEvent.click(screen.getByLabelText("Open file")));
+    await act(async () => menu({ payload: "open" }));
   };
   fireEvent.click(screen.getByLabelText("Add sticky"));
   fireEvent.change(screen.getByLabelText("Sticky text"), {
@@ -3080,11 +3086,24 @@ test("sticky grips move independently and remember positions without editing the
   expect(screen.queryByText("Unsaved")).toBeNull();
 });
 
-test("stickies work without the board or Notes panel", () => {
+test("desktop context menus reuse sticky commands and leave private text fields alone", async () => {
   render(<App />);
-  const menu = within(screen.getByLabelText("File actions menu"));
-  expect(menu.queryByText(/^(Notes|Note board)…$/)).toBeNull();
-  fireEvent.click(screen.getByLabelText("Add sticky"));
+  const actions = within(screen.getByLabelText("File actions menu"));
+  expect(actions.getByLabelText("Add sticky")).toBeTruthy();
+  expect(actions.queryByText(/^(Notes|Note board)…$/)).toBeNull();
+  vi.mocked(invoke).mockResolvedValue(undefined);
+  expect(fireEvent.contextMenu(screen.getByLabelText("Document text"))).toBe(
+    false,
+  );
+  expect(invoke).toHaveBeenCalledWith("document_context_menu", {
+    editing: true,
+  });
+  expect(fireEvent.contextMenu(screen.getByText("Untitled"))).toBe(false);
+  expect(invoke).toHaveBeenCalledWith("document_context_menu", {
+    editing: false,
+  });
+  await act(async () => menu({ payload: "sticky" }));
+  expect(fireEvent.contextMenu(screen.getByLabelText("Sticky text"))).toBe(true);
   expect(screen.getByLabelText("Sticky text")).toBeTruthy();
   expect(screen.queryByLabelText("Note view")).toBeNull();
   expect(screen.queryByRole("complementary", { name: "Notes" })).toBeNull();
@@ -3106,7 +3125,7 @@ test("margin notes track text edits, and extraction replaces the selection only 
       throw Error("New file already exists");
   });
   render(<App />);
-  await act(async () => fireEvent.click(screen.getByLabelText("Open file")));
+  await act(async () => menu({ payload: "open" }));
   const surface = screen.getByLabelText("Document text") as HTMLElement & {
     editor: import("@beepky/ui/rich-editor").RichEditorInstance;
   };
@@ -3142,6 +3161,115 @@ test("margin notes track text edits, and extraction replaces the selection only 
   expect(
     (screen.getByLabelText("Markdown source") as HTMLTextAreaElement).value,
   ).toBe("Zero One [[Other.md]]");
+});
+
+test("new floating notes focus immediately and only save on edit", () => {
+  const id = crypto.randomUUID();
+  const label = `sticky-${id}`;
+  const key = `beepky.note.${id}`;
+  history.replaceState(null, "", "?new");
+  try {
+    const view = render(<FloatingNote label={label} />);
+    const field = screen.getByLabelText("Sticky text");
+    expect(document.activeElement).toBe(field);
+    const header = screen.getByLabelText("Always on top").closest("header");
+    expect(header?.hasAttribute("data-tauri-drag-region")).toBe(true);
+    const cycle = screen.getByLabelText("Cycle note font");
+    expect(header?.contains(cycle)).toBe(true);
+    expect(screen.queryByLabelText("Note options")).toBeNull();
+    const paper = field.closest<HTMLElement>("[data-typeface]")!;
+    for (const font of [
+      "Source Serif 4",
+      "Shantell Sans",
+      "Geist Mono",
+      "Geist Sans",
+    ]) {
+      fireEvent.click(cycle);
+      expect(paper.dataset.typeface).toBe(font);
+    }
+    expect(localStorage.getItem(key)).toBeNull();
+    fireEvent.change(field, { target: { value: "One" } });
+    fireEvent.change(field, { target: { value: "One\nTwo" } });
+    fireEvent.click(cycle);
+    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({
+      id,
+      scope: "Inbox",
+      typeface: "Source Serif 4",
+      text: "One\nTwo",
+    });
+    view.unmount();
+  } finally {
+    history.replaceState(null, "", location.pathname);
+  }
+  render(<FloatingNote label={label} />);
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Sticky text").value).toBe(
+    "One\nTwo",
+  );
+});
+
+test("open in main editor copies all sticky pages without replacing the active draft", async () => {
+  const id = crypto.randomUUID();
+  const note = { id, text: "# Idea", more: ["Details: one", "Last page"] };
+  const key = `beepky.note.${id}`;
+  localStorage.setItem(key, JSON.stringify(note));
+  const sticky = render(<FloatingNote label={`sticky-${id}`} />);
+  fireEvent.click(screen.getByLabelText("Open in main editor"));
+  const text = "# Idea\n\nDetails: one\n\nLast page";
+  expect(invoke).toHaveBeenCalledWith("open_note_in_editor", { text });
+  sticky.unmount();
+
+  render(<App />);
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "Existing draft" },
+  });
+  await act(async () => menu({ payload: `note:${text}` }));
+  expect(await screen.findByRole("heading", { name: "Idea" })).toBeTruthy();
+  fireEvent.click(screen.getByText("Source"));
+  const source = screen.getByLabelText<HTMLTextAreaElement>("Markdown source");
+  expect(source.value).toBe(text);
+  fireEvent.change(source, { target: { value: "Edited copy" } });
+  await act(async () => menu({ payload: "previous-document" }));
+  expect(await screen.findByDisplayValue("Existing draft")).toBeTruthy();
+  expect(localStorage.getItem(key)).toBe(JSON.stringify(note));
+  expect(invoke).not.toHaveBeenCalledWith("save_folder_file", expect.anything());
+});
+
+test("floating notes follow the app palette and update when paper color changes", () => {
+  const app = render(<App />);
+  fireEvent.click(screen.getByLabelText("Settings"));
+  fireEvent.click(screen.getByRole("button", { name: "Dark" }));
+  choose("Dark palette", "Nord");
+  fireEvent.click(screen.getByText("System"));
+  const themed = localStorage.getItem("workspace")!;
+  choose("Floating note color", "Yellow");
+  app.unmount();
+
+  const id = crypto.randomUUID();
+  localStorage.setItem(`beepky.note.${id}`, JSON.stringify({ id, text: "Hi" }));
+  render(<FloatingNote label={`sticky-${id}`} />);
+  const note = screen.getByRole("main");
+  expect(note.hasAttribute("data-yellow")).toBe(true);
+  localStorage.setItem("workspace", themed);
+  fireEvent(window, new StorageEvent("storage", { key: "workspace" }));
+  expect(note.hasAttribute("data-yellow")).toBe(false);
+  expect(document.documentElement.classList.contains("theme-nord")).toBe(true);
+  expect(screen.getByDisplayValue("Hi")).toBeTruthy();
+});
+
+test("the floating note shortcut is independently opt-in outside Beepky", () => {
+  render(<App />);
+  fireEvent.click(screen.getByLabelText("Settings"));
+  fireEvent.click(screen.getByText("System"));
+  const toggle = screen.getByLabelText(/New floating note from any app/);
+  expect(invoke).not.toHaveBeenCalledWith("note_shortcut", expect.anything());
+  for (const enabled of [true, false]) {
+    fireEvent.click(toggle);
+    expect(invoke).toHaveBeenCalledWith("note_shortcut", {
+      enabled,
+      floating: true,
+    });
+  }
 });
 
 test("quick capture creates independent inbox items and floating edits stay private", async () => {
@@ -3223,35 +3351,157 @@ test("daily launch creates a new file without overwrite and can be turned off in
   ).toHaveLength(1);
 });
 
-test("small window keeps the live draft and restores the previous sidebar", async () => {
-  let compact = false;
-  vi.mocked(invoke).mockImplementation(async (command) => {
-    if (command === "incoming_files") return [];
-    if (command === "toggle_small_window") return (compact = !compact);
-    throw Error(command);
+async function floatingEditor(paper: ReturnType<typeof within>) {
+  const field = (await paper.findByLabelText(
+    "Document text",
+  )) as HTMLElement & {
+    editor: import("@beepky/ui/rich-editor").RichEditorInstance;
+  };
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  return field;
+}
+
+test("a floating document follows its own live draft across edits, tab switches and close", async () => {
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files") return [];
   });
-  render(<App />);
-  fireEvent.click(screen.getByText("Source"));
-  const draft = screen.getByLabelText("Markdown source") as HTMLTextAreaElement;
-  fireEvent.change(draft, { target: { value: "unsaved" } });
-  expect(screen.getByTitle("Show locations (⌘E)").textContent).toBe("");
+  const app = render(<App />);
+  const main = within(app.container);
+  fireEvent.click(main.getByText("Source"));
+  const draft = main.getByLabelText<HTMLTextAreaElement>("Markdown source");
+  fireEvent.change(draft, { target: { value: "# Unsaved" } });
   act(() => menu({ payload: "sidebar" }));
-  expect(screen.getByTitle("Hide locations (⌘E)")).toBeTruthy();
-  await act(async () =>
-    fireEvent.click(screen.getByText("Open in small window")),
+  const open = main.getByRole("button", { name: "Open in small window" });
+  expect(open.nextElementSibling).toBe(main.getByLabelText("File actions"));
+  await act(async () => fireEvent.click(open));
+  const { id } = vi
+    .mocked(invoke)
+    .mock.calls.find(([cmd]) => cmd === "open_document_note")![1] as {
+    id: string;
+  };
+  act(() => menu({ payload: "small-window" }));
+  expect(invoke).toHaveBeenLastCalledWith("open_document_note", { id });
+  const sticky = render(<FloatingNote label={`sticky-document-${id}`} />);
+  const paper = within(sticky.container);
+  const field = await floatingEditor(paper);
+  const heading = (title: string) =>
+    act(() => {
+      const { editor } = field;
+      editor.commands.insertContentAt(
+        { from: 1, to: editor.state.doc.firstChild!.nodeSize - 1 },
+        title,
+      );
+    });
+  expect(paper.getByRole("heading", { name: "Unsaved" })).toBeTruthy();
+  expect(field.getAttribute("contenteditable")).toBe("true");
+  expect(main.getByTitle("Hide locations (⌘E)")).toBeTruthy();
+  expect(main.getByLabelText("Markdown source")).toBe(draft);
+  fireEvent.change(draft, { target: { value: "# In editor" } });
+  await paper.findByRole("heading", { name: "In editor" });
+  heading("Quick");
+  heading("Quick edit");
+  await waitFor(() => expect(draft.value).toBe("# Quick edit"));
+  const synced = () =>
+    waitFor(() =>
+      expect(paper.getByRole("article").getAttribute("aria-busy")).toBe(
+        "false",
+      ),
+    );
+  await synced();
+  fireEvent.change(draft, { target: { value: "# Main version" } });
+  heading("Sticky version");
+  await paper.findByRole("alert");
+  expect(field.textContent).toBe("Sticky version");
+  expect(draft.value).toBe("# Main version");
+  fireEvent.click(paper.getByText("Reload from editor"));
+  expect(field.textContent).toBe("Main version");
+  fireEvent.click(main.getByText("Editor"));
+  const surface = main.getByLabelText("Document text");
+  heading("Live heading");
+  await main.findByRole("heading", { name: "Live heading" });
+  expect(main.getByLabelText("Document text")).toBe(surface);
+  await act(async () => menu({ payload: "new" }));
+  fireEvent.click(main.getByText("Source"));
+  const other = main.getByLabelText<HTMLTextAreaElement>("Markdown source");
+  fireEvent.change(other, { target: { value: "Other draft" } });
+  heading("Background");
+  await synced();
+  expect(other.value).toBe("Other draft");
+  fireEvent.click(paper.getByLabelText("Open in main editor"));
+  expect(invoke).toHaveBeenCalledWith("open_note_in_editor", { text: null });
+  await act(async () => menu({ payload: `draft:${id}` }));
+  await main.findByRole("heading", { name: "Background" });
+  expect(
+    Object.keys(localStorage).some((key) => key.startsWith("beepky.note.")),
+  ).toBe(false);
+  expect(localStorage.workspace).not.toContain("Background");
+  expect(invoke).not.toHaveBeenCalledWith(
+    "save_folder_file",
+    expect.anything(),
   );
-  expect(screen.queryByRole("navigation")).toBeNull();
-  expect(screen.getByLabelText("Markdown source")).toBe(draft);
-  expect(draft.value).toBe("unsaved");
-  fireEvent.change(draft, { target: { value: "still writing" } });
-  await act(async () =>
-    fireEvent.click(screen.getByLabelText("Return to full window")),
-  );
-  expect(screen.getByRole("navigation")).toBeTruthy();
-  expect(screen.getByLabelText("Markdown source")).toBe(draft);
-  expect(draft.value).toBe("still writing");
-  expect(confirm).not.toHaveBeenCalled();
+  vi.mocked(confirm).mockResolvedValue(true);
+  await act(async () => menu({ payload: "close-tab" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("note_window"));
+  expect(main.getByDisplayValue("Other draft")).toBeTruthy();
 });
+
+test("floating Markdown edits preserve frontmatter, formatting and the original file grant", async () => {
+  const content =
+    "---\r\ntitle: 'Plan' # keep\r\n---\r\n\r\n# Original\r\n\r\n- **Check** [this](./page.md)\r\n";
+  const save = openDocument("desktop", "plan.md", content);
+  await screen.findByRole("heading", { name: "Original" });
+  const surface = screen.getByLabelText("Document text") as HTMLElement & {
+    editor: import("@beepky/ui/rich-editor").RichEditorInstance;
+  };
+  vi.mocked(invoke).mockResolvedValueOnce(undefined);
+  fireEvent.click(screen.getByLabelText("Open in small window"));
+  const { id } = vi.mocked(invoke).mock.calls.at(-1)![1] as { id: string };
+  const sticky = render(<FloatingNote label={`sticky-document-${id}`} />);
+  const paper = within(sticky.container);
+  const field = await floatingEditor(paper);
+  expect(field.textContent).not.toContain("Plan");
+  expect(field.querySelector("li strong")?.textContent).toBe("Check");
+  expect(field.querySelector("a")?.textContent).toBe("this");
+  act(() => {
+    field.editor.commands.insertContentAt({ from: 1, to: 9 }, "Title");
+  });
+  await waitFor(() =>
+    expect(surface.querySelector("h1")?.textContent).toBe("Title"),
+  );
+  act(() => {
+    surface.editor.commands.insertContentAt(1, "New ");
+  });
+  const next = content.replace("Original", "New Title");
+  await paper.findByRole("heading", { name: "New Title" });
+  expect(paper.getByLabelText("Document text")).toBe(field);
+  await save(next);
+  sticky.unmount();
+});
+
+test.each(["page.mdx", "data.csv"])(
+  "%s stays in source mode in a floating window",
+  async (path) => {
+    const content = path.endsWith(".mdx")
+      ? "# Hello\n\n<Custom />"
+      : "name,count\nApple,1";
+    const save = openDocument("desktop", path, content);
+    await screen.findByLabelText(
+      path.endsWith(".mdx") ? "MDX source" : "CSV table",
+    );
+    vi.mocked(invoke).mockResolvedValueOnce(undefined);
+    fireEvent.click(screen.getByLabelText("Open in small window"));
+    const { id } = vi.mocked(invoke).mock.calls.at(-1)![1] as { id: string };
+    const sticky = render(<FloatingNote label={`sticky-document-${id}`} />);
+    const field = await within(
+      sticky.container,
+    ).findByLabelText<HTMLTextAreaElement>("Document text");
+    expect(field.value).toBe(content);
+    fireEvent.change(field, { target: { value: content + "\n" } });
+    await screen.findByText("Unsaved");
+    await save(content + "\n");
+    sticky.unmount();
+  },
+);
 
 test("location icons persist independently, reject invalid uploads and reset without opening a folder", async () => {
   const roots = [
@@ -3268,8 +3518,8 @@ test("location icons persist independently, reject invalid uploads and reset wit
       : { entries: [] },
   );
   const view = render(<App />);
-  const icon = () => screen.getByLabelText("Change icon for first");
-  fireEvent.click(icon());
+  const icon = () => screen.getByLabelText(/^(Expand|Collapse) first$/);
+  fireEvent.click(screen.getByLabelText("Location settings for first"));
   fireEvent.change(screen.getByLabelText("Choose logo"), {
     target: { files: [new File(["x"], "icon.svg", { type: "image/svg+xml" })] },
   });
@@ -3279,11 +3529,11 @@ test("location icons persist independently, reject invalid uploads and reset wit
   });
   fireEvent.click(screen.getByText("Set emoji"));
   expect(icon().textContent).toBe("👩🏽‍💻");
-  expect(screen.getByLabelText("Change icon for second").textContent).toBe("");
+  expect(screen.getByLabelText("Collapse second").textContent).toBe("");
   view.unmount();
   render(<App />);
   expect(icon().textContent).toBe("👩🏽‍💻");
-  fireEvent.click(icon());
+  fireEvent.click(screen.getByLabelText("Location settings for first"));
   fireEvent.click(screen.getByText("Reset icon"));
   expect(JSON.parse(localStorage.getItem("workspace")!).locations).toEqual(
     roots,
@@ -3335,12 +3585,9 @@ test.each(shells)(
     for (const action of ["Source", "Insert table", "New CSV", "Pin document"])
       expect(menu.getByText(action)).toBeTruthy();
     const desktop = platform === "desktop";
-    for (const action of [
-      "Install MCP…",
-      "Open in small window",
-      "Save as…",
-      "Reload from disk…",
-    ])
+    expect(!!screen.queryByLabelText("Open in small window")).toBe(desktop);
+    expect(menu.queryByText("Open in small window")).toBeNull();
+    for (const action of ["Install MCP…", "Save as…", "Reload from disk…"])
       expect(!!menu.queryByText(action), action).toBe(desktop);
     for (const action of [
       "Connect assistant…",
@@ -3397,7 +3644,9 @@ test("metadata island creates, renames and removes properties without reverting 
   const source = screen.getByLabelText(
     "Markdown source",
   ) as HTMLTextAreaElement;
-  fireEvent.click(screen.getByRole("button", { name: "Metadata" }));
+  const toggle = () => screen.queryByRole("button", { name: "Metadata" });
+  expect(toggle()).toBeNull();
+  fireEvent.click(screen.getByText("Metadata…"));
   const panel = within(screen.getByRole("dialog", { name: "Metadata" }));
   function input(label: string, value: string) {
     fireEvent.change(panel.getByLabelText(label), { target: { value } });
@@ -3418,6 +3667,7 @@ test("metadata island creates, renames and removes properties without reverting 
   expect(source.value).toBe(
     "\ufeff---\ntitle: Trip\ntags: [Paris, Lyon]\n---\n\n# Edited\n",
   );
+  expect(toggle()).toBeTruthy();
   input("Property name 1", "description");
   fireEvent.click(panel.getByLabelText("Remove tags"));
   fireEvent.click(panel.getByText("Edit YAML"));
@@ -3430,6 +3680,35 @@ test("metadata island creates, renames and removes properties without reverting 
   fireEvent.click(panel.getByLabelText("Remove description"));
   fireEvent.click(panel.getByText("Apply"));
   expect(source.value).toBe("\ufeff# Edited\n");
+  expect(toggle()).toBeNull();
+});
+
+test("metadata fields show decoded strings and preserve YAML quoting on edit", async () => {
+  const content =
+    `---\r\ntitle: 'Team''s plan' # keep\r\ndescription: "One\\nTwo"\r\n` +
+    `status: 'yes'\r\ncode: "\\u0041"\r\n---\r\n\r\n# Original\r\n`;
+  const save = openDocument("desktop", "draft.md", content);
+  await screen.findByRole("heading", { name: "Original" });
+  fireEvent.click(screen.getByLabelText("Metadata"));
+  const panel = within(screen.getByRole("dialog", { name: "Metadata" }));
+  const field = (name: string) => panel.getByLabelText<HTMLTextAreaElement>(name);
+  expect(field("title").value).toBe("Team's plan");
+  expect(field("description").value).toBe("One\nTwo");
+  expect(field("code").value).toBe("A");
+  fireEvent.change(field("title"), { target: { value: "It's ready: #1" } });
+  fireEvent.change(field("description"), { target: { value: "A\nB" } });
+  fireEvent.change(field("status"), { target: { value: "false" } });
+  fireEvent.click(panel.getByText("Edit YAML"));
+  expect(field("YAML frontmatter").value).toContain("status: 'false'");
+  fireEvent.click(panel.getByText("Fields"));
+  expect(field("title").value).toBe("It's ready: #1");
+  fireEvent.click(panel.getByText("Apply"));
+  await save(
+    content
+      .replace("Team''s plan", "It''s ready: #1")
+      .replace("One\\nTwo", "A\\nB")
+      .replace("'yes'", "'false'"),
+  );
 });
 
 test("metadata edits preserve surrounding YAML and reject stale property changes", async () => {
@@ -4002,6 +4281,7 @@ test("Git guides a draft through save, file commit and confirmed branch push", a
     expect.objectContaining({ okLabel: "Push" }),
   );
   expect(failedPush).toBe(false);
+  await screen.findByTitle("See what will be shared before publishing");
   await screen.findByText("release.yml");
   fireEvent.click(screen.getByText("Push changes"));
   await screen.findByText(/Push not confirmed.*Offline/);
@@ -4088,8 +4368,12 @@ test("Publish summarizes an unsaved document, checks for updates and waits for o
   fireEvent.change(input, {
     target: { value: "# Oslo\n\nMeet at **seven**." },
   });
+  expect(toolbar.queryByText("Publish")).toBeNull();
+  expect(
+    toolbar.getByLabelText("Unsaved changes").previousElementSibling?.textContent,
+  ).toBe(path);
   const show = async () => {
-    fireEvent.click(toolbar.getByText("Publish"));
+    fireEvent.click(screen.getByLabelText("Git for Travel: Publish"));
     const dialog = within(
       await screen.findByRole("dialog", { name: "Publish Oslo.md?" }),
     );
@@ -4109,7 +4393,6 @@ test("Publish summarizes an unsaved document, checks for updates and waits for o
   await screen.findByText("Published to Travel · main");
   await toolbar.findByText("Published");
   expect(toolbar.queryByText("Publish")).toBeNull();
-  expect(screen.queryByLabelText("1 changed document")).toBeNull();
   expect(actions.slice(actions.indexOf("save"))).toEqual([
     "save",
     "commit",
@@ -4235,12 +4518,9 @@ test.each(["saved", "unsaved", "unchanged", "excluded", "all", "AM", "MM"])(
     });
     render(<App />);
     fireEvent.click(await screen.findByText("Trust repository"));
-    await screen.findByLabelText("Git for Travel: Publish");
-    expect(
-      screen.getByLabelText(
-        state === "excluded" ? "1 changed document" : "2 changed documents",
-      ),
-    ).toBeTruthy();
+    const gitButton = await screen.findByLabelText("Git for Travel: Publish");
+    expect(gitButton.textContent).toBe("");
+    expect(gitButton.querySelector("svg")).toBeTruthy();
     fireEvent.click(screen.getByText("Source"));
     const input = await screen.findByLabelText("Markdown source");
     if (state !== "unchanged")
@@ -4257,13 +4537,16 @@ test.each(["saved", "unsaved", "unchanged", "excluded", "all", "AM", "MM"])(
       expect(toolbar.queryByText("Publish")).toBeNull();
       fireEvent.click(folder);
     } else {
-      expect(screen.getByLabelText("3 changed documents").textContent).toBe(
-        "3",
-      );
-      expect(
-        toolbar.getByText(saved ? "Saved locally" : "Unsaved"),
-      ).toBeTruthy();
-      fireEvent.click(await toolbar.findByText("Publish"));
+      if (saved) {
+        expect(toolbar.queryByLabelText("Unsaved changes")).toBeNull();
+        const publish = await toolbar.findByText("Publish");
+        expect(publish.parentElement?.firstElementChild).toBe(publish);
+        fireEvent.click(publish);
+      } else {
+        expect(toolbar.getByLabelText("Unsaved changes")).toBeTruthy();
+        expect(toolbar.queryByText("Publish")).toBeNull();
+        fireEvent.click(screen.getByLabelText("Git for Travel: Publish"));
+      }
     }
     if (state === "excluded") {
       const dialog = within(
@@ -4828,7 +5111,7 @@ test("Ask agent arranges only the chosen open app and restores without changing 
   expect(JSON.parse(localStorage.workspace).rememberedAgent).toBeNull();
   allowed = true;
   fireEvent.click(dialog.getByText("Arrange windows"));
-  fireEvent.click(await screen.findByText("Restore windows"));
+  fireEvent.click(await screen.findByLabelText("Restore windows"));
   await screen.findByRole("button", { name: "Ask agent" });
   expect(invoke).toHaveBeenCalledWith("restore_windows");
   expect(screen.getByDisplayValue("private draft")).toBe(source);
@@ -4856,7 +5139,7 @@ test("Ask agent uses the remembered app, falls back to the picker and can forget
   });
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: "Ask agent" }));
-  fireEvent.click(await screen.findByText("Restore windows"));
+  fireEvent.click(await screen.findByLabelText("Restore windows"));
   expect(invoke).toHaveBeenCalledWith("arrange_agent", rememberedAgent);
   expect(invoke).not.toHaveBeenCalledWith("agent_apps");
 
@@ -4868,14 +5151,24 @@ test("Ask agent uses the remembered app, falls back to the picker and can forget
   fireEvent.click(screen.getByText("Cancel"));
 
   available = true;
-  fireEvent.click(screen.getByLabelText("Choose another agent"));
+  expect(screen.queryByLabelText("Choose another agent")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Settings"));
+  fireEvent.click(screen.getByText("System"));
+  fireEvent.click(screen.getByText("Change chat app…"));
   await screen.findByRole("radio", { name: "Terminal", checked: true });
-  fireEvent.click(
-    screen.getByRole("checkbox", { name: "Remember choice", checked: true }),
-  );
-  fireEvent.click(screen.getByText("Arrange windows"));
-  await screen.findByText("Restore windows");
+  fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
+  fireEvent.click(screen.getByText("Save choice"));
+  expect(JSON.parse(localStorage.workspace).rememberedAgent).toEqual({
+    name: "Codex",
+    bundleId: "com.openai.codex",
+  });
+  fireEvent.click(screen.getByText("Change chat app…"));
+  await screen.findByRole("radio", { name: "Codex", checked: true });
+  fireEvent.click(screen.getByRole("button", { name: "Ask every time" }));
   expect(JSON.parse(localStorage.workspace).rememberedAgent).toBeNull();
+  expect(
+    vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "arrange_agent"),
+  ).toHaveLength(2);
 });
 
 test("MCP setup installs only the selected location and client, keeping Untitled private", async () => {
@@ -5585,10 +5878,10 @@ test("New creates siblings in the connected location even for a Finder-opened fi
   expect(screen.getByTitle(loose.path)).toBeTruthy();
   await send("source");
   type("../outside.md");
-  expect(screen.getByTitle(`${loose.path}/outside.md`)).toBeTruthy();
+  expect(screen.getByTitle("outside.md")).toBeTruthy();
   const content = "\n## Day: one?\n\nSome text";
   type(content);
-  expect(screen.getByTitle(`${loose.path}/Day one.md`)).toBeTruthy();
+  expect(screen.getByTitle("Day one.md")).toBeTruthy();
   expect(invoke).not.toHaveBeenCalledWith("save_folder_file", expect.anything());
   await send("save");
   const path = "Trips/Italy/Day one.md";
@@ -5888,7 +6181,8 @@ test("Find searches the live draft across marks, wraps in both directions and ke
   expect(input.closest("header")?.querySelector("strong")?.textContent).toBe(
     "Heading.md",
   );
-  expect(screen.queryByRole("button", { name: "Source" })).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("");
+  expect(screen.getByRole("button", { name: "File actions" })).toBeTruthy();
   fireEvent.change(input, { target: { value: "hello world" } });
   const active = () =>
     Array.from(document.querySelectorAll(".editor-search-match-active"))
@@ -6654,12 +6948,14 @@ test("sidebar disclosures survive navigation, hiding, parent collapse and restar
   fireEvent.click(tree().getByTitle("/two"));
   const guides = await tree().findByTitle("/one/guides");
   const row = within(guides.parentElement!);
-  const chevron = row.getByLabelText("Expand guides");
+  const disclosure = row.getByLabelText("Expand guides");
+  const closed = disclosure.querySelector(".md-folder-icon")!.innerHTML;
   fireEvent.click(guides);
   const page = await tree().findByTitle("/one/guides/a.md");
-  expect(row.getByLabelText("Collapse guides")).toBe(chevron);
-  expect(chevron.querySelector("svg")).toBeTruthy();
-  expect(guides.querySelectorAll("svg")).toHaveLength(1);
+  expect(row.getByLabelText("Collapse guides")).toBe(disclosure);
+  expect(disclosure.querySelector(".md-folder-icon")!.innerHTML).not.toBe(closed);
+  expect(guides.querySelector("svg")).toBeNull();
+  expect(page.querySelector("svg")).toBeTruthy();
   fireEvent.click(page);
   await screen.findByText("Reading guides/a.md");
   fireEvent.click(tree().getByTitle("/two"));
@@ -6688,8 +6984,10 @@ test("sidebar disclosures survive navigation, hiding, parent collapse and restar
   expect(tree().queryByText("Open documents")).toBeNull();
   fireEvent.click(screen.getByLabelText("Hide locations"));
   fireEvent.click(screen.getByLabelText("Show locations"));
-  expect(tree().getByLabelText("Expand one")).toBeTruthy();
-  fireEvent.click(tree().getByLabelText("Expand one"));
+  const space = tree().getByLabelText("Expand one");
+  const closedSpace = space.querySelector(".md-space-icon")!.innerHTML;
+  fireEvent.click(space);
+  expect(space.querySelector(".md-space-icon")!.innerHTML).not.toBe(closedSpace);
   await tree().findByTitle("/one/guides/a.md");
   view.unmount();
   render(<App />);
@@ -6721,9 +7019,7 @@ test("the sidebar remembers its width and filters empty folders by default", asy
   addLocation();
   await screen.findByText("docs");
   expect(screen.queryByText("assets")).toBeNull();
-  const filter = screen.getByLabelText(
-    "Hide folders without Markdown, MDX or CSV files",
-  );
+  const filter = screen.getByLabelText("Hide empty folders");
   expect(filter.getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(filter);
   await screen.findByText("assets");
@@ -6943,7 +7239,7 @@ test("four Markdown siblings select the book and show titled navigation beside t
   expect(
     tree.getByLabelText("Expand chapters").getAttribute("aria-expanded"),
   ).toBe("false");
-  expect(folder.querySelector(".md-book-icon")).toBeTruthy();
+  const closedBook = tree.getByLabelText("Expand chapters").querySelector(".md-book-icon")!.innerHTML;
   expect(tree.getByTitle("/project").getAttribute("aria-expanded")).toBe(
     "true",
   );
@@ -7016,9 +7312,9 @@ test("four Markdown siblings select the book and show titled navigation beside t
   fireEvent.click(navigation().getByText("Appendix"));
   await screen.findByText("Reading chapters/10.md");
   fireEvent.click(tree.getByLabelText("Expand chapters"));
-  expect(
-    tree.getByLabelText("Collapse chapters").getAttribute("aria-expanded"),
-  ).toBe("true");
+  const openBook = tree.getByLabelText("Collapse chapters");
+  expect(openBook.getAttribute("aria-expanded")).toBe("true");
+  expect(openBook.querySelector(".md-book-icon")!.innerHTML).not.toBe(closedBook);
   act(() => menu({ payload: "sidebar" }));
   fireEvent.click(navigation().getByText("examples"));
   fireEvent.click(await navigation().findByText("quick start"));
@@ -7140,14 +7436,14 @@ test("books survive navigation and restart, resume a subsection and fall back wh
   fireEvent.click(await tree.findByTitle("/project/other.md"));
   await screen.findByText("Reading other.md");
   expect(
-    tree.getByTitle("/project/manual").querySelector(".md-book-icon"),
+    tree.getByLabelText("Expand manual").querySelector(".md-book-icon"),
   ).toBeTruthy();
   view.unmount();
   pages = ["02.md", "index.md"];
   render(<App />);
   await screen.findByText("Reading other.md");
   const manual = await screen.findByTitle("/project/manual");
-  expect(manual.querySelector(".md-book-icon")).toBeTruthy();
+  expect(manual.parentElement!.querySelector(".md-book-icon")).toBeTruthy();
   fireEvent.click(screen.getByText("Source"));
   const draft = screen.getByLabelText("Markdown source") as HTMLTextAreaElement;
   fireEvent.change(draft, { target: { value: "still writing" } });
@@ -7220,7 +7516,7 @@ test("search uses the full parent folder for book order, not the matching subset
   expect(screen.queryByLabelText("Documentation")).toBeNull();
   expect(
     screen
-      .getByLabelText("Change icon for project")
+      .getByLabelText("Expand project")
       .querySelector(".md-book-icon"),
   ).toBeTruthy();
   expect(

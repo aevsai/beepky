@@ -52,12 +52,25 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
     window.print = () => {
       window.pdfName = document.title;
     };
+    let firstShare = true;
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => 1,
       async invoke(cmd, args) {
-        if (cmd === "open_file") return [{ root, path: "Intro.md" }];
+        if (cmd === "share_draft" && firstShare) {
+          firstShare = false;
+          throw "Address already in use (os error 48)";
+        }
         if (cmd === "share_draft" || cmd === "stop_sharing") return;
-        if (cmd === "incoming_files" || cmd === "git_repositories") return [];
+        if (cmd === "incoming_files") return [];
+        if (cmd === "git_repositories") return [["docs", true]];
+        if (cmd === "project_git" && args.action.kind === "overview")
+          return {
+            branch: "main", origin: true, supported: true,
+            activity: [], incoming: [], outgoing: [],
+            changes: ["Intro.md", "Installation.md"].map((path) => ({
+              path, code: ".M", document: true,
+            })),
+          };
         if (cmd === "read_image")
           return '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#458eaa"/></svg>';
         if (cmd === "folder_files") {
@@ -71,6 +84,9 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           const entries = files.map((name) => ({
             path: prefix + name,
             directory: false,
+            title: name === "Installation.md"
+              ? "Installing the editor on a new computer for the first time"
+              : undefined,
           }));
           if (args.id === "other" && depth < 8)
             entries.unshift({
@@ -126,13 +142,62 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
     await build({ logLevel: "error", build: { outDir: join(dir, host) } });
     await page.setViewportSize({ width: 1110, height: 780 });
     await page.goto(`https://${host}/`);
-    if (mobile) await menu("Import a copy…");
-    else await button("Open file").click();
-    if (mobile) await page.getByRole("heading", { name: "First" }).waitFor();
-    else {
+    if (mobile) {
+      await menu("Import a copy…");
+      await page.getByRole("heading", { name: "First" }).waitFor();
+    } else {
+      assert.equal(await button("Open file").count(), 0);
+      const tip = page.getByRole("tooltip");
+      const actions = button("File actions");
+      await actions.hover();
+      await tip.waitFor();
+      assert.equal(await tip.innerText(), "File actions");
+      const bubble = await tip.boundingBox();
+      assert.ok(bubble.y > 0 && bubble.x + bubble.width < 1110);
+      assert.equal(await actions.getAttribute("title"), "");
+      await page.keyboard.press("Escape");
+      await tip.waitFor({ state: "hidden" });
+      await page.mouse.move(400, 400);
+      assert.equal(await actions.getAttribute("title"), "File actions");
+      await button("Show locations").focus();
+      await tip.waitFor();
+      assert.equal(await tip.locator("kbd").innerText(), "⌘E");
+      assert.equal(await button("Show locations").getAttribute("aria-describedby"), await tip.getAttribute("id"));
+      await button("Show locations").click();
+      await tip.waitFor({ state: "hidden" });
+      await page.getByTitle("/docs/Intro.md", { exact: true }).click();
       await page.getByRole("navigation", { name: "Documentation" }).waitFor();
+      const wrapped = page.locator('.md-docs button[title$="/Installation.md"]');
+      assert.ok(await wrapped.evaluate((row) => {
+        const icon = row.querySelector("svg").getBoundingClientRect();
+        const text = row.querySelector("span").getBoundingClientRect();
+        const line = parseFloat(getComputedStyle(row).lineHeight);
+        return text.height > line &&
+          Math.abs(icon.y + icon.height / 2 - text.y - line / 2) <= 1;
+      }), "File icons align with the first line of a long title");
+      const publish = button("Publish");
+      await publish.waitFor();
+      const toast = page.getByRole("alert").filter({ hasText: "MCP draft unavailable" });
+      await toast.waitFor();
+      assert.equal(await toast.getByText("Reload from disk…").count(), 0);
+      assert.ok(await toast.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return getComputedStyle(el).position === "fixed" &&
+          box.right === innerWidth - 16 && box.bottom === innerHeight - 16;
+      }));
+      const body = page.locator(".md-body");
+      const beforeDismiss = await body.boundingBox();
+      await button("Dismiss").click();
+      await toast.waitFor({ state: "hidden" });
+      assert.deepEqual(await body.boundingBox(), beforeDismiss);
+      assert.ok(await publish.evaluate((el) => {
+        const divider = getComputedStyle(el, "::after");
+        return el === el.parentElement.firstElementChild && divider.width === "1px";
+      }));
       // Leave space for the document navigation and locations at the same time.
       await page.setViewportSize({ width: 1740, height: 380 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await button("Hide locations").click();
       await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.evaluate(() => {
         window.slides = [];
@@ -161,11 +226,22 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         }, width),
         "Scrolling doesn't narrow the location list",
       );
+      const git = list.getByRole("button", { name: /^Git for docs:/ });
+      assert.ok(await git.evaluate((el) =>
+        !el.textContent && el.closest(".md-location-card").offsetHeight === 32,
+      ));
       const divider = page.getByLabel("Resize sidebar");
       for (const size of ["default", "minimum"]) {
         if (size === "minimum") await divider.press("Home");
         for (const docs of [false, true]) {
-          if (docs) await button("Documentation view").click();
+          if (docs) {
+            await button("View options").click();
+            const options = page.locator("#md-location-options:popover-open");
+            await options.waitFor();
+            assert.ok((await options.boundingBox()).x >= 6);
+            assert.ok((await button("Hide empty folders").boundingBox()).width > 160);
+            await button("Documentation view").click();
+          }
           assert.ok(
             await list.evaluate((panel) => {
               const labels = panel.querySelectorAll(
@@ -183,6 +259,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
             `Nested labels fit the sidebar (${size}, docs=${docs})`,
           );
         }
+        await button("View options").click();
         await button("Documentation view").click();
       }
       await divider.dblclick();
@@ -278,7 +355,39 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       assert.equal(await background(".md-page"), "rgb(16, 69, 128)");
       await button("Use app defaults").click();
       assert.equal(await page.locator("[data-blueprint]").count(), 0);
+      await button("Close settings").hover();
+      await page.locator("dialog[open]").getByRole("tooltip").waitFor();
+      assert.equal(await tip.innerText(), "Close settings");
       await button("Close settings").click();
+      assert.equal(await button("Metadata").count(), 0);
+      await menu("Metadata…");
+      assert.equal(await background(".md-metadata"), "rgb(255, 255, 255)");
+      const inspector = page.locator(".md-metadata");
+      const inspectorBox = await inspector.boundingBox();
+      await button("Find in document").click();
+      const findBox = await page.locator(".md-find").boundingBox();
+      assert.ok(findBox.x + findBox.width < inspectorBox.x);
+      assert.deepEqual(await inspector.boundingBox(), inspectorBox);
+      await button("Close find").click();
+      await button("Add property").click();
+      const property = page.locator(".md-property").last();
+      await property.locator("textarea").fill("Long metadata value. ".repeat(90));
+      assert.ok(
+        await property.evaluate((row) => {
+          const label = row.querySelector("input").getBoundingClientRect();
+          const value = row.querySelector("textarea");
+          const remove = row.querySelector("button").getBoundingClientRect();
+          return (
+            label.bottom < value.getBoundingClientRect().top &&
+            remove.top < label.bottom &&
+            value.clientWidth === row.clientWidth &&
+            value.scrollHeight <= value.clientHeight + 1 &&
+            row.parentElement.scrollHeight > row.parentElement.clientHeight
+          );
+        }),
+        "Metadata values grow below their labels; only the panel scrolls",
+      );
+      await button("Close metadata").click();
     }
     await button("File actions").click();
     await button("Source").click();
@@ -330,6 +439,30 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       assert.equal(layout.width, width, label);
       assert.equal(await field.inputValue(), draft, label);
       assert.ok(await button("File actions").isVisible(), label);
+      if (!mobile) {
+        assert.equal(await button("Publish").count(), 0);
+        assert.ok(await page.getByLabel("Unsaved changes").evaluate((dot) => {
+          const box = dot.getBoundingClientRect();
+          const name = dot.previousElementSibling.getBoundingClientRect();
+          const path = dot.closest(".md-path").getBoundingClientRect();
+          return box.width === 6 && box.left > name.right && box.right <= path.right + 1;
+        }), label);
+        const search = button("Search locations");
+        assert.ok(await search.isVisible(), label);
+        assert.ok(await search.evaluate((el) => !!el.closest(".md-tools")), label);
+        const beforeFind = await field.boundingBox();
+        await page.keyboard.press("Meta+f");
+        const find = page.getByRole("search", { name: "Document" });
+        await find.waitFor();
+        const box = await find.boundingBox();
+        const actions = await button("File actions").boundingBox();
+        assert.ok(box.y >= actions.y + actions.height, label);
+        assert.ok(box.x >= 0 && box.x + box.width <= width, label);
+        assert.deepEqual(await field.boundingBox(), beforeFind, label);
+        assert.ok(box.y >= beforeFind.y && box.y + box.height <= beforeFind.y + 48, label);
+        await button("Close find").click();
+        assert.deepEqual(await field.boundingBox(), beforeFind, label);
+      }
       if (mobile) {
         assert.equal(layout.rail, undefined, label);
         assert.ok(layout.singleLine, `Breadcrumb overflow: ${label}`);
@@ -817,6 +950,10 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await button("File actions").click();
       await fits(button("Find in document"));
       await fits(button("Search locations"));
+      assert.ok(await button("Add sticky").evaluate((row) => {
+        const next = row.nextElementSibling;
+        return row.offsetWidth === next.offsetWidth && row.offsetHeight === next.offsetHeight;
+      }), "Add sticky uses a full-width, single-line menu row");
       await button("Settings").click();
       await button("System").click();
       await button("Editor").and(page.locator("dialog button")).click();
@@ -839,20 +976,26 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await field.evaluate((source) => {
         source.scrollTop = 850;
       });
-      await button("Add sticky").click();
+      assert.equal(await button("Add sticky").count(), 0);
+      await menu("Add sticky");
       const stickies = page.getByLabel("Sticky text");
       const note = stickies.first();
       assert.equal(await stickies.count(), 1);
       assert.equal(await page.getByLabel("Note view").count(), 0);
       assert.ok(await note.evaluate((el) => document.activeElement === el));
       assert.equal(await button("Delete note").isVisible(), false);
+      const cycle = button("Cycle note font");
+      await cycle.click();
+      await cycle.click();
+      await cycle.click();
+      assert.ok(await note.evaluate((el) => document.activeElement === el));
       await button("Note options").click();
       await button("Delete note").waitFor();
       assert.equal(
         await field.evaluate((source) => source.parentElement.scrollTop),
         850,
       );
-      await page.getByLabel("Sticky typeface").selectOption("Source Serif 4");
+      assert.equal(await page.getByLabel("Sticky typeface").count(), 0);
       assert.match(
         await note.evaluate((el) => getComputedStyle(el).fontFamily),
         /Source Serif 4/,
@@ -865,7 +1008,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await field.evaluate((source) => {
         source.parentElement.scrollTop = 0;
       });
-      await button("Add sticky").click();
+      await menu("Add sticky");
       const text = "Long thought with wrapping words and line breaks.\n".repeat(
         30,
       );
@@ -877,6 +1020,27 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           name: "Table of contents",
         });
         await outline.waitFor();
+        if (mode === "rich") {
+          await page.setViewportSize({ width: 1440, height: 780 });
+          const column = await page.locator(".rich-editor-surface").boundingBox();
+          const pages = await page.locator(".md-docs").boundingBox();
+          const headings = await page.locator(".md-outline").boundingBox();
+          assert.equal(pages.x, 12);
+          assert.equal(headings.x + headings.width, 1440 - pages.x);
+          assert.ok(Math.abs(column.x + column.width / 2 - 720) <= 1);
+          const outlineStyle = () => outline.evaluate((nav) => ({
+            heading: getComputedStyle(nav, "::before").content,
+            active: getComputedStyle(nav.querySelector("[aria-current]")).backgroundColor,
+          }));
+          const style = await outlineStyle();
+          await button("Show locations").click();
+          await page.locator(".md-docs").waitFor({ state: "detached" });
+          assert.deepEqual(await page.locator(".md-outline").boundingBox(), headings);
+          assert.deepEqual(await outlineStyle(), style);
+          await button("Hide locations").click();
+          await page.locator(".md-docs").waitFor();
+          await page.setViewportSize({ width: 1110, height: 780 });
+        }
         await button("Hide outline").click();
         assert.equal(await outline.isVisible(), false);
         await button("Show outline").click();
@@ -1108,7 +1272,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await sheet.evaluate((el) => {
         el.scrollTop = 500;
       });
-      await button("Add sticky").click();
+      await menu("Add sticky");
       const second = page.locator(".note-item:has(textarea:placeholder-shown)");
       const first = page.locator(
         ".note-item:has(textarea:not(:placeholder-shown))",

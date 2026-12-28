@@ -16,6 +16,7 @@ import {
 import { createPortal, flushSync } from "react-dom";
 import { LocationIcon, locationLogo } from "@beepky/ui/location-icon";
 import { IconOptions, PageIcon } from "./PageIcon";
+import { PaletteMenu } from "./PaletteMenu";
 import { readPageIcon } from "./Metadata";
 import { invoke } from "@tauri-apps/api/core";
 import type { useUpdater } from "./useUpdater";
@@ -29,6 +30,7 @@ import {
   type Writing,
 } from "./Writing";
 import { useNotes } from "./Sticky";
+import { defaultTheme, useTheme } from "./theme";
 import {
   Avatar,
   FileBadge,
@@ -44,29 +46,33 @@ import {
   type TeamTree,
 } from "./Versions";
 import {
+  Book,
+  BookExpanded,
   BookOpen,
-  ChevronRight,
   Cloud,
   Copy,
   Ellipsis,
-  FileText,
-  FileSpreadsheet,
+  Note,
+  Space,
+  SpaceOpen,
+  Table,
   Files,
   Folder,
+  FolderExpanded,
   FolderOpen,
   FolderPlus,
   GitBranch,
-  Laptop,
-  ListFilter,
   History,
-  ListTree,
   Plus,
 } from "@beepky/ui/icons";
 import {
   ArrowDownAZ,
   CalendarArrowDown,
   CalendarArrowUp,
+  Check,
   ImageIcon,
+  Pin,
+  SlidersHorizontal,
   ListOrdered,
   Plug,
   Unplug,
@@ -139,14 +145,13 @@ export const defaultWorkspace = {
   docs: false,
   hideEmpty: true,
   rememberedAgent: null as { name: string; bundleId: string } | null,
-  scheme: "Auto",
-  light: "light",
-  dark: "dark",
+  ...defaultTheme,
   ...defaultWriting,
   locationStyles: {} as Record<string, Partial<Writing>>,
   pageStyles: {} as Record<string, Partial<Writing>>,
   writingFocus: "",
   captureShortcut: false,
+  floatingShortcut: false,
   dailyLocation: "",
   size: "Standard",
   width: "Standard",
@@ -236,7 +241,7 @@ export function useWorkspace(
   });
   // Only legacy desktop folder entries used UUIDs. Loose files and mobile
   // providers retain their own handles even when the displayed paths overlap.
-  const { locations, scheme, light, dark } = workspace;
+  const { locations } = workspace;
   useEffect(() => {
     if (pageKey !== fullPath) return;
     const paths = [
@@ -258,29 +263,7 @@ export function useWorkspace(
       });
     }, console.error);
   }, [locations, pageKey]);
-  useEffect(() => {
-    const system = window.matchMedia("(prefers-color-scheme: dark)");
-    const root = document.documentElement;
-    function apply() {
-      const night = scheme === "Dark" || (scheme === "Auto" && system.matches);
-      root.classList.toggle("dark", night);
-      root.classList.add(`theme-${night ? dark : light}`);
-      root.style.colorScheme = night ? "dark" : "light";
-    }
-    function clear() {
-      root.classList.remove(`theme-${light}`, `theme-${dark}`);
-    }
-    function change() {
-      clear();
-      apply();
-    }
-    apply();
-    system.addEventListener("change", change);
-    return () => {
-      system.removeEventListener("change", change);
-      clear();
-    };
-  }, [scheme, light, dark]);
+  useTheme(workspace);
   useEffect(() => {
     try {
       localStorage.setItem(
@@ -521,6 +504,7 @@ function SavedStickies() {
 export function Settings({
   section = "Editor",
   onSection,
+  chooseAgent,
   documentPath,
   locationPath,
   icon,
@@ -535,6 +519,7 @@ export function Settings({
 }: {
   section?: "Editor" | "System";
   onSection?: (section: "Editor" | "System") => void;
+  chooseAgent?: () => void;
   documentPath?: string;
   locationPath?: string;
   icon: string;
@@ -566,7 +551,14 @@ export function Settings({
     if (finder) void markdownDefault(false);
   }, [finder]);
   function select(
-    key: "light" | "dark" | "size" | "width" | "updates" | "stream",
+    key:
+      | "light"
+      | "dark"
+      | "size"
+      | "width"
+      | "updates"
+      | "stream"
+      | "floatingColor",
     label: string,
     options: string[],
   ) {
@@ -760,9 +752,36 @@ export function Settings({
         )}
         {section === "System" && (
           <div>
+            {chooseAgent && (
+              <>
+                <h3>Ask agent</h3>
+                <div className="md-options">
+                  <div className="md-default-app">
+                    <span>{workspace.rememberedAgent?.name ?? "Ask every time"}</span>
+                    <button aria-haspopup="dialog" onClick={chooseAgent}>
+                      Change chat app…
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
             <h3>Stickies & daily files</h3>
             <div className="md-options">
               <SavedStickies />
+              {select("floatingColor", "Floating note color", [
+                "App theme",
+                "Yellow",
+              ])}
+              <label>
+                New floating note from any app ({mac ? "⌥⌘N" : "Ctrl+Alt+N"})
+                <input
+                  type="checkbox"
+                  checked={workspace.floatingShortcut}
+                  onChange={(event) =>
+                    update({ floatingShortcut: event.target.checked })
+                  }
+                />
+              </label>
               <label>
                 Quick capture ({mac ? "⌘⌥⇧N" : "Ctrl+Alt+Shift+N"})
                 <input
@@ -825,7 +844,7 @@ export function locationIcon(
       (book?.root.id === root.id && !book.path) ||
       books.some((b) => b.id === root.id && !b.path)
     )
-      return <BookOpen className="md-book-icon" />;
+      return <BookExpanded className="md-book-icon" />;
     if (root.branch) return <GitBranch />;
     if (inCloudStorage(root.path)) return <Cloud />;
   }
@@ -836,8 +855,10 @@ export function Breadcrumbs({
   target,
   icon,
   reveal,
+  children,
 }: {
   target: Target;
+  children?: ReactNode;
   icon: ReactNode;
   reveal: (folder: Target) => void;
 }) {
@@ -853,6 +874,7 @@ export function Breadcrumbs({
     if (typeof ResizeObserver === "undefined") return;
     const resize = new ResizeObserver(end);
     resize.observe(element);
+    resize.observe(element.lastElementChild!);
     return () => resize.disconnect();
   }, [path, root.path]);
   return (
@@ -874,17 +896,14 @@ export function Breadcrumbs({
               {index === 0 && icon}
               <span>{label}</span>
             </button>
-            <ChevronRight />
           </span>
         );
       })}
-      <strong
-        aria-current="page"
-        title={fullPath(target)}
-        data-tauri-drag-region
-      >
-        {basename(path)}
-      </strong>
+      {children ?? (
+        <strong aria-current="page" title={fullPath(target)}>
+          {basename(path)}
+        </strong>
+      )}
     </div>
   );
 }
@@ -1432,7 +1451,7 @@ export function PageNavigation({
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
       >
-        <BookOpen />
+        {expanded ? <BookExpanded /> : <Book />}
       </button>
       <button
         className="md-book-toggle"
@@ -1441,7 +1460,7 @@ export function PageNavigation({
         aria-expanded={!collapsed}
         onClick={() => disclosure.setExpanded(key, collapsed)}
       >
-        <BookOpen />
+        {collapsed ? <Book /> : <BookExpanded />}
       </button>
       <nav aria-label="Documentation">
         <div className="md-book-heading">
@@ -1512,8 +1531,6 @@ export function PageNavigation({
 
 type Navigation = {
   source?: LibrarySource;
-  savedIcon?: (id: string) => ReactNode;
-  fileIcon?: (path: string) => ReactNode;
   mobileRoot?: (id: string) => { name: string; account?: string } | undefined;
   browse?: (folder: Target) => void;
   selectFolder?: (folder: Target) => void;
@@ -1551,7 +1568,7 @@ export function FileIcon({
   nav: Pick<Navigation, "source" | "current" | "currentIcon"> & {
     revision?: number;
   };
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const revision = useContext(DirectoryRevision);
   const source = nav.source ?? desktopLibrary;
@@ -1583,7 +1600,7 @@ export function FileIcon({
   return (
     <>
       <i ref={marker} hidden />
-      {icon ? <PageIcon icon={icon} /> : children}
+      {icon ? <PageIcon icon={icon} /> : (children ?? (csv ? <Table /> : <Note />))}
     </>
   );
 }
@@ -1594,7 +1611,6 @@ const FileRow = memo(function FileRow({
   title,
   docs,
   source,
-  fileIcon,
   current,
   currentIcon,
   tree,
@@ -1602,7 +1618,7 @@ const FileRow = memo(function FileRow({
   dirty,
   actions,
 }: Target &
-  Pick<Navigation, "docs" | "fileIcon" | "current" | "currentIcon"> & {
+  Pick<Navigation, "docs" | "current" | "currentIcon"> & {
     title?: string;
     source: LibrarySource;
     tree?: TeamTree;
@@ -1627,15 +1643,7 @@ const FileRow = memo(function FileRow({
         })
       }
     >
-      <FileIcon file={target} nav={{ source, current, currentIcon }}>
-        {!docs && fileIcon ? (
-          fileIcon(path)
-        ) : csv ? (
-          <FileSpreadsheet />
-        ) : (
-          !docs && <FileText className="md-tree-icon" />
-        )}
-      </FileIcon>
+      <FileIcon file={target} nav={{ source, current, currentIcon }} />
       <span title={docs ? title : undefined}>
         {docs && source.lazyTitles && !title && !csv ? (
           <SavedPageTitle file={target} source={source} />
@@ -1727,7 +1735,6 @@ function Directory({
               title={entry.title}
               docs={docs}
               source={source}
-              fileIcon={nav.fileIcon}
               current={selected ? current : undefined}
               currentIcon={selected ? nav.currentIcon : undefined}
               active={selected ? active : undefined}
@@ -1823,6 +1830,10 @@ function LocationCard({
     };
   }, [active, mobile, project, root.id, dismiss]);
 
+  function preview(target: Element) {
+    if (target.closest("button[aria-label]")) dismiss();
+    else setActive(true);
+  }
   const step = !current
     ? trusted
       ? "Open Git"
@@ -1838,7 +1849,7 @@ function LocationCard({
   const routine =
     step === "Check for updates" || step === checked || step === "Open Git";
   const branch = current?.branch !== "main" ? current?.branch : undefined;
-  const compact = routine && !branch;
+  const compact = routine || step === "Publish" || step === "Review changes";
   const gitButton = sync && (
     <button
       className="md-location-git"
@@ -1849,11 +1860,10 @@ function LocationCard({
       onClick={() => sync(root)}
     >
       <GitBranch />
-      {branch && <span>{branch}</span>}
-      {!routine && <b>{step}</b>}
+      {!compact && branch && <span>{branch}</span>}
+      {!compact && <b>{step}</b>}
     </button>
   );
-  const parentPath = parent(root.path);
   const beside = window.innerWidth >= 760;
   const conflicts = status?.changes.filter((change) => change.conflict).length;
   return (
@@ -1864,40 +1874,22 @@ function LocationCard({
       role="group"
       aria-label={rootName(root)}
       aria-describedby={anchor ? id : undefined}
-      onMouseOver={(event) =>
-        setActive(!(event.target as Element).closest(".md-secondary"))
-      }
+      onMouseOver={(event) => preview(event.target as Element)}
       onMouseLeave={dismiss}
-      onFocus={(event) => setActive(!event.target.closest(".md-secondary"))}
+      onFocus={(event) => preview(event.target)}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) dismiss();
       }}
       onClickCapture={dismiss}
     >
       {children(compact && gitButton)}
-      {(!current || !compact || styleButton) && (
+      {((gitButton && !compact) || mobile || builtIn || styleButton) && (
         <div className="md-sync-row">
-          {!current && (
+          {(mobile || builtIn) && (
             <span className="md-location-parent">
-              {mobile ? (
-                root.branch ? (
-                  <GitBranch />
-                ) : (
-                  <Files />
-                )
-              ) : builtIn ? (
-                <BookOpen />
-              ) : inCloudStorage(root.path) ? (
-                <Cloud />
-              ) : (
-                <Laptop />
-              )}
+              {builtIn ? <BookOpen /> : root.branch ? <GitBranch /> : <Files />}
               <span>
-                {mobile
-                  ? (root.branch ?? "Files")
-                  : builtIn
-                    ? "Built in"
-                    : basename(parentPath) || "Local folder"}
+                {builtIn ? "Built in" : (root.branch ?? "Files")}
                 {mobile && root.branch && !mobile.account && " · Read only"}
               </span>
             </span>
@@ -2091,29 +2083,19 @@ function Branch({
       row.current?.scrollIntoView?.({ block: "nearest" });
     }
   }, [reveal, root.id, start, path, key, setExpanded]);
-  const folderIcon =
-    book || saved ? (
-      <BookOpen className="md-book-icon" />
-    ) : (
-      !nav.docs &&
-      (expanded ? (
-        <FolderOpen className="md-tree-icon" />
-      ) : (
-        <Folder className="md-tree-icon" />
-      ))
-    );
+  const BookIcon = expanded ? BookExpanded : Book;
+  const SpaceIcon = expanded ? SpaceOpen : Space;
+  const FolderIcon = expanded ? FolderExpanded : Folder;
+  const stateIcon = book || saved ? (
+    <BookIcon className="md-book-icon" />
+  ) : card ? (
+    <SpaceIcon className="md-space-icon" />
+  ) : (
+    <FolderIcon className="md-folder-icon" />
+  );
   const destination =
     nav.selectedFolder?.root.id === root.id && nav.selectedFolder.path === path;
-  const disclosure = !leaf && (
-    <button
-      aria-label={`${expanded ? "Collapse" : "Expand"} ${label}`}
-      aria-expanded={expanded}
-      onClick={toggle}
-    >
-      <ChevronRight />
-    </button>
-  );
-  const leading = !!path && !!nav.books;
+  const leading = !!nav.books;
   const changeLabel = changes
     ? `${changes} changed ${changes === 1 ? "document" : "documents"}`
     : undefined;
@@ -2124,8 +2106,22 @@ function Branch({
       data-root={nav.drag && root.id}
       data-folder={nav.drag && path}
     >
-      {icon}
-      {leading && disclosure}
+      {!leaf && (
+        <button
+          className="md-disclosure"
+          aria-label={`${expanded ? "Collapse" : "Expand"} ${label}`}
+          aria-expanded={expanded}
+          onClick={toggle}
+        >
+          {icon && <i className="md-location-icon">{icon}</i>}
+          {!card && readme && (
+            <FileIcon file={{ root, path: readme }} nav={nav}>
+              {false}
+            </FileIcon>
+          )}
+          {stateIcon}
+        </button>
+      )}
       <button
         ref={row}
         data-nav-item=""
@@ -2141,27 +2137,14 @@ function Branch({
         aria-expanded={nameToggles && !nav.browse ? expanded : undefined}
         onClick={activate}
       >
-        {!icon &&
-          (readme ? (
-            <FileIcon file={{ root, path: readme }} nav={nav}>
-              {folderIcon}
-            </FileIcon>
-          ) : (
-            folderIcon
-          ))}
+        {leaf && (
+          icon ? <i className="md-location-icon">{icon}</i> :
+          <FileIcon file={{ root, path: readme }} nav={nav} />
+        )}
         <span>
           {card?.mobile?.name ?? (path && nav.docs ? pageLabel(label) : label)}
         </span>
       </button>
-      {!path && !!changes && (
-        <small
-          className="md-change-count"
-          role="status"
-          aria-label={changeLabel}
-        >
-          {changes}
-        </small>
-      )}
       {nav.history && tree && path && (
         <button
           className="md-history-button"
@@ -2175,7 +2158,6 @@ function Branch({
         </button>
       )}
       {gitButton}
-      {!leading && disclosure}
       {settings && (
         <button
           className="md-secondary"
@@ -2529,28 +2511,6 @@ function ManualMcp({ id, client }: { id: string; client: string }) {
         </>
       )}
     </details>
-  );
-}
-
-export function LocationIconButton({
-  name,
-  icon,
-  edit,
-}: {
-  name: string;
-  icon: ReactNode;
-  edit: () => void;
-}) {
-  return (
-    <button
-      className="md-location-icon"
-      aria-haspopup="dialog"
-      aria-label={`Change icon for ${name}`}
-      title="Change icon or logo"
-      onClick={edit}
-    >
-      {icon}
-    </button>
   );
 }
 
@@ -2998,11 +2958,9 @@ export function Sidebar({
         root={{ id: root.id, path: root.path, branch: root.branch }}
         path=""
         icon={
-          <LocationIconButton
-            name={rootName(root)}
-            icon={icon(root)}
-            edit={() => setEditing(root)}
-          />
+          root.icon || builtIn?.id === root.id || inCloudStorage(root.path)
+            ? icon(root)
+            : undefined
         }
         nav={{ ...nav, revision: revision(root.id) }}
         settings={() => setEditing(root)}
@@ -3034,8 +2992,8 @@ export function Sidebar({
             nav.disclosure.setExpanded(label, !open);
           }}
         >
+          {recent ? <History /> : <Pin />}
           {label}
-          <ChevronRight />
         </summary>
         <div
           role="group"
@@ -3063,15 +3021,7 @@ export function Sidebar({
               }}
               onClick={() => nav.open(file)}
             >
-              <FileIcon file={file} nav={nav}>
-                {nav.savedIcon ? (
-                  nav.savedIcon(file.root.id)
-                ) : isCsv(file.path) ? (
-                  <FileSpreadsheet />
-                ) : (
-                  !nav.docs && <FileText />
-                )}
-              </FileIcon>
+              <FileIcon file={file} nav={nav} />
               <span>
                 {nav.docs && !isCsv(file.path) ? (
                   <SavedPageTitle
@@ -3176,43 +3126,48 @@ export function Sidebar({
           {group("Pinned", workspace.pins)}
           <div className="md-row md-group">
             <span>Locations</span>
-            {nav.team && nav.toggleChanges && (
-              <button
-                title="Changed files only in the active Git location"
-                aria-label="Changed files only"
-                aria-pressed={nav.team.only}
-                onClick={nav.toggleChanges}
-              >
-                <ListTree />
-              </button>
-            )}
-            {workspace.locations.length > 0 && (
-              <button
-                aria-label="Hide folders without Markdown, MDX or CSV files"
-                aria-pressed={workspace.hideEmpty}
-                title={
-                  workspace.hideEmpty
-                    ? "Show all folders"
-                    : "Hide folders without Markdown, MDX or CSV files"
-                }
-                onClick={() => update({ hideEmpty: !workspace.hideEmpty })}
-              >
-                <ListFilter />
-              </button>
-            )}
             {!empty && (
-              <button
-                aria-label="Documentation view"
-                aria-pressed={workspace.docs}
-                title={
-                  workspace.docs
-                    ? "Show filenames"
-                    : "Documentation view · Show page titles"
-                }
-                onClick={() => update({ docs: !workspace.docs })}
-              >
-                <BookOpen />
-              </button>
+              <>
+                <button
+                  aria-label="View options"
+                  popoverTarget="md-location-options"
+                  data-filtered={nav.team?.only || undefined}
+                >
+                  <SlidersHorizontal />
+                </button>
+                <PaletteMenu id="md-location-options">
+                  {nav.team && nav.toggleChanges && (
+                    <button
+                      aria-label="Changed files only"
+                      aria-pressed={nav.team.only}
+                      onClick={nav.toggleChanges}
+                    >
+                      Changed files only {nav.team.only && <Check />}
+                    </button>
+                  )}
+                  {workspace.locations.length > 0 && (
+                    <button
+                      aria-label="Hide empty folders"
+                      title={
+                        workspace.hideEmpty
+                          ? "Show all folders"
+                          : "Hide folders without Markdown, MDX or CSV files"
+                      }
+                      aria-pressed={workspace.hideEmpty}
+                      onClick={() => update({ hideEmpty: !workspace.hideEmpty })}
+                    >
+                      Hide empty folders {workspace.hideEmpty && <Check />}
+                    </button>
+                  )}
+                  <button
+                    aria-label="Documentation view"
+                    aria-pressed={workspace.docs}
+                    onClick={() => update({ docs: !workspace.docs })}
+                  >
+                    Documentation view {workspace.docs && <Check />}
+                  </button>
+                </PaletteMenu>
+              </>
             )}
             {actions}
             {add && workspace.locations.length > 0 && (

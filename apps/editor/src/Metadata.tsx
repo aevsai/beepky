@@ -156,6 +156,12 @@ function properties(text: string) {
     )
       return;
     const raw = text.slice(start, end).replace(/\r?\n$/, "");
+    const display =
+      isScalar(value) &&
+      typeof value.value === "string" &&
+      (value.type === "QUOTE_SINGLE" || value.type === "QUOTE_DOUBLE")
+        ? { quote: value.type, value: value.value }
+        : { quote: undefined, value: raw };
     fields.push({
       id,
       name: key.value,
@@ -163,7 +169,7 @@ function properties(text: string) {
       start,
       end: start + raw.length,
       after,
-      value: raw,
+      ...display,
     });
   }
   return fields;
@@ -200,7 +206,16 @@ function editProperties(
         : stringify(row.name).trimEnd();
     result += text.slice(keyEnd, start);
     if (row.value && start === end && text[start - 1] === ":") result += " ";
-    result += row.value;
+    // Keep original escapes and wrapping unless the decoded string changed.
+    if (row.value === field.value) result += text.slice(start, end);
+    else if (field.quote) {
+      result += stringify(row.value.replaceAll("\r\n", "\n"), {
+        defaultStringType: row.value.includes("\n")
+          ? "QUOTE_DOUBLE"
+          : field.quote,
+        lineWidth: 0,
+      }).trimEnd();
+    } else result += row.value;
     if (row.value && start === end && text[end] === "#") result += " ";
     cursor = end;
   }
@@ -331,7 +346,7 @@ export function Metadata({
                 );
               }
               return (
-                <div key={id} className="md-property">
+                <div key={id} className="md-property" data-value={value}>
                   <input
                     aria-label={`Property name ${index + 1}`}
                     title={name}
@@ -348,7 +363,7 @@ export function Metadata({
                     placeholder="Value"
                     autoCapitalize="off"
                     autoCorrect="off"
-                    rows={Math.min(5, value.split("\n").length)}
+                    rows={1}
                     value={value}
                     onChange={(e) =>
                       change({

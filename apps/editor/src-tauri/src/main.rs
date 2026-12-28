@@ -30,7 +30,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let builder = builder.manage(platform::draft::DraftBridge::default());
     builder
         .manage(platform::Incoming::new(args))
-        .manage(platform::SmallWindow::default())
         .setup(|app| {
             app.manage(FolderStore::new(
                 app.path().app_data_dir()?.join(".folder-grants"),
@@ -59,10 +58,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .on_menu_event(menu::dispatch)
         .invoke_handler(tauri::generate_handler![
             menu::update_menu,
+            menu::document_context_menu,
             notes::open_note,
+            notes::open_note_in_editor,
             notes::note_window,
-            notes::capture_shortcut,
-            commands::toggle_small_window,
+            notes::note_shortcut,
+            notes::open_document_note,
             #[cfg(target_os = "macos")]
             platform::agent::agent_apps,
             #[cfg(target_os = "macos")]
@@ -106,6 +107,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             match event {
                 #[cfg(target_os = "macos")]
                 RunEvent::Exit => platform::agent::restore_chat(),
+                RunEvent::WindowEvent {
+                    event: WindowEvent::Destroyed,
+                    label,
+                    ..
+                } => {
+                    if let Some(id) = label.strip_prefix(notes::DOCUMENT_PREFIX) {
+                        let _ = app.emit_to("main", "editor-action", format!("unfloat:draft:{id}"));
+                    }
+                    return;
+                }
                 RunEvent::WindowEvent {
                     event: WindowEvent::CloseRequested { api, .. },
                     label,

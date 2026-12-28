@@ -3,7 +3,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type KeyboardEvent,
   type ReactNode,
 } from "react";
 import {
@@ -19,7 +18,8 @@ import {
   X,
 } from "lucide-react";
 import { isCsv } from "@beepky/ui/csv";
-import { FileSearch } from "@beepky/ui/icons";
+import { PaletteMenu } from "./PaletteMenu";
+import { BookSearch } from "@beepky/ui/icons";
 import { LocationIcon } from "@beepky/ui/location-icon";
 import { findMatches } from "@beepky/ui/editor-search";
 import {
@@ -54,70 +54,6 @@ function matchedText(text: string, query: string) {
       <mark>{text.slice(match.from, match.to)}</mark>
       {text.slice(match.to)}
     </>
-  );
-}
-
-export function navigatePalette(
-  event: KeyboardEvent<HTMLElement>,
-  selector: string,
-) {
-  const { key, target } = event;
-  if (
-    event.nativeEvent.isComposing ||
-    !["ArrowUp", "ArrowDown", "Enter"].includes(key)
-  )
-    return;
-  const items = Array.from(
-    event.currentTarget.querySelectorAll<HTMLElement>(selector),
-  );
-  const index = items.indexOf(target as HTMLElement);
-  if (index < 0 || items.length < 2) return;
-  if (key === "Enter") {
-    if (!(target instanceof HTMLInputElement)) return;
-    event.preventDefault();
-    items[1].focus();
-    items[1].click();
-  } else {
-    event.preventDefault();
-    items.at((index + (key === "ArrowDown" ? 1 : -1)) % items.length)?.focus();
-  }
-}
-
-export function PaletteMenu({
-  id,
-  children,
-}: {
-  id: string;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      id={id}
-      className="md-palette-menu"
-      popover="auto"
-      onBeforeToggle={(event) => {
-        if (event.newState !== "open") return;
-        const menu = event.currentTarget;
-        const rect = menu.previousElementSibling!.getBoundingClientRect();
-        menu.style.top = `${rect.bottom + 4}px`;
-        menu.style.right = `${window.innerWidth - rect.right}px`;
-      }}
-      onToggle={(event) => {
-        if (event.newState !== "open") return;
-        const menu = event.currentTarget;
-        (
-          menu.querySelector<HTMLButtonElement>('[aria-pressed="true"]') ??
-          menu.querySelector<HTMLButtonElement>("button:enabled")
-        )?.focus();
-      }}
-      onClick={(event) => {
-        if ((event.target as Element).closest("button"))
-          event.currentTarget.hidePopover?.();
-      }}
-      onKeyDown={(event) => navigatePalette(event, "button:enabled")}
-    >
-      {children}
-    </div>
   );
 }
 
@@ -170,7 +106,7 @@ export function SearchButton({
       aria-haspopup="dialog"
       onClick={onClick}
     >
-      <FileSearch />
+      <BookSearch />
       {label && <span>Search locations</span>}
     </button>
   );

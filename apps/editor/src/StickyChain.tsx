@@ -10,8 +10,8 @@ function paginate(parts: string[], field: HTMLTextAreaElement) {
   const sheets: Sheet[] = [];
   const probe = field.cloneNode() as HTMLTextAreaElement;
   probe.removeAttribute("autofocus");
-  probe.style.cssText =
-    "position:absolute;visibility:hidden;pointer-events:none";
+  // Absolute sizing would otherwise include the floating sheet's padding.
+  probe.style.cssText = `position:absolute;inset:0;visibility:hidden;pointer-events:none;width:${field.clientWidth}px;height:${field.clientHeight}px`;
   field.after(probe);
   try {
     const fits = (text: string) => {
@@ -92,9 +92,13 @@ export function StickyChain({
       if (index >= 0) turn(index);
     }
     measure();
+    if (compact) window.addEventListener("resize", measure);
     document.fonts?.addEventListener("loadingdone", measure);
-    return () => document.fonts?.removeEventListener("loadingdone", measure);
-  }, [note.text, note.more, note.typeface]);
+    return () => {
+      window.removeEventListener("resize", measure);
+      document.fonts?.removeEventListener("loadingdone", measure);
+    };
+  }, [note.text, note.more, note.typeface, compact]);
   useLayoutEffect(() => {
     const target = caret.current;
     const sheet = sheets[page];

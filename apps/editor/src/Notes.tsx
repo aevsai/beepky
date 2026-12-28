@@ -12,13 +12,13 @@ import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import {
-  AppWindow,
   ClipboardPaste,
   Copy,
   FileOutput,
   GripHorizontal,
   Link,
   Pin,
+  PinOff,
   Save,
   Trash2,
 } from "lucide-react";
@@ -193,6 +193,7 @@ export function NoteCard({
   index = 0,
   active,
   raise,
+  quote,
   children,
 }: {
   note: Note;
@@ -200,7 +201,8 @@ export function NoteCard({
   index?: number;
   active?: boolean;
   raise?: () => void;
-  children: ReactNode;
+  quote?: ReactNode;
+  children: (handle: ReactNode) => ReactNode;
 }) {
   const card = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; dx: number; dy: number } | null>(null);
@@ -265,6 +267,92 @@ export function NoteCard({
     if (!commit({ ...note, position: point.current }, note))
       place(note.position);
   }
+  const handle = (
+    <>
+      <button
+        className="note-grip"
+        aria-label="Move sticky"
+        title="Drag or use arrow keys to move"
+        onPointerDown={(event) => {
+          if (event.button !== 0 || drag.current) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          const { x, y } = point.current;
+          drag.current = {
+            id: event.pointerId,
+            dx: event.clientX - x,
+            dy: event.clientY + scrollOffset() - y,
+          };
+        }}
+        onPointerMove={(event) => {
+          const start = drag.current;
+          if (start?.id === event.pointerId)
+            place(
+              {
+                x: event.clientX - start.dx,
+                y: event.clientY + scrollOffset() - start.dy,
+              },
+              true,
+            );
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+          place(note.position);
+        }}
+        onLostPointerCapture={(event) => {
+          if (drag.current?.id !== event.pointerId) return;
+          drag.current = null;
+          save();
+        }}
+        onKeyDown={(event) => {
+          const delta: Record<string, number[]> = {
+            ArrowLeft: [-12, 0],
+            ArrowRight: [12, 0],
+            ArrowUp: [0, -12],
+            ArrowDown: [0, 12],
+          };
+          const step = delta[event.key];
+          if (!step) return;
+          event.preventDefault();
+          const { x, y } = point.current;
+          place({ x: x + step[0], y: y + step[1] }, true);
+          save();
+        }}
+      >
+        <GripHorizontal />
+      </button>
+      {quote}
+      <button
+        className="note-pin"
+        aria-label={note.pinned ? "Unpin sticky" : "Pin sticky"}
+        aria-pressed={!!note.pinned}
+        title={
+          note.pinned ? "Scroll with the page" : "Keep in view while scrolling"
+        }
+        onClick={() => {
+          const sheet = card.current!.closest<HTMLElement>(
+            ".md-prose, .md-body",
+          )!;
+          const { x, y } = point.current;
+          commit(
+            {
+              ...note,
+              pinned: !note.pinned,
+              position: {
+                x,
+                y: Math.max(
+                  0,
+                  y + (note.pinned ? sheet.scrollTop : -sheet.scrollTop),
+                ),
+              },
+            },
+            note,
+          );
+        }}
+      >
+        {note.pinned ? <Pin fill="currentColor" /> : <PinOff />}
+      </button>
+    </>
+  );
   return (
     <div
       ref={card}
@@ -275,92 +363,7 @@ export function NoteCard({
       onPointerDownCapture={raise}
       onFocusCapture={raise}
     >
-      <div className="note-handle">
-        <button
-          className="note-grip"
-          aria-label="Move sticky"
-          title="Drag or use arrow keys to move"
-          onPointerDown={(event) => {
-            if (event.button !== 0 || drag.current) return;
-            event.currentTarget.setPointerCapture(event.pointerId);
-            const { x, y } = point.current;
-            drag.current = {
-              id: event.pointerId,
-              dx: event.clientX - x,
-              dy: event.clientY + scrollOffset() - y,
-            };
-          }}
-          onPointerMove={(event) => {
-            const start = drag.current;
-            if (start?.id === event.pointerId)
-              place(
-                {
-                  x: event.clientX - start.dx,
-                  y: event.clientY + scrollOffset() - start.dy,
-                },
-                true,
-              );
-          }}
-          onPointerCancel={() => {
-            drag.current = null;
-            place(note.position);
-          }}
-          onLostPointerCapture={(event) => {
-            if (drag.current?.id !== event.pointerId) return;
-            drag.current = null;
-            save();
-          }}
-          onKeyDown={(event) => {
-            const delta: Record<string, number[]> = {
-              ArrowLeft: [-12, 0],
-              ArrowRight: [12, 0],
-              ArrowUp: [0, -12],
-              ArrowDown: [0, 12],
-            };
-            const step = delta[event.key];
-            if (!step) return;
-            event.preventDefault();
-            const { x, y } = point.current;
-            place({ x: x + step[0], y: y + step[1] }, true);
-            save();
-          }}
-        >
-          <GripHorizontal />
-        </button>
-        <button
-          className="note-pin"
-          aria-label={note.pinned ? "Unpin sticky" : "Pin sticky"}
-          aria-pressed={!!note.pinned}
-          title={
-            note.pinned
-              ? "Scroll with the page"
-              : "Keep in view while scrolling"
-          }
-          onClick={() => {
-            const sheet = card.current!.closest<HTMLElement>(
-              ".md-prose, .md-body",
-            )!;
-            const { x, y } = point.current;
-            commit(
-              {
-                ...note,
-                pinned: !note.pinned,
-                position: {
-                  x,
-                  y: Math.max(
-                    0,
-                    y + (note.pinned ? sheet.scrollTop : -sheet.scrollTop),
-                  ),
-                },
-              },
-              note,
-            );
-          }}
-        >
-          <Pin fill={note.pinned ? "currentColor" : "none"} />
-        </button>
-      </div>
-      {children}
+      {children(handle)}
     </div>
   );
 }
@@ -520,94 +523,99 @@ export function Stickies({
           index={notes.length - 1 - i}
           active={active === note.id}
           raise={() => select(note.id)}
-        >
-          {note.quote && (
-            <button
-              className="note-quote"
-              title={note.quote}
-              disabled={!editor || note.target !== tools.document}
-              onClick={() => {
-                if (!editor) return;
-                const from = locate(editor, note);
-                if (!from) {
-                  fail(
-                    "The passage changed or is ambiguous. The original quote is kept here.",
-                  );
-                  return;
-                }
-                fail("");
-                editor
-                  .chain()
-                  .focus()
-                  .setTextSelection({
-                    from,
-                    to: from + note.quote!.length,
-                  })
-                  .scrollIntoView()
-                  .run();
-              }}
-            >
-              “{note.quote}”
-            </button>
-          )}
-          <Paper note={note} autoFocus={active === note.id}>
-            {location && note.scope === "Document" && (
-              <button onClick={() => toggleLocationPin(note)}>
-                <Pin />
-                {note.pinnedLocation
-                  ? "Unpin from location"
-                  : "Pin to location"}
-              </button>
-            )}
-            {!tools.browser && (
+          quote={
+            note.quote && (
               <button
-                onClick={() =>
-                  void invoke("open_note", { id: note.id }).catch((e) =>
-                    fail(String(e)),
-                  )
-                }
-              >
-                <AppWindow /> Float on desktop
-              </button>
-            )}
-            {editor && (
-              <button
-                disabled={!noteText(note)}
+                className="note-quote"
+                title={note.quote}
+                disabled={!editor || note.target !== tools.document}
                 onClick={() => {
-                  editor.commands.focus(editor.state.selection.to);
-                  editor.view.pasteText(noteText(note));
+                  if (!editor) return;
+                  const from = locate(editor, note);
+                  if (!from) {
+                    fail(
+                      "The passage changed or is ambiguous. The original quote is kept here.",
+                    );
+                    return;
+                  }
+                  fail("");
+                  editor
+                    .chain()
+                    .focus()
+                    .setTextSelection({
+                      from,
+                      to: from + note.quote!.length,
+                    })
+                    .scrollIntoView()
+                    .run();
                 }}
               >
-                <ClipboardPaste /> Insert into document
+                “{note.quote}”
               </button>
-            )}
-            <button
-              disabled={!noteText(note)}
-              onClick={() => tools.export(noteText(note))}
+            )
+          }
+        >
+          {(handle) => (
+            <Paper
+              handle={handle}
+              note={note}
+              autoFocus={active === note.id}
+              openWindow={
+                tools.browser
+                  ? undefined
+                  : () =>
+                      void invoke("open_note", { id: note.id }).catch((e) =>
+                        fail(String(e)),
+                      )
+              }
             >
-              <Save /> Save copy…
-            </button>
-            <button
-              className="note-delete"
-              onClick={async () => {
-                const message =
-                  "Delete this private note and all linked stickies?";
-                if (
-                  !noteText(note) ||
-                  (tools.browser
-                    ? window.confirm(message)
-                    : await confirm(message, {
-                        kind: "warning",
-                        okLabel: "Delete",
-                        cancelLabel: "Cancel",
-                      }))
-                )
-                  storeNote(note, note, true);
-              }}
-            >
-              <Trash2 /> Delete note
-            </button>
-          </Paper>
+              {location && note.scope === "Document" && (
+                <button onClick={() => toggleLocationPin(note)}>
+                  <Pin />
+                  {note.pinnedLocation
+                    ? "Unpin from location"
+                    : "Pin to location"}
+                </button>
+              )}
+              {editor && (
+                <button
+                  disabled={!noteText(note)}
+                  onClick={() => {
+                    editor.commands.focus(editor.state.selection.to);
+                    editor.view.pasteText(noteText(note));
+                  }}
+                >
+                  <ClipboardPaste /> Insert into document
+                </button>
+              )}
+              <button
+                disabled={!noteText(note)}
+                onClick={() => tools.export(noteText(note))}
+              >
+                <Save /> Save copy…
+              </button>
+              <button
+                className="note-delete"
+                onClick={async () => {
+                  const message =
+                    "Delete this private note and all linked stickies?";
+                  if (
+                    !noteText(note) ||
+                    (tools.browser
+                      ? window.confirm(message)
+                      : await confirm(message, {
+                          kind: "warning",
+                          okLabel: "Delete",
+                          cancelLabel: "Cancel",
+                        }))
+                  )
+                    storeNote(note, note, true);
+                }}
+              >
+                <Trash2 /> Delete note
+              </button>
+            </Paper>
+          )}
         </NoteCard>
       ))}
     </div>

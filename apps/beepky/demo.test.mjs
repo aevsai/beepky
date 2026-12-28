@@ -163,7 +163,7 @@ test("the homepage edits local documents, protects external changes and shares o
   assert.equal(await page.locator('.md-tools img').count(), 0);
   const nav = page.getByRole('navigation', { name: 'Locations' });
   const row = name => nav.getByRole('button', { name, exact: true });
-  const mark = row('Change icon for Beepky');
+  const mark = row('Collapse Beepky');
   assert.equal(await mark.locator('img').getAttribute('src'), '/beepky.png');
   await nav.locator('.md-location-card [aria-current="page"]').waitFor();
   assert.equal(await row('Beepky').getAttribute('aria-current'), 'page');
@@ -198,12 +198,15 @@ test("the homepage edits local documents, protects external changes and shares o
   }
   await button('Show locations').click();
   await row('Collapse Features').click();
+  await row('View options').click();
   const titles = row('Documentation view');
   assert.equal(await titles.getAttribute('aria-pressed'), 'true');
   await row('Documentation as code').waitFor();
   await titles.click();
   await page.reload();
+  await row('View options').click();
   assert.equal(await titles.getAttribute('aria-pressed'), 'false');
+  await page.keyboard.press('Escape');
   await row('Expand Features').waitFor();
   await row('documentation-as-code.md').click();
   await page.getByRole('heading', { name: 'Documentation as code', exact: true }).waitFor();
@@ -456,7 +459,7 @@ test('web editor uses shared location preferences, search, pins and private note
   assert.equal(page.url(), url);
   const underline = () => page.locator('.rich-editor-surface a').first().evaluate(a => getComputedStyle(a).textDecorationColor);
   assert.equal(await underline(), 'rgb(239, 165, 26)');
-  await button('Change icon for Beepky').click();
+  await button('Location settings for Beepky').click();
   assert.equal(await button('Disconnect Beepky').count(), 0);
   await page.getByText('Using app defaults').waitFor();
   await choose('Accent color', 'Teal');
@@ -474,7 +477,7 @@ test('web editor uses shared location preferences, search, pins and private note
     const [italic] = await document.fonts.load(`italic ${fontSize} ${fontFamily}`);
     return [italic.family.replaceAll('"', ''), italic.style, fontSize, lineHeight];
   }), ['Source Serif 4', 'italic', '17px', '28px']);
-  assert.equal(await button('Change icon for Beepky').innerText(), '🐝');
+  assert.equal(await button('Collapse Beepky').textContent(), '🐝');
   assert.equal(await underline(), 'rgb(117, 217, 220)');
   await button('Location settings for Beepky').click();
   await button('Reset icon').click();
@@ -507,6 +510,7 @@ test('web editor uses shared location preferences, search, pins and private note
   await page.getByRole('searchbox').fill('page titles as chapter names');
   await page.getByRole('option', { name: /README\.md/ }).click();
   await button('Close find').click();
+  await button('File actions').click();
   await button('Add sticky').click();
   const reminder = page.getByLabel('Sticky text');
   await reminder.fill('Private reminder');

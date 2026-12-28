@@ -87,6 +87,12 @@ export function useSharedDraft(
 ) {
   const [untitled, setUntitled] = useState<string>();
   const [paused, setPaused] = useState(false);
+  const [unavailable, setUnavailable] = useState("");
+  useEffect(() => {
+    if (!unavailable) return;
+    const timer = window.setTimeout(() => setUnavailable(""), 8000);
+    return () => window.clearTimeout(timer);
+  }, [unavailable]);
   const [choosing, setChoosing] = useState(false);
   const path = file?.path;
   const id = canShareDraft && !paused ? (file?.root.id ?? untitled) : undefined;
@@ -201,6 +207,7 @@ export function useSharedDraft(
       setLive(undefined);
       return;
     }
+    setUnavailable("");
     const key = crypto.randomUUID();
     setLive({ key, id, path, revision: crypto.randomUUID(), changes: 0 });
     let active = true;
@@ -216,7 +223,7 @@ export function useSharedDraft(
       } catch (e) {
         if (active) {
           setPaused(true);
-          report(`MCP draft unavailable: ${String(e)}`);
+          setUnavailable(`MCP draft unavailable: ${String(e)}`);
         }
       }
     });
@@ -244,9 +251,12 @@ export function useSharedDraft(
   return {
     live,
     choosing,
+    unavailable,
+    dismiss: () => setUnavailable(""),
     reset,
     switched() {
       reset();
+      setUnavailable("");
       setChoosing(false);
       setPaused(false);
       setUntitled(undefined);

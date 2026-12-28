@@ -1,11 +1,11 @@
 .md-location-card {
   position: relative;
-  margin-block: 4px 6px;
+  margin-block: 2px;
   border-radius: 6px;
   background: var(--sidebar);
 }
 .md-location-card:has(.md-folder > [data-nav-item]:is(:hover, :focus-visible)) {
-  background: var(--surface-2);
+  background: linear-gradient(var(--hover) 0 0), var(--sidebar);
 }
 .md-location-card:has([aria-current]) {
   background: linear-gradient(var(--sidebar-item-selected) 0 0), var(--sidebar);
@@ -41,13 +41,6 @@
 .md-folder .md-location-git:is(:hover, :focus-visible),
 .md-location-card:has([aria-current]) .md-location-git {
   color: inherit;
-}
-.md-change-count {
-  flex: none;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: var(--selected);
-  font-variant-numeric: tabular-nums;
 }
 .md-sync-row,
 .md-location-parent {
@@ -160,6 +153,18 @@
 }
 .md-app .md-page header .md-actions:has(.md-publish-button) {
   flex-basis: auto;
+}
+.md-actions > .md-publish-button {
+  position: relative;
+  margin-inline-end: 14px;
+}
+.md-actions > .md-publish-button::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: -10px;
+  height: 16px;
+  width: 1px;
+  background: var(--border);
 }
 .md-app .md-page .md-actions > .md-publish-button,
 .md-app .md-publish footer button:last-child:enabled {

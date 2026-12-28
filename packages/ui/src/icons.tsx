@@ -1,15 +1,18 @@
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
+  BookOpen02Icon,
   BookOpenIcon,
+  BookSearchIcon,
+  BookTextIcon,
   ChevronRightIcon,
   CircleArrowDown02Icon,
   CloudIcon,
   CodeIcon,
   Copy01Icon,
   EllipsisIcon,
-  FileSearchIcon,
   FilesIcon,
   FileTextIcon,
+  Folder03Icon,
   FolderIcon,
   FolderOpenIcon,
   FolderPlusIcon,
@@ -25,7 +28,10 @@ import {
   ListIcon,
   ListOrderedIcon,
   ListTreeIcon,
+  Note01Icon,
   NoteEditIcon,
+  PackageIcon,
+  PackageOpenIcon,
   PanelLeftCloseIcon,
   PlusIcon,
   QuoteIcon,
@@ -33,6 +39,7 @@ import {
   SidebarLeftIcon,
   SquarePenIcon,
   StrikethroughIcon,
+  TableIcon,
   TextBoldIcon,
   UserRoundSearchIcon,
 } from "@hugeicons/core-free-icons";
@@ -52,17 +59,20 @@ function icon(glyph: IconSvgElement) {
 
 export const ArrowDownCircle = icon(CircleArrowDown02Icon);
 export const Bold = icon(TextBoldIcon);
+export const Book = icon(BookTextIcon);
+export const BookExpanded = icon(BookOpen02Icon);
 export const BookOpen = icon(BookOpenIcon);
+export const BookSearch = icon(BookSearchIcon);
 export const ChevronRight = icon(ChevronRightIcon);
 export const Cloud = icon(CloudIcon);
 export const Code = icon(CodeIcon);
 export const Copy = icon(Copy01Icon);
 export const Ellipsis = icon(EllipsisIcon);
-export const FileSearch = icon(FileSearchIcon);
 export const Files = icon(FilesIcon);
 export const FileSpreadsheet = icon(GoogleSheetIcon);
 export const FileText = icon(FileTextIcon);
 export const Folder = icon(FolderIcon);
+export const FolderExpanded = icon(Folder03Icon);
 export const FolderOpen = icon(FolderOpenIcon);
 export const FolderPlus = icon(FolderPlusIcon);
 export const GitBranch = icon(GitBranchIcon);
@@ -76,12 +86,16 @@ export const List = icon(ListIcon);
 export const ListFilter = icon(ListFilterIcon);
 export const ListOrdered = icon(ListOrderedIcon);
 export const ListTree = icon(ListTreeIcon);
+export const Note = icon(Note01Icon);
 export const NotebookPen = icon(NoteEditIcon);
 export const PanelLeft = icon(SidebarLeftIcon);
 export const PanelLeftClose = icon(PanelLeftCloseIcon);
 export const Plus = icon(PlusIcon);
 export const Quote = icon(QuoteIcon);
 export const RefreshCw = icon(RefreshCwIcon);
+export const Space = icon(PackageIcon);
+export const SpaceOpen = icon(PackageOpenIcon);
 export const SquarePen = icon(SquarePenIcon);
 export const Strikethrough = icon(StrikethroughIcon);
+export const Table = icon(TableIcon);
 export const UserRoundSearch = icon(UserRoundSearchIcon);

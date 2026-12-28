@@ -9,6 +9,7 @@ import {
   type Ref,
 } from "react";
 import { createPortal } from "react-dom";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
 import { createLowlight } from "lowlight";
 import {
@@ -395,6 +396,7 @@ export type DocumentView = {
 /** Key by opened document, not by save version, to isolate selection and undo. */
 function DocumentSession({
   name,
+  noteRevision,
   pageIcon,
   photoKey,
   onSticky,
@@ -403,11 +405,11 @@ function DocumentSession({
   value,
   onChange,
   searchAction,
+  publishAction,
   saveActions,
   fileActions,
   actions,
   authors,
-  title,
   notice,
   review,
   breadcrumbs,
@@ -422,6 +424,7 @@ function DocumentSession({
   jump,
 }: {
   name: string;
+  noteRevision?: number;
   pageIcon?: string;
   photoKey?: string;
   onSticky?: (quote: string) => void;
@@ -430,11 +433,11 @@ function DocumentSession({
   value: string;
   onChange: (value: string) => void;
   searchAction?: ReactNode;
+  publishAction?: ReactNode;
   saveActions?: ReactNode;
   authors?: (selection: string) => void;
   fileActions?: ReactNode;
   actions?: DocumentActions;
-  title?: string;
   notice?: ReactNode;
   review?: Review;
   breadcrumbs?: ReactNode | ((menuId: string) => ReactNode);
@@ -457,6 +460,16 @@ function DocumentSession({
   );
   // The Markdown serializer cannot round-trip JSX, expressions or imports.
   const source = mdx || editingSource;
+  // Source follows value directly. Refresh the parsed views only for external edits.
+  const [loadedRevision, setLoadedRevision] = useState(noteRevision);
+  if (loadedRevision !== noteRevision) {
+    setLoadedRevision(noteRevision);
+    if (!source && csv) {
+      const next = csvTable(value);
+      setGrid(next);
+      if (next.error) setSource(true);
+    } else if (!source) setRich(richSource(value));
+  }
   const outlineId = useId();
   const [outline, setOutline] = useState<HTMLDivElement | null>(null);
   const [contents, setContents] = useState<HTMLElement | null>(null);
@@ -475,15 +488,18 @@ function DocumentSession({
   const [find, setFind] = useState(findRequest);
   const [inspector, setInspector] = useState<"metadata" | "icon">();
   const metadataOpen = inspector === "metadata" && !review;
+  const showMetadataButton =
+    !compact && !csv && splitMarkdownFrontmatter(value).body !== value;
   const visible = !metadataOpen && (outlinePreference?.visible ?? localOutline);
   function toggleOutline() {
     if (metadataOpen) setInspector(undefined);
     setVisible(!visible);
   }
   const metadataButton = useRef<HTMLButtonElement>(null);
+  const fileActionsButton = useRef<HTMLButtonElement>(null);
   function closeMetadata() {
     setInspector(undefined);
-    metadataButton.current?.focus();
+    (metadataButton.current ?? fileActionsButton.current)?.focus();
   }
   function applyMetadata(next: string) {
     if (!mdx) setRich(richSource(next));
@@ -648,6 +664,8 @@ function DocumentSession({
       setExporting(false);
     }
   }
+  const workspaceSticky = notes?.scope === "Workspace" && notes.workspace;
+  const stickyLabel = workspaceSticky ? "Add workspace sticky" : "Add sticky";
   useMenuCommands({
     "export-pdf": !review && !exporting && exportPdf,
     source: !mdx && [source ? "Return to Editor" : "Show Source", toggleSource],
@@ -663,7 +681,10 @@ function DocumentSession({
       ],
     metadata: !csv && (() => setInspector("metadata")),
     "page-icon": !csv && (() => setInspector("icon")),
-    sticky: notes && (() => addSticky.current?.()),
+    sticky: notes && [
+      workspaceSticky ? "Add Workspace Sticky" : "Add Sticky",
+      () => addSticky.current?.(),
+    ],
     stickies: notes && [
       notes.scope ? "Hide Stickies" : "Show Stickies",
       toggleStickies,
@@ -692,7 +713,8 @@ function DocumentSession({
       aria-label="Find in document"
       title="Find in document (⌘F)"
       aria-keyshortcuts="Meta+F"
-      onClick={() => setFind({})}
+      aria-expanded={!!find}
+      onClick={() => setFind(find ? undefined : {})}
     >
       <Search />
       {menuSearch && <span>Find in document</span>}
@@ -705,9 +727,26 @@ function DocumentSession({
         ref={page}
         aria-label={name}
         data-table-tools=""
+        onContextMenu={(event) => {
+          if (
+            compact || review || !notes || notes.browser || !isTauri() ||
+            event.defaultPrevented
+          ) return;
+          const target = event.target as Element;
+          if (
+            !event.currentTarget.contains(target) ||
+            target.closest(
+              'button, input, select, a, img, nav, [popover], dialog, [role="dialog"], .note-margin, .md-find, .md-docs, .md-outline',
+            )
+          ) return;
+          event.preventDefault();
+          void invoke("document_context_menu", {
+            editing: !!target.closest('textarea, [contenteditable="true"]'),
+          }).catch((error) => notes.fail(String(error)));
+        }}
       >
         <header data-tauri-drag-region>
-          {!compact && source && pageIcon && !review && !find && (
+          {!compact && source && pageIcon && !review && (
             <button
               aria-label="Change page icon"
               aria-haspopup="dialog"
@@ -719,40 +758,28 @@ function DocumentSession({
           {typeof breadcrumbs === "function"
             ? !find && !review && breadcrumbs(menuId)
             : (breadcrumbs ?? (
-                <strong title={title ?? name} data-tauri-drag-region>
+                <strong title={name} data-tauri-drag-region>
                   {name}
                 </strong>
               ))}
           {find && !review && (
             <FindBar
               request={find}
+              compact={compact}
               editor={source ? null : editor}
               field={source ? area : null}
               value={value}
               close={() => setFind(undefined)}
             />
           )}
-          <div className="md-actions" hidden={!!find || !!review}>
+          <div className="md-actions" hidden={(compact && !!find) || !!review}>
+            {publishAction}
             {!menuSearch && findButton}
             {!menuSearch && searchAction}
-            {notes && (
-              <button
-                aria-label="Add sticky"
-                className="md-add-sticky"
-                title={
-                  notes.scope === "Workspace" && notes.workspace
-                    ? "Add workspace sticky"
-                    : "Add sticky"
-                }
-                onClick={() => addSticky.current?.()}
-              >
-                <StickyNote />
-              </button>
-            )}
             {!compact && writing && focus && (
               <button onClick={actions?.exitFocus}>Exit focus</button>
             )}
-            {!compact && !csv && (
+            {showMetadataButton && (
               <button
                 ref={metadataButton}
                 className="md-metadata-toggle"
@@ -775,6 +802,7 @@ function DocumentSession({
             {saveActions}
             {typeof breadcrumbs !== "function" && (
               <button
+                ref={fileActionsButton}
                 popoverTarget={menuId}
                 title="File actions"
                 aria-label="File actions"
@@ -871,6 +899,13 @@ function DocumentSession({
               {notes && (
                 <>
                   <hr />
+                  <button
+                    aria-label={stickyLabel}
+                    onClick={() => addSticky.current?.()}
+                  >
+                    <StickyNote />
+                    <span>{stickyLabel}</span>
+                  </button>
                   <button onClick={toggleStickies}>
                     {notes.scope ? <EyeOff /> : <Eye />}
                     {notes.scope ? "Hide stickies" : "Show stickies"}
@@ -1024,6 +1059,7 @@ function DocumentSession({
                   ariaLabel="Document text"
                   autoFocus={!compact && rich.content === ""}
                   content={rich.content}
+                  sourceRevision={noteRevision}
                   preserveSource
                   codeBlock={scripts}
                   renderToolbar={(instance) => (

@@ -21,8 +21,8 @@ import {
 import appIcon from "../src-tauri/icons/icon.png";
 import {
   BookOpen,
+  BookSearch,
   ChevronRight,
-  FileSearch,
   FileSpreadsheet,
   FileText,
   Folder,
@@ -1077,7 +1077,7 @@ export function MobileEditor() {
       aria-keyshortcuts="Meta+P"
       onClick={() => setSearch("files")}
     >
-      <FileSearch /> <span>Search locations…</span>
+      <BookSearch /> <span>Search locations…</span>
     </button>
   );
   function icon(file: string) {

@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
+import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { findMatches, highlightMatches } from "@beepky/ui/editor-search";
 import type { RichEditorInstance } from "@beepky/ui/rich-editor";
 import { useMenuCommands } from "./desktop-menu";
 
 export function FindBar({
   request,
+  compact,
   editor,
   field,
   value,
   close,
 }: {
   request: { query?: string };
+  compact: boolean;
   editor: RichEditorInstance | null;
   field: HTMLTextAreaElement | null;
   value: string;
@@ -99,11 +101,10 @@ export function FindBar({
           }
         }}
       >
-        <Search />
         <input
           ref={input}
           aria-label="Find in document"
-          placeholder="Find"
+          placeholder={compact ? "Find" : "Find in document"}
           autoCorrect="off"
           autoCapitalize="off"
           spellCheck={false}
@@ -116,7 +117,7 @@ export function FindBar({
           }}
         />
         <span role="status">
-          {count ? position + 1 : 0}/{count}
+          {query && `${count ? position + 1 : 0}/${count}`}
         </span>
         <button
           aria-label="Previous match"

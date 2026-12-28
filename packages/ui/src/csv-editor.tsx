@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Node } from "@tiptap/core";
 import {
   Table,
@@ -53,32 +53,33 @@ export function CsvEditor({
   register: (editor: Editor | null) => void;
   onChange: (value: string) => void;
 }) {
+  const content = useMemo(() => {
+    const rows = table.rows.length ? table.rows : [[""]];
+    return {
+      type: "doc",
+      content: [
+        {
+          type: "table",
+          content: rows.map((row, i) => ({
+            type: "tableRow",
+            content: row.map((text) => ({
+              type: i ? "tableCell" : "tableHeader",
+              content: [
+                {
+                  type: "paragraph",
+                  content: text ? [{ type: "text", text }] : [],
+                },
+              ],
+            })),
+          })),
+        },
+      ],
+    };
+  }, [table]);
   const editor = useEditor({
     extensions,
+    content,
     autofocus: autoFocus ? "start" : false,
-    onBeforeCreate({ editor }) {
-      const rows = table.rows.length ? table.rows : [[""]];
-      editor.options.content = {
-        type: "doc",
-        content: [
-          {
-            type: "table",
-            content: rows.map((row, i) => ({
-              type: "tableRow",
-              content: row.map((text) => ({
-                type: i ? "tableCell" : "tableHeader",
-                content: [
-                  {
-                    type: "paragraph",
-                    content: text ? [{ type: "text", text }] : [],
-                  },
-                ],
-              })),
-            })),
-          },
-        ],
-      };
-    },
     editorProps: {
       attributes: {
         class: "rich-editor-surface csv-grid",
@@ -111,6 +112,17 @@ export function CsvEditor({
       onChange(encodeCsv(table, rows));
     },
   });
+  // Only edits from the floating window replace the parsed table while mounted.
+  const loaded = useRef(content);
+  useLayoutEffect(() => {
+    if (!editor || loaded.current === content) return;
+    loaded.current = content;
+    editor
+      .chain()
+      .setMeta("addToHistory", false)
+      .setContent(content, { emitUpdate: false })
+      .run();
+  }, [editor, content]);
   useEffect(() => {
     register(editor);
     return () => register(null);

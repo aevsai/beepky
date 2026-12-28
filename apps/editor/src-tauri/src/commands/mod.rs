@@ -7,15 +7,7 @@ use std::{io::ErrorKind, path::PathBuf};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::platform::{Incoming, SmallWindow};
-
-#[tauri::command]
-pub async fn toggle_small_window(
-    window: tauri::WebviewWindow,
-    state: State<'_, SmallWindow>,
-) -> Result<bool, String> {
-    state.toggle(&window).map_err(|e| e.to_string())
-}
+use crate::platform::Incoming;
 
 #[cfg(target_os = "macos")]
 #[tauri::command]

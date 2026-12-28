@@ -54,6 +54,8 @@ export interface RichEditorProps {
   onChange?: (markdown: string) => void;
   /** Editable files are uncontrolled; read-only previews follow content updates. */
   preserveSource?: boolean;
+  /** Change only when another view has edited this file. */
+  sourceRevision?: number;
   /** Bring the block containing this Markdown offset into view in a preview. */
   revealOffset?: number;
   /** Optional host syntax highlighter in place of StarterKit's plain code block. */
@@ -61,7 +63,9 @@ export interface RichEditorProps {
   ariaLabel?: string;
   editable?: boolean;
   placeholder?: string;
-  autoFocus?: boolean;
+  autoFocus?: boolean | "start";
+  /** Defer editor creation until mount when used inside a Suspense boundary. */
+  immediatelyRender?: boolean;
   className?: string;
   /** Optional controls, updated with the document and selection. */
   renderToolbar?: (editor: Editor) => ReactNode;
@@ -76,12 +80,14 @@ export function RichEditor({
   content = "",
   onChange,
   preserveSource = false,
+  sourceRevision,
   revealOffset,
   codeBlock,
   ariaLabel,
   editable = true,
   placeholder = "Start writing…",
   autoFocus = false,
+  immediatelyRender,
   className,
   renderToolbar,
 }: RichEditorProps) {
@@ -142,6 +148,7 @@ export function RichEditor({
   );
 
   const editor = useEditor({
+    immediatelyRender,
     extensions,
     content: preserveSource ? "" : editorMarkdownToHtml(content),
     onBeforeCreate: ({ editor }) => {
@@ -150,7 +157,7 @@ export function RichEditor({
       editor.options.content = file.current.content;
     },
     editable,
-    autofocus: autoFocus ? "end" : false,
+    autofocus: autoFocus === true ? "end" : false,
     editorProps: {
       handlePaste(view, event) {
         if (!preserveSource || view.state.selection.$from.parent.type.spec.code)
@@ -185,6 +192,7 @@ export function RichEditor({
     },
     onCreate: ({ editor }) => {
       file.current?.bind(editor.state.doc);
+      if (autoFocus === "start" && editor.isEditable) editor.view.focus();
     },
     onUpdate: ({ editor }) => {
       onChange?.(
@@ -200,13 +208,17 @@ export function RichEditor({
       renderToolbar ? transactionNumber : null,
   });
 
-  // Keep the preview mounted as partial tool arguments arrive, without adding
-  // every snapshot to undo history or disturbing the editable file session.
-  const preview = useRef(content);
+  // Local keystrokes must not round-trip through the Markdown parser. Only
+  // explicit external edits and streaming read-only previews replace content.
+  const loaded = useRef({ content, sourceRevision });
   useLayoutEffect(() => {
-    if (!editor || editable || !preserveSource) return;
-    if (preview.current !== content) {
-      preview.current = content;
+    if (!editor || !preserveSource) return;
+    if (
+      editable
+        ? loaded.current.sourceRevision !== sourceRevision
+        : loaded.current.content !== content
+    ) {
+      loaded.current = { content, sourceRevision };
       file.current = fileDocument(content, editor.schema);
       editor
         .chain()
@@ -219,7 +231,7 @@ export function RichEditor({
       const index = file.current.blockAt(revealOffset);
       editor.view.dom.children[index]?.scrollIntoView?.({ block: "nearest" });
     }
-  }, [editor, editable, preserveSource, content, revealOffset]);
+  }, [editor, editable, preserveSource, content, sourceRevision, revealOffset]);
 
   // Apply *external* content changes only. While the editor is focused the user
   // is typing, and the incoming `content` is just our own onChange echoing back

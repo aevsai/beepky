@@ -33,7 +33,8 @@ import {
   type Project,
 } from "./Versions";
 import { GitHub } from "./GitHub";
-import { navigatePalette, PaletteFooter, PaletteMenu } from "./SearchDialog";
+import { PaletteFooter } from "./SearchDialog";
+import { navigatePalette, PaletteMenu } from "./PaletteMenu";
 import { Changes } from "./Changes";
 
 export type GitRequest = {

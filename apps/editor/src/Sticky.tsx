@@ -1,8 +1,16 @@
 import { useEffect, useId, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Ellipsis, Pin, PinOff } from "lucide-react";
+import {
+  Ellipsis,
+  ExternalLink,
+  PictureInPicture2,
+  Pin,
+  PinOff,
+} from "lucide-react";
 import { defaultWriting, typefaces, writingTypeface } from "./Writing";
 import { StickyChain } from "./StickyChain";
+import { DocumentPaper, documentPrefix } from "./DocumentNote";
+import { defaultTheme, useTheme } from "./theme";
 import "./editor.css";
 import "./notes.css";
 
@@ -30,7 +38,8 @@ export function newNote(
     scope,
     target,
     text,
-    typeface: scope === "Scratchpad" ? defaultWriting.typeface : "Shantell Sans",
+    typeface:
+      scope === "Scratchpad" ? defaultWriting.typeface : "Shantell Sans",
     created: Date.now(),
   };
 }
@@ -95,13 +104,40 @@ export function attachNotes(temporary: string, path: string) {
   for (const note of readNotes())
     if (note.target === temporary) storeNote({ ...note, target: path }, note);
 }
+function NoteFont({
+  font,
+  setFont,
+}: {
+  font: string;
+  setFont: (font: string) => void;
+}) {
+  const nextFont = typefaces[(typefaces.indexOf(font) + 1) % typefaces.length];
+  return (
+    <button
+      className="note-font"
+      aria-label="Cycle note font"
+      title={`${font} · Switch to ${nextFont}`}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => setFont(nextFont)}
+    >
+      Aa
+    </button>
+  );
+}
+
 export function Paper({
   note: stored,
   children,
   autoFocus = false,
   desktop = false,
+  handle,
+  openWindow,
+  unsaved = false,
 }: {
   desktop?: boolean;
+  handle?: React.ReactNode;
+  openWindow?: () => void;
+  unsaved?: boolean;
   note: Note;
   children?: React.ReactNode;
   autoFocus?: boolean;
@@ -109,11 +145,28 @@ export function Paper({
   const menuId = useId();
   const note = { ...stored, typeface: writingTypeface(stored.typeface) };
   function update(change: Partial<Note>) {
-    return storeNote({ ...note, ...change }, stored);
+    return storeNote({ ...note, ...change }, unsaved ? undefined : stored);
   }
-  const controls = (
-    <>
-      {desktop && children}
+  const controls = desktop ? (
+    <header data-tauri-drag-region>{children}</header>
+  ) : (
+    <div className="note-actions">
+      {handle}
+      {handle && (
+        <NoteFont
+          font={note.typeface}
+          setFont={(typeface) => update({ typeface })}
+        />
+      )}
+      {openWindow && (
+        <button
+          aria-label="Open sticky in small window"
+          title="Open sticky in small window"
+          onClick={openWindow}
+        >
+          <PictureInPicture2 />
+        </button>
+      )}
       <button
         className="note-options"
         aria-label="Note options"
@@ -130,7 +183,8 @@ export function Paper({
           if (event.newState !== "open") return;
           const menu = event.currentTarget;
           const rect = menu.previousElementSibling!.getBoundingClientRect();
-          menu.style.top = `${Math.max(6, Math.min(rect.bottom, window.innerHeight - 272))}px`;
+          const height = handle ? 144 : 272;
+          menu.style.top = `${Math.max(6, Math.min(rect.bottom, window.innerHeight - height))}px`;
           menu.style.right = `${Math.max(6, Math.min(window.innerWidth - rect.right, window.innerWidth - 230))}px`;
         }}
         onClick={(event) => {
@@ -138,21 +192,23 @@ export function Paper({
             event.currentTarget.hidePopover?.();
         }}
       >
-        <label>
-          Font
-          <select
-            aria-label="Sticky typeface"
-            value={note.typeface}
-            onChange={(event) => update({ typeface: event.target.value })}
-          >
-            {typefaces.map((p) => (
-              <option key={p}>{p}</option>
-            ))}
-          </select>
-        </label>
-        {!desktop && children}
+        {!handle && (
+          <label>
+            Font
+            <select
+              aria-label="Sticky typeface"
+              value={note.typeface}
+              onChange={(event) => update({ typeface: event.target.value })}
+            >
+              {typefaces.map((p) => (
+                <option key={p}>{p}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {children}
       </div>
-    </>
+    </div>
   );
   if (note.scope !== "Scratchpad")
     return (
@@ -183,14 +239,71 @@ export function Paper({
   );
 }
 
+// Floating windows follow the main window's preferences without writing them back.
+function readTheme(): typeof defaultTheme {
+  try {
+    const { scheme, light, dark, floatingColor } = {
+      ...defaultTheme,
+      ...JSON.parse(localStorage.getItem("workspace") ?? "{}"),
+    };
+    return { scheme, light, dark, floatingColor };
+  } catch {
+    return defaultTheme;
+  }
+}
+
 export function FloatingNote({ label }: { label: string }) {
-  const notes = useNotes();
-  const [pinned, pin] = useState(true);
+  const [theme, setTheme] = useState(readTheme);
+  useTheme(theme);
+  useEffect(() => {
+    function refresh(event: StorageEvent) {
+      if (!event.key || event.key === "workspace") setTheme(readTheme());
+    }
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, []);
   const [error, setError] = useState("");
+  const [font, setFont] = useState<string>(defaultWriting.typeface);
+  return (
+    <main
+      className="md-app md-floating"
+      data-yellow={theme.floatingColor === "Yellow" || undefined}
+    >
+      {error && <div role="alert">{error}</div>}
+      {label.startsWith(documentPrefix) ? (
+        <DocumentPaper label={label} font={font}>
+          <FloatingControls font={font} setFont={setFont} setError={setError} />
+        </DocumentPaper>
+      ) : (
+        <PrivateNote label={label} setError={setError} />
+      )}
+    </main>
+  );
+}
+
+function PrivateNote({
+  label,
+  setError,
+}: {
+  label: string;
+  setError: (message: string) => void;
+}) {
+  const notes = useNotes();
   const [capture, set] = useState(
     () => localStorage.getItem("quick-capture") ?? "",
   );
-  const note = notes.find((n) => label === "sticky-" + n.id);
+  // An untouched window should not leave a blank item in the inbox.
+  const [blank, setBlank] = useState(() =>
+    location.search === "?new" && label.startsWith("sticky-")
+      ? {
+          ...newNote("Inbox"),
+          id: label.slice("sticky-".length),
+          typeface: defaultWriting.typeface,
+        }
+      : undefined,
+  );
+  const saved = notes.find((n) => label === "sticky-" + n.id);
+  const note = saved ?? blank;
   function finish() {
     if (!capture.trim() || !storeNote(newNote("Inbox", undefined, capture)))
       return;
@@ -198,61 +311,96 @@ export function FloatingNote({ label }: { label: string }) {
     set("");
     void invoke("note_window").catch((e) => setError(String(e)));
   }
+  return label === "capture" ? (
+    <>
+      <textarea
+        aria-label="Quick capture"
+        autoFocus
+        placeholder="Capture a thought…"
+        value={capture}
+        onChange={(event) => {
+          try {
+            localStorage.setItem("quick-capture", event.target.value);
+            set(event.target.value);
+          } catch {
+            setError(
+              "Local storage is full. Free space on this device before capturing.",
+            );
+          }
+        }}
+        onKeyDown={(event) => {
+          if (
+            event.key === "Enter" &&
+            !event.shiftKey &&
+            !event.nativeEvent.isComposing
+          ) {
+            event.preventDefault();
+            finish();
+          }
+        }}
+      />
+      <button disabled={!capture.trim()} onClick={finish}>
+        Add to inbox ↵
+      </button>
+    </>
+  ) : note ? (
+    <Paper note={note} autoFocus desktop unsaved={!saved}>
+      <FloatingControls
+        font={writingTypeface(note.typeface)}
+        setError={setError}
+        note={note}
+        setFont={(typeface) => {
+          const next = { ...note, typeface };
+          if (saved) storeNote(next, saved);
+          else setBlank(next);
+        }}
+      />
+    </Paper>
+  ) : (
+    <p>This sticky is no longer available.</p>
+  );
+}
+
+function FloatingControls({
+  font,
+  setFont,
+  setError,
+  note,
+}: {
+  font: string;
+  setFont: (font: string) => void;
+  setError: (message: string) => void;
+  note?: Note;
+}) {
+  const [pinned, pin] = useState(true);
   return (
-    <main className="md-app md-floating">
-      {error && <div role="alert">{error}</div>}
-      {label === "capture" ? (
-        <>
-          <textarea
-            aria-label="Quick capture"
-            autoFocus
-            placeholder="Capture a thought…"
-            value={capture}
-            onChange={(event) => {
-              try {
-                localStorage.setItem("quick-capture", event.target.value);
-                set(event.target.value);
-              } catch {
-                setError(
-                  "Local storage is full. Free space on this device before capturing.",
-                );
-              }
-            }}
-            onKeyDown={(event) => {
-              if (
-                event.key === "Enter" &&
-                !event.shiftKey &&
-                !event.nativeEvent.isComposing
-              ) {
-                event.preventDefault();
-                finish();
-              }
-            }}
-          />
-          <button disabled={!capture.trim()} onClick={finish}>
-            Add to inbox ↵
-          </button>
-        </>
-      ) : note ? (
-        <Paper note={note} autoFocus desktop>
-          <button
-            className="note-pin"
-            aria-pressed={pinned}
-            aria-label="Always on top"
-            title="Always on top"
-            onClick={() =>
-              void invoke("note_window", { pinned: !pinned }).then(
-                () => pin(!pinned),
-                (e) => setError(String(e)),
-              )
-            }
-          >
-            {pinned ? <Pin /> : <PinOff />}
-          </button>
-        </Paper>
-      ) : (
-        <p>This sticky is no longer available.</p>
-      )}
-    </main>
+    <>
+      <button
+        className="note-pin"
+        aria-pressed={pinned}
+        aria-label="Always on top"
+        title="Always on top"
+        onClick={() =>
+          void invoke("note_window", { pinned: !pinned }).then(
+            () => pin(!pinned),
+            (e) => setError(String(e)),
+          )
+        }
+      >
+        {pinned ? <Pin fill="currentColor" /> : <PinOff />}
+      </button>
+      <NoteFont font={font} setFont={setFont} />
+      <button
+        aria-label="Open in main editor"
+        title={note ? "Open a copy in the main editor" : "Return to document"}
+        onClick={() =>
+          void invoke("open_note_in_editor", {
+            text: note ? noteText(note) : null,
+          }).catch((e) => setError(String(e)))
+        }
+      >
+        <ExternalLink />
+      </button>
+    </>
   );
 }

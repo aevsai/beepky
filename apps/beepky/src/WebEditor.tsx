@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Download, RefreshCw, Save, Share, StickyNote, X } from "lucide-react";
 import { FolderOpen, FolderPlus, PanelLeft, SquarePen } from "@beepky/ui/icons";
 import { FileImageLoader } from "@beepky/ui/rich-editor";
@@ -97,15 +97,18 @@ function GitHubSticky({
   position?: Note["position"];
   dismiss: () => void;
 }) {
-  const sheet = (
+  const sheet = (handle?: ReactNode) => (
     <aside
       aria-label="GitHub sticky"
       className="sticky-sheet"
       data-typeface={note.typeface}
     >
-      <button className="note-options" aria-label="Dismiss GitHub sticky" onClick={dismiss}>
-        <X />
-      </button>
+      <div className="note-actions">
+        {handle}
+        <button className="note-options" aria-label="Dismiss GitHub sticky" onClick={dismiss}>
+          <X />
+        </button>
+      </div>
       ⭐ Enjoying Beepky?
       <br />
       <br />
@@ -115,7 +118,7 @@ function GitHubSticky({
       to help others find it.
     </aside>
   );
-  if (!position) return sheet;
+  if (!position) return sheet();
   return (
     <div className="note-margin">
       <NoteCard
