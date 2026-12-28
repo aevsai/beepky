@@ -22,8 +22,8 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="apps/beepky/public/screens/book.webp">
-  <img src="apps/beepky/public/screens/folders.webp" width="100%" alt="Beepky editing Sunset walk, a Markdown travel journal with a checklist, navigation on the left, and a heading outline on the right">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/editor-dark.webp">
+  <img src="docs/screenshots/editor-light.webp" width="100%" alt="Beepky editing Sunset walk, a Markdown journal with a sunset photo and checklist, local folders on the left, and a page outline on the right">
 </picture>
 
 ## Edit in your browser
@@ -44,18 +44,18 @@ Download for [macOS on Apple silicon](https://beepky.app/download/mac), [Windows
 
 ## Inside the desktop app
 
-- **Browse your folders.** Search across projects, pin notes, or [read a folder like a book](apps/beepky/public/screens/book.webp) with chapters and an outline.
-- **Write in rich text or [Markdown source](apps/beepky/public/screens/source.webp).** Follow wiki links, add images, and preview Mermaid diagrams without leaving the document. Open `.mdx` in Source mode to edit text and JSX without running code.
-- **Edit tables.** Work with Markdown tables or open a [CSV grid](apps/beepky/public/screens/csv.webp). Formulas stay plain text.
-- **Review changes with Git.** [Compare versions](apps/beepky/public/screens/changes.webp), restore an earlier draft, or review GitHub pull requests. Saving a file doesn’t commit or publish it.
-- **Connect an assistant if you want to.** Connect an MCP client to one folder. On macOS and Linux, it can read the open draft, including unsaved edits. [Review proposed edits](apps/beepky/public/screens/review.webp) before saving.
+- **Browse your folders.** Search across projects, pin notes, or [read a folder like a book](docs/screenshots/book.webp) with chapters and an outline.
+- **Write in rich text or [Markdown source](docs/screenshots/source.webp).** Follow wiki links, add images, and preview Mermaid diagrams without leaving the document. Open `.mdx` in Source mode to edit text and JSX without running code.
+- **Edit tables.** Work with Markdown tables or open a [CSV grid](docs/screenshots/csv.webp). Formulas stay plain text.
+- **Review changes with Git.** [Compare versions](docs/screenshots/changes.webp), restore an earlier draft, or review GitHub pull requests. Saving a file doesn’t commit or publish it.
+- **Connect an assistant if you want to.** Connect an MCP client to one folder. On macOS and Linux, it can read the open draft, including unsaved edits. [Review proposed edits](docs/screenshots/review.webp) before saving.
 
 ## Use cases
 
 - **[Documentation as code](https://beepky.app/use-cases/documentation-as-code/).** Open the repository root and switch to **Documentation view** to browse `docs/` by page title. Update a guide on the feature branch so reviewers can check the examples and code in the same pull request.
 - **[Blogs as code](https://beepky.app/use-cases/blogs-as-code/).** Write a post in your site’s Markdown folder, such as `src/content/blog/`. Use **Metadata** to edit the title and date in YAML frontmatter. Commit and push the post through your existing publishing workflow.
 - **[Plan a post with Claude](https://beepky.app/use-cases/claude/).** Use **Install MCP…** to connect Claude Desktop to your research folder. Ask Claude to outline a post and cite the saved notes behind each point. Claude can read saved Markdown and CSV files throughout that folder.
-- **[Update docs with Codex](https://beepky.app/use-cases/codex/).** After changing a command in Codex, connect it to your project with **Install MCP…**. On macOS or Linux, open the guide in Beepky and ask Codex to update the guide’s examples. [Review the proposal](apps/beepky/public/screens/review.webp) before accepting and saving it.
+- **[Update docs with Codex](https://beepky.app/use-cases/codex/).** After changing a command in Codex, connect it to your project with **Install MCP…**. On macOS or Linux, open the guide in Beepky and ask Codex to update the guide’s examples. [Review the proposal](docs/screenshots/review.webp) before accepting and saving it.
 
 ## Run locally
 
