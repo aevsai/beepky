@@ -61,7 +61,9 @@ export function PaletteFooter({
   action,
   close,
   label,
+  children,
 }: {
+  children?: ReactNode;
   action?: string;
   close?: () => void;
   label: string;
@@ -87,6 +89,7 @@ export function PaletteFooter({
       <button onClick={close} disabled={!close} aria-label={label}>
         <kbd>Esc</kbd> Close
       </button>
+      {children}
     </footer>
   );
 }

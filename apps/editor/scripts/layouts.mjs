@@ -62,6 +62,17 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         }
         if (cmd === "share_draft" || cmd === "stop_sharing") return;
         if (cmd === "incoming_files") return [];
+        if (cmd === "location_folders") {
+          if (args.directory === "~/") return ["Downloads", "Development", "Desktop"];
+          if (args.directory === "~/Development/") return ["My Project"];
+          return [];
+        }
+        if (cmd === "cloud_drives") return [
+          "/Library/Mobile Documents/com~apple~CloudDocs",
+          "/Library/CloudStorage/GoogleDrive-work@example.com/My Drive",
+          "/Library/CloudStorage/OneDrive-Personal",
+          "/Library/CloudStorage/Dropbox",
+        ];
         if (cmd === "git_repositories") return [["docs", true]];
         if (cmd === "project_git" && args.action.kind === "overview")
           return {
@@ -165,6 +176,44 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       assert.equal(await button("Show locations").getAttribute("aria-describedby"), await tip.getAttribute("id"));
       await button("Show locations").click();
       await tip.waitFor({ state: "hidden" });
+      await button("Add location").click();
+      const drives = page.getByRole("dialog", { name: "Add location" });
+      await drives.getByText("work@example.com").waitFor();
+      assert.deepEqual(
+        await drives.locator(".md-drive-logo").evaluateAll((logos) =>
+          logos.map((logo) => logo.getBoundingClientRect().width),
+        ),
+        [24, 24, 24, 24],
+      );
+      assert.equal(
+        await drives.locator(".md-drives").evaluate((el) => getComputedStyle(el).borderWidth),
+        "0px",
+      );
+      assert.ok(await drives.getByRole("combobox").evaluate((el) => document.activeElement === el));
+      const folderInput = drives.getByRole("combobox");
+      await drives.getByRole("option", { name: "Downloads" }).waitFor();
+      await folderInput.fill("~/DE");
+      const matches = await drives.getByRole("option").allTextContents();
+      assert.deepEqual(matches.map((row) => row.trim()), ["Desktop", "Development"]);
+      await folderInput.press("ArrowDown");
+      await folderInput.press("Enter");
+      await drives.getByRole("option", { name: "My Project" }).click();
+      assert.equal(await folderInput.inputValue(), "~/Development/My Project/");
+      await page.keyboard.press("Backspace");
+      assert.equal(await folderInput.inputValue(), "~/Development/");
+      await drives.getByRole("button", { name: "Back", exact: true }).click();
+      assert.equal(await folderInput.inputValue(), "~/");
+      await folderInput.fill("work");
+      assert.equal(await drives.getByRole("option").count(), 1);
+      // A green page icon must not tint the picker selection.
+      assert.ok(await drives.getByRole("option", { selected: true }).evaluate((row) => {
+        row.style.setProperty("--link-accent", "lime");
+        const selected = getComputedStyle(row).backgroundColor;
+        row.style.backgroundColor = "var(--selected)";
+        return selected === getComputedStyle(row).backgroundColor;
+      }), "Location selection uses the standard highlight, not the document accent");
+      await page.keyboard.press("Escape");
+      await drives.waitFor({ state: "hidden" });
       await page.getByTitle("/docs/Intro.md", { exact: true }).click();
       await page.getByRole("navigation", { name: "Documentation" }).waitFor();
       const wrapped = page.locator('.md-docs button[title$="/Installation.md"]');
@@ -787,7 +836,12 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await button("Create or import").click();
       await goTo.getByText("Create in Notes/Plans").waitFor();
       await goTo.getByText("New note").click();
-      await page.getByText("Notes / Plans").waitFor();
+      const destination = page.getByRole("combobox", { name: "Files location" });
+      await destination.waitFor();
+      assert.equal(
+        await destination.evaluate((el) => el.selectedOptions[0].textContent),
+        "Notes / Plans",
+      );
       await button("Cancel").click();
       await button("Trip.md").click();
       await page.getByRole("heading", { name: "Lisbon" }).waitFor();

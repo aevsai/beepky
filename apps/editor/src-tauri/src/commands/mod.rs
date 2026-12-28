@@ -59,11 +59,243 @@ fn document(path: &str) -> Result<(), String> {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn provider_drives(storage: &std::path::Path) -> Vec<PathBuf> {
+    let mut drives = Vec::new();
+    let Ok(entries) = std::fs::read_dir(storage) else {
+        return drives;
+    };
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        // macOS may allow discovery but deny opening a provider until the user picks it.
+        if name.chars().any(char::is_control) || !entry.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let mut path = entry.path();
+        match name.split(['-', ' ']).next() {
+            Some("GoogleDrive") => {
+                path.push("My Drive");
+                match path.symlink_metadata() {
+                    Ok(meta) if meta.is_dir() => (),
+                    Err(error) if error.kind() == ErrorKind::PermissionDenied => (),
+                    _ => continue,
+                }
+            }
+            Some("OneDrive" | "Dropbox") => (),
+            _ => continue,
+        }
+        drives.push(path);
+    }
+    drives.sort();
+    drives
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn cloud_drives() -> Result<Vec<PathBuf>, String> {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+
+    let library = dirs::home_dir()
+        .ok_or("Missing home directory")?
+        .join("Library");
+    let mut drives = provider_drives(&library.join("CloudStorage"));
+    let icloud = library.join("Mobile Documents/com~apple~CloudDocs");
+    let path = icloud.to_str().ok_or("Expected a UTF-8 home directory.")?;
+    if NSFileManager::defaultManager().isUbiquitousItemAtURL(&NSURL::fileURLWithPath_isDirectory(
+        &NSString::from_str(path),
+        true,
+    )) && icloud.symlink_metadata().is_ok_and(|meta| meta.is_dir())
+    {
+        drives.insert(0, icloud);
+    }
+    Ok(drives)
+}
+
+#[cfg(target_os = "macos")]
+fn beepky_folder(drive: &std::path::Path) -> std::io::Result<PathBuf> {
+    use rustix::fs::{Mode, mkdirat};
+
+    // Pin the existing Drive directory. Never create a local imitation or follow a link.
+    let dir = beepky_folders::open_absolute(drive, true)?;
+    match mkdirat(&dir, "Beepky", Mode::RWXU) {
+        Ok(()) | Err(rustix::io::Errno::EXIST) => (),
+        Err(error) => return Err(error.into()),
+    }
+    let path = drive.join("Beepky");
+    beepky_folders::open_absolute(&path, true)?;
+    Ok(path)
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn cloud_location(
+    app: AppHandle,
+    store: State<'_, FolderStore>,
+    drive: PathBuf,
+) -> Result<Option<Value>, String> {
+    // Only a freshly discovered mount can be granted, never a path supplied by the WebView.
+    let drive = cloud_drives()
+        .await?
+        .into_iter()
+        .find(|mounted| *mounted == drive)
+        .ok_or("Drive unavailable. Check Finder and try again.")?;
+    if !app
+        .dialog()
+        .message(format!(
+            "Allow Beepky to read and edit files in this folder? It will be created if needed and used by default for new files. Existing files won’t move.\n\n{}",
+            drive.join("Beepky").display()
+        ))
+        .title("Use this cloud drive?")
+        .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
+        .blocking_show()
+    {
+        return Ok(None);
+    }
+    let folder = match beepky_folder(&drive) {
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+            // A confirmation dialog alone doesn't give macOS File Provider access.
+            let Some(picked) = app
+                .dialog()
+                .file()
+                .set_title("Choose this drive folder to allow Beepky access")
+                .set_directory(&drive)
+                .blocking_pick_folder()
+            else {
+                return Ok(None);
+            };
+            let picked = picked.into_path().map_err(|e| e.to_string())?;
+            if picked != drive && picked != drive.join("Beepky") {
+                return Err("Choose the original drive folder or its Beepky folder.".into());
+            }
+            if picked == drive {
+                beepky_folder(&drive)
+            } else {
+                Ok(picked)
+            }
+        }
+        result => result,
+    }
+    .map_err(|error| match error.kind() {
+        ErrorKind::PermissionDenied => "Allow drive access in System Settings → Privacy & Security → Files & Folders, then try again.".to_owned(),
+        _ => format!("Couldn’t open the Beepky folder: {error}"),
+    })?;
+    folder_target(&store, folder).await.map(Some)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn finds_mounted_accounts_without_creating_or_following_links() {
+    let temp = tempfile::tempdir().unwrap();
+    let storage = temp.path().canonicalize().unwrap();
+    let expected = [
+        "Dropbox",
+        "GoogleDrive-personal/My Drive",
+        "GoogleDrive-work/My Drive",
+        "OneDrive-Company",
+    ]
+    .map(|name| storage.join(name));
+    for path in &expected {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    use std::os::unix::fs::PermissionsExt;
+    // Listing a provider is not required for discovery.
+    std::fs::set_permissions(&expected[1], std::fs::Permissions::from_mode(0o000)).unwrap();
+    std::fs::create_dir(storage.join("GoogleDrive-offline")).unwrap();
+    std::fs::create_dir(storage.join("Other")).unwrap();
+    std::os::unix::fs::symlink("Other", storage.join("Dropbox-link")).unwrap();
+    let found = provider_drives(&storage);
+    std::fs::set_permissions(&expected[1], std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(found, expected);
+    assert!(!storage.join("GoogleDrive-offline/My Drive").exists());
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn cloud_creates_only_the_beepky_folder_and_never_follows_links() {
+    let home = tempfile::tempdir().unwrap();
+    let drive = home.path().canonicalize().unwrap().join("drive");
+    assert!(beepky_folder(&drive).is_err());
+    assert!(!drive.exists());
+    std::fs::create_dir(&drive).unwrap();
+    let folder = drive.join("Beepky");
+    assert_eq!(beepky_folder(&drive).unwrap(), folder);
+    std::fs::write(folder.join("note.md"), "synced").unwrap();
+    assert_eq!(beepky_folder(&drive).unwrap(), folder);
+    assert_eq!(std::fs::read(folder.join("note.md")).unwrap(), b"synced");
+    std::fs::rename(&folder, drive.join("other")).unwrap();
+    std::os::unix::fs::symlink("other", &folder).unwrap();
+    assert!(beepky_folder(&drive).is_err());
+}
+
+// The location palette can see child directory names, never file contents or a grant.
+#[cfg(target_os = "macos")]
+fn child_folders(directory: &str) -> std::io::Result<Vec<String>> {
+    use rustix::fs::{AtFlags, Dir, FileType, statat};
+
+    let path = beepky_folders::absolute_path(directory)?;
+    if path
+        .iter()
+        .any(|part| part.as_encoded_bytes().starts_with(b"."))
+    {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    let folder = beepky_folders::open_absolute(&path, true)?;
+    let mut names = Vec::new();
+    for entry in Dir::read_from(&folder)? {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().to_str() else {
+            continue;
+        };
+        if name.starts_with('.') || name.chars().any(char::is_control) {
+            continue;
+        }
+        let directory = match entry.file_type() {
+            FileType::Directory => true,
+            FileType::Unknown => statat(&folder, name, AtFlags::SYMLINK_NOFOLLOW)
+                .is_ok_and(|stat| FileType::from_raw_mode(stat.st_mode) == FileType::Directory),
+            _ => false,
+        };
+        if directory {
+            names.push(name.to_owned());
+        }
+    }
+    Ok(names)
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn location_folders(directory: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || child_folders(&directory))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn location_picker_lists_only_visible_immediate_folders() {
+    let temp = tempfile::Builder::new().prefix("beepky").tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("My Notes/Trips")).unwrap();
+    std::fs::create_dir(root.join(".hidden")).unwrap();
+    std::fs::write(root.join("file.md"), "private").unwrap();
+    std::os::unix::fs::symlink("My Notes", root.join("link")).unwrap();
+    let list = |path: &str| child_folders(root.join(path).to_str().unwrap());
+    assert_eq!(list("").unwrap(), ["My Notes"]);
+    assert_eq!(list("My Notes").unwrap(), ["Trips"]);
+    assert!(list("link").is_err());
+    assert!(list(".hidden").is_err());
+    assert!(list("..").is_err());
+}
+
 #[tauri::command]
 pub async fn open_folder(
     app: AppHandle,
     store: State<'_, FolderStore>,
     reconnect: Option<String>,
+    directory: Option<String>,
 ) -> Result<Option<Value>, String> {
     let mut picker = app.dialog().file();
     // The saved path is a picker hint, never permission to open a folder.
@@ -74,6 +306,9 @@ pub async fn open_folder(
         .map_err(|e| e.to_string())?;
     if let Some(dir) = &expected {
         picker = picker.set_title("Reconnect location").set_directory(dir);
+    } else if let Some(directory) = directory {
+        let dir = beepky_folders::absolute_path(&directory).map_err(|e| e.to_string())?;
+        picker = picker.set_directory(dir);
     }
     let Some(folder) = picker.blocking_pick_folder() else {
         return Ok(None);

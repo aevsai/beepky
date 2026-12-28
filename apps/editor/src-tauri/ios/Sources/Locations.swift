@@ -31,7 +31,7 @@ struct Location: Codable {
 
 struct Request: Decodable {
     enum Action: String, Decodable {
-        case locations, add, github, remove, list, images, title, read, save, match, image, create, version, history,
+        case locations, add, icloud, github, remove, list, images, title, read, save, match, image, create, version, history,
             snapshot, share, pdf, tree, changes, blame, publish, merge, icon
     }
     let action: Action
@@ -371,7 +371,7 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
             }
             return
         }
-        if request.action == .add || request.action == .github {
+        if request.action == .add || request.action == .icloud || request.action == .github {
             DispatchQueue.main.async {
                 guard let controller = self.manager.viewController, controller.presentedViewController == nil,
                     self.pickerCall == nil
@@ -463,6 +463,11 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
             do {
                 guard try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
                     throw LocationError("Choose a folder in Files.")
+                }
+                if try call.parseArgs(Request.self).action == .icloud,
+                    url.lastPathComponent != "Beepky" || !FileManager.default.isUbiquitousItem(at: url)
+                {
+                    throw LocationError("Choose the Beepky folder in iCloud Drive.")
                 }
                 var roots = try self.saved()
                 var location = Location(

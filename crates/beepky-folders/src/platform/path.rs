@@ -84,7 +84,12 @@ pub fn open_absolute(path: &Path, directory: bool) -> io::Result<File> {
             };
             return Ok(openat(&parent, name, read | flags, Mode::empty())?.into());
         }
-        parent = openat(&parent, name, read | OFlags::DIRECTORY, Mode::empty())?;
+        // A macOS file picker grant covers the selection, not listings of its ancestors.
+        #[cfg(target_os = "macos")]
+        let traverse = read | OFlags::from_bits_retain(libc::O_SEARCH as u32);
+        #[cfg(not(target_os = "macos"))]
+        let traverse = read | OFlags::DIRECTORY;
+        parent = openat(&parent, name, traverse, Mode::empty())?;
     }
     if directory {
         Ok(parent.into())

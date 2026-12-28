@@ -46,6 +46,7 @@ import {
 } from "lucide-react";
 import { blankCsv, DocumentEditor, isMdx } from "./DocumentEditor";
 import { Comparison } from "./Versions";
+import { DriveLogo } from "./DriveLogo";
 import { MobileGit } from "./MobileGit";
 import {
   FolderContents,
@@ -99,7 +100,7 @@ type Browse =
   | { action: "daily"; id: string }
   | { action: "remove"; id: string }
   | { action: "link"; href: string; wiki?: string }
-  | { action: "create"; id: string; path: string }
+  | { action: "create"; id: string; path: string; directory?: string }
   | {
       action: "read";
       target: OpenTarget;
@@ -241,7 +242,13 @@ export function MobileEditor() {
   const address = browsing ?? linked;
   const locationLook =
     address && writingAttributes(writingStyle(workspace, address.root.id));
-  const selectedFolder = browsing ?? (linked && parentFolder(linked));
+  const icloud = roots.find(
+    (root) => root.id === workspace.cloudLocation && !root.branch,
+  );
+  const selectedFolder =
+    browsing ??
+    (linked && parentFolder(linked)) ??
+    (icloud && { root: reference(icloud), path: "" });
   const destinationFolder = selectedFolder?.root.branch
     ? undefined
     : selectedFolder;
@@ -278,8 +285,11 @@ export function MobileEditor() {
     [roots, workspace.locations],
   );
   const destinations = roots.filter((root) => !root.branch);
+  const defaultFilesId = (github ? undefined : file?.root.id) ?? icloud?.id;
   function rootIcon(id: string) {
     const root = locations.find((item) => item.id === id);
+    if (root && !root.icon && id === icloud?.id)
+      return <DriveLogo provider="iCloud Drive" />;
     return root ? locationIcon(root, workspace.books, book) : <Folder />;
   }
   useEffect(() => {
@@ -531,6 +541,7 @@ export function MobileEditor() {
       | "share"
       | "close"
       | "add"
+      | "icloud"
       | "github"
       | "reload"
       | "commit"
@@ -541,13 +552,23 @@ export function MobileEditor() {
     setBusy(true);
     setError("");
     try {
-      if (action === "add" || action === "github") {
+      if (action === "add" || action === "icloud" || action === "github") {
+        if (
+          action === "icloud" &&
+          !(await confirm(
+            "In Files, choose or create the Beepky folder at the top of iCloud Drive. It will be the default for new files on this device.",
+            { title: "Use Beepky in iCloud?", okLabel: "Choose folder" },
+          ))
+        )
+          return;
         const result = await location<{ entries?: Location[]; added?: string }>(
           { action },
         );
         if (!result.entries) return;
         setRoots(result.entries);
         const added = result.entries.find((item) => item.id === result.added);
+        if (added && action === "icloud")
+          preferences({ cloudLocation: added.id });
         if (added) browse({ root: reference(added), path: "" });
         return;
       }
@@ -692,8 +713,8 @@ export function MobileEditor() {
             input += folder.csv ? ".csv" : ".md";
           if (folder?.csv && !isCsv(input))
             throw Error("Enter a filename ending in .csv.");
-          const path = folder?.path
-            ? [...folder.path.split("/"), input]
+          const path = action.directory
+            ? [...action.directory.split("/"), input]
             : input.split("/");
           const filename = path.at(-1)!;
           if (
@@ -1130,6 +1151,11 @@ export function MobileEditor() {
   function addLocations(overview: boolean) {
     return (
       <>
+        {!icloud && (
+          <button onClick={() => run("icloud")}>
+            <DriveLogo provider="iCloud Drive" /> Beepky in iCloud…
+          </button>
+        )}
         <button aria-keyshortcuts="Shift+Meta+O" onClick={() => run("add")}>
           <FolderPlus />
           {overview ? "Files folder…" : "Add location…"}
@@ -1260,6 +1286,7 @@ export function MobileEditor() {
   }
   const saveAsNew = (
     <button
+      aria-keyshortcuts={!file && icloud ? "Meta+S" : undefined}
       onClick={() => {
         setError("");
         setCreating("copy");
@@ -1354,7 +1381,7 @@ export function MobileEditor() {
               Files location
               <select
                 name="location"
-                defaultValue={workspace.dailyLocation || file?.root.id}
+                defaultValue={workspace.dailyLocation || defaultFilesId}
               >
                 {destinations.map((root, i) => (
                   <option key={root.id} value={root.id}>
@@ -1659,9 +1686,12 @@ export function MobileEditor() {
             onSubmit={(event) => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
+              const id = String(data.get("id"));
+              const subfolder = id ? undefined : folder;
               void run({
                 action: "create",
-                id: folder?.root.id ?? String(data.get("id")),
+                id: subfolder?.root.id ?? id,
+                directory: subfolder?.path,
                 path: String(data.get("path")),
               });
             }}
@@ -1673,11 +1703,9 @@ export function MobileEditor() {
                   ? "New document"
                   : "Save as new file"}
             </h2>
-            <p>
-              {folder
-                ? [folder.root.path, folder.path].filter(Boolean).join(" / ")
-                : "Opens a linked copy. Existing files won’t be replaced."}
-            </p>
+            {!folder && (
+              <p>Opens a linked copy. Existing files won’t be replaced.</p>
+            )}
             <label>
               {folder ? "Filename" : "Path in an existing folder"}
               <input
@@ -1702,26 +1730,34 @@ export function MobileEditor() {
                 spellCheck={false}
               />
             </label>
-            {!folder && (
-              <label>
-                Files location
-                <select
-                  name="id"
-                  defaultValue={github ? undefined : file?.root.id}
-                >
-                  {destinations.map((root, i) => (
-                    <option key={root.id} value={root.id}>
-                      {root.name}
-                      {destinations.some(
-                        (other) => other !== root && other.name === root.name,
-                      )
+            <label>
+              Files location
+              <select
+                name="id"
+                defaultValue={
+                  folder?.path ? "" : (folder?.root.id ?? defaultFilesId)
+                }
+              >
+                {folder?.path && (
+                  <option value="">
+                    {folder.root.path} / {folder.path}
+                  </option>
+                )}
+                {destinations.map((root, i) => (
+                  <option key={root.id} value={root.id}>
+                    {root.name}
+                    {root.id === icloud?.id
+                      ? " · iCloud"
+                      : destinations.some(
+                            (other) =>
+                              other !== root && other.name === root.name,
+                          )
                         ? ` · ${i + 1}`
                         : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+                  </option>
+                ))}
+              </select>
+            </label>
             {error && <p role="alert">{error}</p>}
             <footer>
               <button
@@ -1935,7 +1971,7 @@ export function MobileEditor() {
               newCsv: () => createHere(true),
               saveAs: () => run("export"),
               exportPdf: () => run("pdf"),
-              saveAsDefault: !file || !!github,
+              saveAsDefault: (!file && !icloud) || !!github,
               settings: () => setSettings(true),
               pin: () =>
                 linked

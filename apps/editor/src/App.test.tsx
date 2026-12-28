@@ -1464,6 +1464,62 @@ test("mobile search stops stale scans and reports incomplete results instead of 
   expect(invoke).toHaveBeenCalledTimes(8);
 });
 
+test("iOS remembers the approved iCloud folder for new files and linked copies", async () => {
+  const local = { id: "local", name: "Beepky" };
+  const cloud = { id: "cloud", name: "Beepky" };
+  let entries = [local];
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_documents") return noIncoming;
+    const { action } = (args as { request: { action: string } }).request;
+    if (action === "locations") return { entries };
+    if (action === "icloud") {
+      entries = [local, cloud];
+      return { entries, added: cloud.id };
+    }
+    if (action === "create") return { version: "one" };
+    return { entries: [] };
+  });
+  const view = render(<MobileEditor />);
+  vi.mocked(confirm).mockResolvedValueOnce(true);
+  await act(async () => fireEvent.click(screen.getByText("Beepky in iCloud…")));
+  expect(invoke).toHaveBeenCalledWith("mobile_location", {
+    request: { action: "icloud" },
+  });
+  view.unmount();
+  render(<MobileEditor />);
+  await screen.findByText("Save as new file…");
+  fireEvent.keyDown(window, { key: "s", metaKey: true });
+  const copy = within(screen.getByRole("dialog", { name: "Save as new file" }));
+  expect(
+    (copy.getByLabelText("Files location") as HTMLSelectElement).value,
+  ).toBe(cloud.id);
+  fireEvent.click(copy.getByText("Cancel"));
+  fireEvent.click(screen.getByLabelText("New document"));
+  fireEvent.change(screen.getByLabelText("Filename"), {
+    target: { value: "Trip" },
+  });
+  await act(async () => fireEvent.click(screen.getByText("Create file")));
+  expect(invoke).toHaveBeenCalledWith("mobile_location", {
+    request: { action: "create", id: cloud.id, path: ["Trip.md"], content: "" },
+  });
+  fireEvent.click(screen.getByText("New CSV"));
+  fireEvent.change(screen.getByLabelText("Files location"), {
+    target: { value: local.id },
+  });
+  fireEvent.change(screen.getByLabelText("Filename"), {
+    target: { value: "Costs" },
+  });
+  await act(async () => fireEvent.click(screen.getByText("Create file")));
+  expect(invoke).toHaveBeenCalledWith("mobile_location", {
+    request: {
+      action: "create",
+      id: local.id,
+      path: ["Costs.csv"],
+      content: ",,\n,,\n,,\n",
+    },
+  });
+});
+
 test("the phone location bar browses, creates siblings, and returns to a draft without saving it", async () => {
   vi.stubGlobal("innerWidth", 390);
   vi.mocked(invoke).mockImplementation(async (cmd, args) => {
@@ -2086,6 +2142,7 @@ test("overview keeps one live editor and switches between unsaved page cards wit
 function addLocation() {
   fireEvent.click(screen.getByLabelText("Show locations"));
   fireEvent.click(screen.getByText("Add location…"));
+  fireEvent.click(screen.getByText("Open in Finder…"));
 }
 
 const source = [
@@ -5847,6 +5904,133 @@ test.each([
   await screen.findByText("Remote");
 });
 
+test("Beepky in iCloud is an optional, persistent default alongside other locations", async () => {
+  const path = "/Users/me/Library/Mobile Documents/com~apple~CloudDocs/Beepky";
+  const root = { id: path, path };
+  const other = { id: "/Local", path: "/Local" };
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({ locations: [other], sidebar: true }),
+  );
+  let approved = false;
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "cloud_drives") return [path.slice(0, path.lastIndexOf("/"))];
+    if (cmd === "cloud_location") return approved ? root : null;
+    if (cmd === "folder_files") return { entries: [] };
+    if (cmd === "incoming_files" || cmd === "git_repositories") return [];
+  });
+  const view = render(<App />);
+  const connect = async () => {
+    fireEvent.click(screen.getByLabelText("Add location"));
+    const drive = await screen.findByText("iCloud Drive");
+    await act(async () => fireEvent.click(drive));
+  };
+  await connect();
+  expect(JSON.parse(localStorage.getItem("workspace")!).locations).toEqual([
+    other,
+  ]);
+  approved = true;
+  await connect();
+  const settings = "Location settings for Beepky · iCloud Drive";
+  await screen.findByLabelText(settings);
+  view.unmount();
+  render(<App />);
+  await act(async () => menu({ payload: "save" }));
+  expect(invoke).toHaveBeenCalledWith(
+    "save_destination",
+    expect.objectContaining({ location: path }),
+  );
+  await act(async () => menu({ payload: "new" }));
+  expect(within(screen.getByLabelText("Document path")).getByTitle(path)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText(settings));
+  vi.mocked(confirm).mockResolvedValueOnce(true);
+  await act(async () =>
+    fireEvent.click(screen.getByText("Disconnect location…")),
+  );
+  expect(screen.getByLabelText("Add location")).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem("workspace")!)).toMatchObject({
+    locations: [other],
+    cloudLocation: "",
+  });
+});
+
+test("create in another location and switch cloud defaults without moving files", async () => {
+  const library = "/Users/me/Library";
+  const drive = `${library}/Mobile Documents/com~apple~CloudDocs`;
+  const google = `${library}/CloudStorage/GoogleDrive-work/My Drive`;
+  const cloud = { id: `${drive}/Beepky`, path: `${drive}/Beepky` };
+  const work = { id: `${google}/Beepky`, path: `${google}/Beepky` };
+  const local = { id: "/Local", path: "/Local" };
+  localStorage.setItem(
+    "workspace",
+    JSON.stringify({
+      locations: [local, cloud],
+      icloudLocation: cloud.id,
+      sidebar: true,
+    }),
+  );
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files")
+      return [{ root: local, path: "Notes/Here.md" }];
+    if (cmd === "cloud_drives") return [drive, google];
+    if (cmd === "cloud_location") return work;
+    if (cmd === "save_folder_file") return { version: "created" };
+    if (cmd === "git_repositories") return [];
+    if (cmd === "folder_files")
+      return (args as { read: boolean }).read
+        ? { content: "# Here", version: "one" }
+        : { entries: [] };
+  });
+  render(<App />);
+  await screen.findByText("Here");
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "Unsaved here" },
+  });
+  await act(async () =>
+    fireEvent.click(screen.getByLabelText("New document in Beepky · iCloud Drive")),
+  );
+  expect(within(screen.getByLabelText("Document path")).getByTitle(cloud.path)).toBeTruthy();
+  await act(async () => menu({ payload: "close-tab" }));
+  expect(screen.getByDisplayValue("Unsaved here")).toBeTruthy();
+  await act(async () => menu({ payload: "new-csv" }));
+  fireEvent.change(screen.getByLabelText("Filename"), {
+    target: { value: "Costs" },
+  });
+  choose("Destination", "Beepky · iCloud Drive");
+  expect(screen.getByText(cloud.path)).toBeTruthy();
+  await act(async () => fireEvent.click(screen.getByText("Create")));
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: cloud.id,
+    path: "Costs.csv",
+    content: ",,\n,,\n,,\n",
+    version: null,
+  });
+  await act(async () => menu({ payload: "add-location" }));
+  const chooser = within(screen.getByRole("dialog", { name: "Add location" }));
+  expect(chooser.getByRole("option", { name: "iCloud Drive Default" })).toBeTruthy();
+  const googleButton = chooser.getByRole("option", { name: "Google Drive work" });
+  expect(googleButton.querySelector(".md-drive-logo")).toBeTruthy();
+  const input = chooser.getByRole("combobox");
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  expect(chooser.getByRole("option", { selected: true })).toBe(googleButton);
+  fireEvent.change(input, { target: { value: "WORK" } });
+  expect(chooser.getAllByRole("option")).toEqual([googleButton]);
+  await act(async () => fireEvent.keyDown(input, { key: "Enter", metaKey: true }));
+  expect(invoke).toHaveBeenCalledWith("cloud_location", { drive: google });
+  expect(JSON.parse(localStorage.workspace)).toMatchObject({
+    cloudLocation: work.id,
+    locations: [work, local, cloud],
+  });
+  expect(invoke).not.toHaveBeenCalledWith(
+    "move_folder_file",
+    expect.anything(),
+  );
+  expect(
+    screen.getByLabelText("New document in Beepky · Google Drive · work"),
+  ).toBeTruthy();
+});
+
 test("New creates siblings in the connected location even for a Finder-opened file", async () => {
   const root = { id: "notes", path: "/Notes" };
   const loose = { id: "finder", path: "/Notes/Trips/Italy" };
@@ -6506,6 +6690,7 @@ test("locations coexist, search independently and survive restart without replac
   let count = 0;
   vi.mocked(invoke).mockImplementation(async (cmd, args) => {
     if (cmd === "incoming_files") return [];
+    if (cmd === "location_folders") return ["project1", "project2"];
     if (cmd === "open_folder")
       return { id: String(++count), path: `/project${count}` };
     if (cmd === "folder_files") {
@@ -6532,6 +6717,13 @@ test("locations coexist, search independently and survive restart without replac
   addLocation();
   await screen.findByText("project1");
   fireEvent.click(screen.getByLabelText("Add location"));
+  const folder = screen.getByRole("combobox");
+  fireEvent.change(folder, { target: { value: "~/project2" } });
+  await screen.findByRole("option", { name: "project2" });
+  fireEvent.keyDown(folder, { key: "Enter" });
+  expect((folder as HTMLInputElement).value).toBe("~/project2/");
+  fireEvent.keyDown(folder, { key: "Enter", metaKey: true });
+  expect(invoke).toHaveBeenCalledWith("open_folder", { directory: "~/project2/" });
   await screen.findByTitle("/project2");
   expect(draft.value).toBe("keep me");
   expect(confirm).not.toHaveBeenCalled();
@@ -6666,6 +6858,7 @@ test("Command hints match visible rows, skip collapsed children and respect dirt
     fireEvent.keyDown(window, { key, metaKey: true, ...extra });
   key("e");
   fireEvent.click(screen.getByText("Add location…"));
+  fireEvent.click(screen.getByText("Open in Finder…"));
   const tree = within(screen.getByLabelText("Locations"));
   const first = await tree.findByText("one.md");
   const folder = tree.getByTitle("/project");
@@ -6816,7 +7009,15 @@ test("a sidebar move keeps the dirty draft, pin and next save on the new path", 
   const over = { ...down, clientY: 90 };
   fireEvent.pointerDown(source, down);
   fireEvent.pointerMove(tree, over);
-  fireEvent.pointerUp(tree, over);
+  expect(hit().parentElement!.dataset.drop).toBe("Copy saved file");
+  await act(async () => fireEvent.pointerUp(tree, over));
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: "two",
+    path: "a.md",
+    content: "# Original",
+    version: null,
+  });
+  expect(screen.getByDisplayValue("Unsaved")).toBeTruthy();
   expect(invoke).not.toHaveBeenCalledWith(
     "move_folder_file",
     expect.anything(),
@@ -6999,6 +7200,36 @@ test("sidebar disclosures survive navigation, hiding, parent collapse and restar
   expect(tree().getByLabelText("Expand two")).toBeTruthy();
   for (const group of ["Pinned", "Recent"])
     expect(tree().getByText(group).closest("details")!.open).toBe(false);
+});
+
+test("shrinking to one pane keeps the draft visible and preserves the wide sidebar", async () => {
+  localStorage.setItem("workspace", JSON.stringify({ sidebar: true }));
+  vi.mocked(invoke).mockResolvedValue([]);
+  const resize = (width: number) => {
+    vi.stubGlobal("innerWidth", width);
+    fireEvent(window, new Event("resize"));
+  };
+  render(<App />);
+  fireEvent.click(screen.getByText("Source"));
+  const editor = screen.getByLabelText("Markdown source");
+  fireEvent.change(editor, { target: { value: "Unsaved draft" } });
+  expect(screen.getByLabelText("Locations")).toBeTruthy();
+  resize(759);
+  expect(screen.queryByLabelText("Locations")).toBeNull();
+  expect(screen.getByDisplayValue("Unsaved draft")).toBe(editor);
+  fireEvent.click(screen.getByLabelText("Show locations"));
+  expect(screen.getByLabelText("Locations")).toBeTruthy();
+  resize(760);
+  expect(screen.getByLabelText("Locations")).toBeTruthy();
+  resize(480);
+  expect(screen.queryByLabelText("Locations")).toBeNull();
+  resize(1024);
+  fireEvent.click(screen.getByLabelText("Hide locations"));
+  resize(480);
+  fireEvent.click(screen.getByLabelText("Show locations"));
+  resize(1024);
+  expect(screen.queryByLabelText("Locations")).toBeNull();
+  expect(screen.getByDisplayValue("Unsaved draft")).toBe(editor);
 });
 
 test("the sidebar remembers its width and filters empty folders by default", async () => {
@@ -7688,6 +7919,8 @@ test("typing during save stays dirty and the next save uses the new version", as
   let finish!: (result: { version: string }) => void;
   vi.mocked(invoke)
     .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([]) // cloud_drives
+    .mockResolvedValueOnce([]) // location_folders
     .mockResolvedValueOnce({ id: "local", path: "/docs" })
     .mockResolvedValueOnce({ entries: [{ path, directory: false }] })
     .mockResolvedValueOnce([42, ["local"]]) // watch_locations

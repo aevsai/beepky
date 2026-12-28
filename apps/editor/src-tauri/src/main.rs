@@ -72,6 +72,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             platform::agent::restore_windows,
             #[cfg(target_os = "macos")]
             commands::markdown_default,
+            #[cfg(target_os = "macos")]
+            commands::cloud_drives,
+            #[cfg(target_os = "macos")]
+            commands::cloud_location,
+            #[cfg(target_os = "macos")]
+            commands::location_folders,
             commands::open_folder,
             commands::restore_locations,
             commands::open_file,

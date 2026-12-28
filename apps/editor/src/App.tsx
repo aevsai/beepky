@@ -25,9 +25,11 @@ import {
 import { FileImageLoader } from "@beepky/ui/rich-editor";
 import { splitMarkdownFrontmatter } from "@beepky/ui/editor-markdown";
 import { isCsv } from "@beepky/ui/csv";
+import { SelectField } from "@beepky/ui/select";
 import { AskAgent } from "./AskAgent";
 import { attachNotes } from "./Sticky";
 import { DocumentLink } from "./DocumentNote";
+import { LocationDialog } from "./LocationDialog";
 import { dateKey, useStickies } from "./Notes";
 import {
   blankCsv,
@@ -65,6 +67,7 @@ import {
   connectedFile,
   parentFolder,
   desktopLibrary,
+  rootName,
   canShareDraft,
   linkedPage,
   resolveLink,
@@ -81,6 +84,7 @@ import {
   transitionLocations,
   useBook,
   useWorkspace,
+  useWorkspaceViewport,
   withoutLocation,
   writingStyle,
   type Location,
@@ -161,15 +165,13 @@ export function App() {
   }>();
   const [agent, setAgent] = useState<string>();
   const [compactSidebar, setCompactSidebar] = useState(false);
-  const [viewport, setViewport] = useState(window.innerWidth);
-  useEffect(() => {
-    const resize = () => setViewport(window.innerWidth);
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, []);
+  const { viewport, overlay, setOverlay } = useWorkspaceViewport();
   const [browsing, setBrowsing] = useState(false);
   function showSidebar(visible: boolean) {
-    if (visible && window.innerWidth < 760) setGit(undefined);
+    if (window.innerWidth < 760) {
+      if (visible) setGit(undefined);
+      return setOverlay(visible);
+    }
     if (agent) setCompactSidebar(visible);
     else {
       setBrowsing(visible);
@@ -182,6 +184,7 @@ export function App() {
     }
     if (!agentPicker?.preferenceOnly) {
       setCompactSidebar(false);
+      setOverlay(false);
       setAgent(name);
     }
     setAgentPicker(undefined);
@@ -332,7 +335,16 @@ export function App() {
   const incoming = useRef<
     (IncomingItem | { copy: Target; folder: Target } | { note: string })[]
   >([]);
-  const [creating, setCreating] = useState<Target>();
+  const [adding, setAdding] = useState(false);
+  const [creating, setCreating] = useState<{
+    initial: Target;
+    selected?: Target;
+  }>();
+  const createIn = creating?.selected ?? creating?.initial;
+  const folders = creating && [
+    ...(creating.initial.path ? [creating.initial] : []),
+    ...locations.map((root) => ({ root, path: "" })),
+  ];
   const [saving, setSaving] = useState(false);
   const dirty = edited(tab);
   const unsaved = new Set(
@@ -398,12 +410,13 @@ export function App() {
   const draftTarget = draftFolder && inFolder(saveName, draftFolder);
   const beside = file ?? draftTarget ?? origin?.beside;
   const connected = connectedFile(locations, beside);
+  const defaultRoot =
+    locations.find((root) => root.id === workspace.cloudLocation) ??
+    (locations.length === 1 ? locations[0] : undefined);
   const destination =
     selectedFolder ??
     (connected && parentFolder(connected)) ??
-    (!beside && locations.length === 1
-      ? { root: locations[0], path: "" }
-      : undefined);
+    (!beside && defaultRoot ? { root: defaultRoot, path: "" } : undefined);
   // Draft origins are save hints, not permission to share the draft with MCP.
   const projectFile = file &&
     connected && {
@@ -756,10 +769,11 @@ export function App() {
   const rail = Math.max(180, Math.min(workspace.sidebarWidth, maxRail));
   const both = viewport >= 720 + 2 * (rail + 224);
   const sidebar =
-    !(git && viewport < 760) &&
-    (agent
-      ? compactSidebar
-      : workspace.sidebar && (!book || both || browsing));
+    viewport < 760
+      ? !git && overlay
+      : agent
+        ? compactSidebar
+        : workspace.sidebar && (!book || both || browsing);
 
   // Native menu events can arrive before a disabled button has re-rendered.
   async function run(action: () => Promise<unknown>, writing = false) {
@@ -942,13 +956,25 @@ export function App() {
     else if (link.anchor) setJump({ anchor: link.anchor });
   }
 
-  async function addLocation(reconnect?: Location) {
-    const root = reconnect
-      ? await invoke<Location | null>("open_folder", {
-          reconnect: reconnect.path,
-        })
+  function addLocation() {
+    if (pending.current) return;
+    if (mac) setAdding(true);
+    else void run(pickFolder);
+  }
+
+  async function pickFolder(options?: { reconnect?: string; directory?: string }) {
+    const root = options
+      ? await invoke<Location | null>("open_folder", options)
       : await invoke<Location | null>("open_folder");
-    if (root) addLocations([root], !!reconnect);
+    if (root) addLocations([root], !!options?.reconnect);
+  }
+
+  async function connectDrive(drive: string) {
+    const root = await invoke<Location | null>("cloud_location", { drive });
+    if (!root) return;
+    addLocations([root]);
+    update({ cloudLocation: root.id });
+    setReveal({ root, path: "" });
   }
 
   function addLocations(roots: Location[], reconnect = false) {
@@ -1220,16 +1246,18 @@ export function App() {
     addTab(next);
   }
 
-  function newDocument(csv = false) {
+  function newDocument(csv = false, folder = destination) {
     if (pending.current) return;
-    if (csv && destination) {
+    if (csv && !folder && !beside && locations.length)
+      folder = { root: locations[0], path: "" };
+    if (csv && folder) {
       setError("");
-      setCreating(destination);
+      setCreating({ initial: folder });
       return;
     }
     void run(async () => {
       if (!(await canLeave([]))) return;
-      if (destination) addTab({ ...newTab(), folder: destination });
+      if (folder) addTab({ ...newTab(), folder });
       else startDraft(csv);
     });
   }
@@ -1249,6 +1277,10 @@ export function App() {
 
   const drops = useFileDrops(locations, (source, folder) => {
     if (gitBlocked || pending.current) return;
+    if (source.root.id !== folder.root.id) {
+      incoming.current.push({ copy: source, folder });
+      return openIncoming();
+    }
     void run(async () => {
       const before = fullPath(source);
       if (current === before && reviewing)
@@ -1304,7 +1336,7 @@ export function App() {
     if (!dirty && !reviewing && !incoming.current.length) daily(dailyRoot);
   }, [dailyRoot, busy]);
   const openIncoming = useEffectEvent((launch = false) => {
-    if (pending.current || gitBlocked || creating) return;
+    if (pending.current || gitBlocked || creating || adding) return;
     const resume =
       launch &&
       !file &&
@@ -1370,8 +1402,8 @@ export function App() {
   });
 
   useEffect(() => {
-    if (!gitBlocked && !creating) openIncoming();
-  }, [gitBlocked, creating]);
+    if (!gitBlocked && !creating && !adding) openIncoming();
+  }, [gitBlocked, creating, adding]);
   const launching = useRef(true);
   const receiving = useRef(Promise.resolve());
   const shareable = canShareDraft && !isMdx(name) && (!!id || !file);
@@ -1436,7 +1468,8 @@ export function App() {
         return;
       }
       if (gitBlocked && action !== "incoming") return;
-      if (creating && action !== "incoming" && action !== "quit") return;
+      if ((creating || adding) && action !== "incoming" && action !== "quit")
+        return;
       const command = commands.get(action);
       if (command) {
         if (!busy && !document.querySelector("dialog[open]")) command();
@@ -1479,7 +1512,7 @@ export function App() {
       if (action === "open") pick();
       if (action === "close-tab" && !document.querySelector("dialog[open]"))
         closeTab();
-      if (action === "add-location") void run(addLocation);
+      if (action === "add-location") addLocation();
       if (action === "settings" || action === "check-updates")
         setSettings(action === "check-updates" ? "System" : "Editor");
       if (action === "check-updates") void updater.perform("check");
@@ -1678,10 +1711,11 @@ export function App() {
               currentIcon: pageIcon,
               reveal,
               clearReveal: () => setReveal(undefined),
-              reconnect: (root) => void run(() => addLocation(root)),
+              reconnect: (root) => void run(() => pickFolder({ reconnect: root.path })),
               drag: drops.start,
               selectedFolder,
               selectFolder,
+              createIn: (folder) => newDocument(false, folder),
               team: tree,
               history: activity,
               toggleChanges: () =>
@@ -1695,7 +1729,7 @@ export function App() {
               revision,
               open: (target) => void run(() => open(target)),
             }}
-            add={() => void run(addLocation)}
+            add={addLocation}
             pick={pick}
             remove={(root) => void run(() => disconnect(root))}
           />
@@ -1943,7 +1977,21 @@ export function App() {
           </div>
         )}
       </div>
-      {creating && (
+      {adding && (
+        <LocationDialog
+          current={workspace.cloudLocation}
+          close={() => setAdding(false)}
+          connect={(drive) => {
+            setAdding(false);
+            void run(() => connectDrive(drive));
+          }}
+          browse={(directory) => {
+            setAdding(false);
+            void run(() => pickFolder(directory ? { directory } : undefined));
+          }}
+        />
+      )}
+      {creating && createIn && folders && (
         <dialog
           className="md-settings md-inspector"
           aria-labelledby="create-heading"
@@ -1972,7 +2020,7 @@ export function App() {
                     "Enter a filename ending in .csv without folders.",
                   );
                 await createDocument(
-                  inFolder(name, creating),
+                  inFolder(name, createIn),
                   blankCsv.content,
                 );
                 setCreating(undefined);
@@ -1980,7 +2028,7 @@ export function App() {
             }}
           >
             <h2 id="create-heading">New CSV</h2>
-            <p>{creating.path ? fullPath(creating) : creating.root.path}</p>
+            <p>{createIn.path ? fullPath(createIn) : createIn.root.path}</p>
             <label>
               Filename
               <input
@@ -1992,6 +2040,36 @@ export function App() {
                 disabled={busy}
               />
             </label>
+            {folders.length > 1 && (
+              <SelectField
+                label="Destination"
+                disabled={busy}
+                value={fullPath(createIn)}
+                options={Object.fromEntries(
+                  folders.map((folder) => {
+                    const { root, path } = folder;
+                    const label = rootName(root);
+                    const duplicate = locations.some(
+                      (other) =>
+                        other.id !== root.id && rootName(other) === label,
+                    );
+                    return [
+                      fullPath(folder),
+                      [duplicate ? root.path : label, path]
+                        .filter(Boolean)
+                        .join(" / "),
+                    ];
+                  }),
+                )}
+                onChange={(value) => {
+                  setError("");
+                  setCreating({
+                    ...creating,
+                    selected: folders.find((item) => fullPath(item) === value),
+                  });
+                }}
+              />
+            )}
             {actionError && <p role="alert">{actionError}</p>}
             <footer>
               <button type="button" disabled={busy} onClick={cancelCreation}>
@@ -2021,7 +2099,7 @@ export function App() {
           }}
           add={() => {
             setSearch(undefined);
-            void run(addLocation);
+            addLocation();
           }}
         />
       )}
@@ -2040,13 +2118,7 @@ export function App() {
           locations={locations}
           current={location?.id}
           close={() => setMcp(false)}
-          add={() => {
-            setMcp(false);
-            void run(async () => {
-              await addLocation();
-              setMcp(true);
-            });
-          }}
+          add={addLocation}
         />
       )}
       {sharing.choosing && (

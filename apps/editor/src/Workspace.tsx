@@ -17,6 +17,7 @@ import { createPortal, flushSync } from "react-dom";
 import { LocationIcon, locationLogo } from "@beepky/ui/location-icon";
 import { IconOptions, PageIcon } from "./PageIcon";
 import { PaletteMenu } from "./PaletteMenu";
+import { DriveLogo } from "./DriveLogo";
 import { readPageIcon } from "./Metadata";
 import { invoke } from "@tauri-apps/api/core";
 import type { useUpdater } from "./useUpdater";
@@ -83,8 +84,14 @@ const platform = import.meta.env.TAURI_ENV_PLATFORM ?? "darwin";
 export const mac = platform === "darwin";
 export const canShareDraft = platform !== "windows";
 export type Location = { id: string; path: string; branch?: string };
-export const rootName = (root: Location) =>
-  root.branch ? root.path : basename(root.path);
+export function rootName(root: Location) {
+  if (root.branch) return root.path;
+  if (root.path.endsWith("/Beepky") && inCloudStorage(root.path)) {
+    const { provider, account } = driveDetails(root.path);
+    return ["Beepky", provider, account].filter(Boolean).join(" · ");
+  }
+  return basename(root.path);
+}
 export type Target = { root: Location; path: string };
 const bookOrders = {
   name: "Filename (A–Z)",
@@ -127,6 +134,12 @@ export function parentFolder(file: Target): Target {
 const drivePath = "/Library/Mobile Documents/com~apple~CloudDocs";
 export const basename = (path: string) =>
   path.endsWith(drivePath) ? "iCloud Drive" : path.split("/").at(-1)!;
+export function driveDetails(path: string) {
+  const mount = path.split("/Library/CloudStorage/")[1]?.split("/")[0];
+  if (!mount) return { provider: "iCloud Drive", account: "" };
+  const [, name, account = ""] = /^(GoogleDrive|OneDrive|Dropbox)(?:[- ](.*))?$/.exec(mount) ?? [];
+  return { provider: name === "GoogleDrive" ? "Google Drive" : name ?? mount, account };
+}
 // macOS File Provider mounts Google Drive and other sync services here.
 export const inCloudStorage = (path: string) =>
   path.endsWith(drivePath) ||
@@ -153,6 +166,7 @@ export const defaultWorkspace = {
   captureShortcut: false,
   floatingShortcut: false,
   dailyLocation: "",
+  cloudLocation: "",
   size: "Standard",
   width: "Standard",
   updates: "Check automatically",
@@ -200,6 +214,8 @@ export function withoutLocation(workspace: Workspace, id: string) {
     locations: workspace.locations.filter((item) => item.id !== id),
     dailyLocation:
       workspace.dailyLocation === id ? "" : workspace.dailyLocation,
+    cloudLocation:
+      workspace.cloudLocation === id ? "" : workspace.cloudLocation,
     expanded: Object.fromEntries(
       Object.entries(workspace.expanded).filter(
         ([key]) => !key.startsWith(`${encodeURIComponent(id)}/`),
@@ -211,6 +227,25 @@ export function withoutLocation(workspace: Workspace, id: string) {
   };
 }
 
+// Below 760px Locations replaces the document. Opening it there is temporary,
+// independent of whether the sidebar is pinned beside the document at full width.
+export function useWorkspaceViewport() {
+  const [[viewport, height], setViewport] = useState([
+    window.innerWidth,
+    window.innerHeight,
+  ]);
+  const [overlay, setOverlay] = useState(false);
+  useEffect(() => {
+    function resize() {
+      setViewport([window.innerWidth, window.innerHeight]);
+      if (window.innerWidth >= 760) setOverlay(false);
+    }
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+  return { viewport, height, overlay, setOverlay };
+}
+
 export function useWorkspace(
   pageKey = fullPath,
   defaults: Partial<Workspace> = {},
@@ -218,7 +253,11 @@ export function useWorkspace(
 ) {
   const [workspace, set] = useState<Workspace>(() => {
     try {
-      const stored = JSON.parse(localStorage.getItem("workspace") ?? "{}");
+      const { icloudLocation, ...stored } = JSON.parse(
+        localStorage.getItem("workspace") ?? "{}",
+      );
+      if (icloudLocation && !stored.cloudLocation)
+        stored.cloudLocation = icloudLocation;
       return {
         ...defaultWorkspace,
         ...defaults,
@@ -233,7 +272,7 @@ export function useWorkspace(
                   typeof item.bookPath === "string"),
             )
           : [],
-        sidebar: window.innerWidth >= 760 && !!stored.sidebar,
+        sidebar: !!stored.sidebar,
       };
     } catch {
       return { ...defaultWorkspace, ...defaults };
@@ -846,7 +885,8 @@ export function locationIcon(
     )
       return <BookExpanded className="md-book-icon" />;
     if (root.branch) return <GitBranch />;
-    if (inCloudStorage(root.path)) return <Cloud />;
+    if (inCloudStorage(root.path))
+      return <DriveLogo provider={driveDetails(root.path).provider} />;
   }
   return <LocationIcon icon={root.icon} />;
 }
@@ -1533,6 +1573,7 @@ type Navigation = {
   source?: LibrarySource;
   mobileRoot?: (id: string) => { name: string; account?: string } | undefined;
   browse?: (folder: Target) => void;
+  createIn?: (folder: Target) => void;
   selectFolder?: (folder: Target) => void;
   selectedFolder?: Target;
   disclosure: ReturnType<typeof useWorkspace>["disclosure"];
@@ -2158,6 +2199,16 @@ function Branch({
         </button>
       )}
       {gitButton}
+      {nav.createIn && (
+        <button
+          className="md-secondary"
+          aria-label={`New document in ${label}`}
+          title={`New document in ${folder}`}
+          onClick={() => nav.createIn?.({ root, path })}
+        >
+          <Plus />
+        </button>
+      )}
       {settings && (
         <button
           className="md-secondary"
@@ -3174,6 +3225,7 @@ export function Sidebar({
               <button
                 aria-label="Add location"
                 title="Add location (⇧⌘O)"
+                aria-haspopup="dialog"
                 aria-keyshortcuts="Shift+Meta+O"
                 onClick={add}
               >
@@ -3182,7 +3234,7 @@ export function Sidebar({
             )}
           </div>
           {add && !workspace.locations.length && (
-            <button onClick={add} aria-keyshortcuts="Shift+Meta+O">
+            <button onClick={add} aria-haspopup="dialog" aria-keyshortcuts="Shift+Meta+O">
               <FolderPlus />
               Add location…
             </button>

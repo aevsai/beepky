@@ -1996,6 +1996,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-uniform-type-identifiers",
  "rmcp",
+ "rustix",
  "serde",
  "serde_json",
  "tauri",

@@ -191,12 +191,12 @@ test("the homepage edits local documents, protects external changes and shares o
   assert.equal(site.mainEntity.image, 'https://beepky.app/og.png');
   for (const width of [1280, 768, 390, 320, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    if (width < 760 && await button('Hide locations').isVisible()) await button('Hide locations').click();
+    await button(width < 760 ? 'Show locations' : 'Hide locations').waitFor();
+    assert.ok(await page.getByLabel('Document text').isVisible());
     assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
     assert.ok(await button('Share').isVisible());
     if (width < 760) assert.ok(await sticky.evaluate(el => el.getBoundingClientRect().top >= document.querySelector('.rich-editor').getBoundingClientRect().bottom));
   }
-  await button('Show locations').click();
   await row('Collapse Features').click();
   await row('View options').click();
   const titles = row('Documentation view');

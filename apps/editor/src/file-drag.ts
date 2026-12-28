@@ -6,7 +6,7 @@ import {
 } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { basename, type Location, type Target } from "./Workspace";
+import { basename, fullPath, type Location, type Target } from "./Workspace";
 
 export type DropPoint = { x: number; y: number };
 
@@ -53,12 +53,12 @@ export function useFileDrops(
   const target = useEffectEvent((row?: HTMLElement | null, file?: Target) => {
     if (!row) return;
     const root = locations.find(({ id }) => id === row.dataset.root);
-    if (!root || (file && root.id !== file.root.id)) return;
+    if (!root) return;
     const folder = {
       root: { id: root.id, path: root.path },
       path: row.dataset.folder!,
     };
-    if (file && inFolder(file.path, folder).path === file.path) return;
+    if (file && fullPath(inFolder(file.path, folder)) === fullPath(file)) return;
     return folder;
   });
   const commit = useEffectEvent(move);
@@ -73,7 +73,11 @@ export function useFileDrops(
       if (highlighted) delete highlighted.dataset.drop;
       highlighted = next;
       if (next) {
-        next.dataset.drop = file ? "Move here" : "Copy here";
+        next.dataset.drop = !file
+          ? "Copy here"
+          : file.root.id === folder?.root.id
+            ? "Move here"
+            : "Copy saved file";
         expand = window.setTimeout(() => {
           next
             .querySelector<HTMLButtonElement>(

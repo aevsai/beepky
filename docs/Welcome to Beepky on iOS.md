@@ -49,13 +49,15 @@ Your originals stay untouched. After a restart, Beepky reopens your pages in ord
 
 In Files, tap **Beepky** in the document preview to open a copy. Choose **⋯ → Save copy** before quitting to keep your edits. **⋯ → Share a copy…** sends your draft through the iOS share sheet without marking it saved.
 
-With a keyboard, use **⌘N** for a new page, **⌘O** to open files, **⌘E** for Library, **⌘L** for locations, **⌘F** to find text and **⌘P** to find a file. **⌘S** updates a linked Files document or opens Save copy for other pages. It never pushes to GitHub.
+With a keyboard, use **⌘N** for a new page, **⌘O** to open files, **⌘E** for Library, **⌘L** for locations, **⌘F** to find text and **⌘P** to find a file. **⌘S** updates a linked Files document. For an unlinked draft, it offers to create a file in Beepky in iCloud if connected. Otherwise it opens Save copy. It never pushes to GitHub.
 
 ## 📂 Working on a desktop too?
 
-Tap the bottom path and choose **Add location…** to remember a folder from iCloud Drive or another provider that supports folder access in Files. Open a document from that folder and choose **⋯ → Save** to update the original. If the provider doesn’t allow it, use **Save copy** instead.
+To sync without Git, choose **⋯ → Beepky in iCloud…**. In Files, choose or create `iCloud Drive/Beepky`. Connect that same folder on each device. It’s the default for new files when you’re not in another folder.
 
-In a Files folder, **+** creates a document there. In an open Files document, **+** creates one in the same folder. Enter a name and tap **Create file**. Beepky adds `.md` if you leave off the extension. Choose **⋯ → New unlinked draft** to write without picking a folder.
+Tap the bottom path and choose **Add location…** to remember another folder from iCloud Drive or another provider that supports folder access in Files. Open a document from that folder and choose **⋯ → Save** to update the original. If the provider doesn’t allow it, use **Save copy** instead.
+
+In a Files folder, **+** creates a document there. In an open Files document, **+** creates one in the same folder. Enter a name, change **Files location** if needed, and tap **Create file**. Beepky adds `.md` if you leave off the extension. Choose **⋯ → New unlinked draft** to write without picking a folder.
 
 Choose **⋯ → Save as new file…** for a linked copy in an existing Files folder, such as `Plans/Trip.md`. The original page stays open. If another app changes the file, use **Reload from Files…** to compare versions.
 

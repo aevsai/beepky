@@ -73,9 +73,9 @@ Run `pnpm dev:editor:preview` instead of `pnpm dev` for a separate app with its 
 
 Run `pnpm build:editor` on the target OS. Unsigned builds go in `target/release/bundle/`: `macos/*.app`, `nsis/*-setup.exe` or `deb/*.deb`. The [release script](apps/editor/RELEASE.md) builds all three on an Apple silicon Mac with Docker Desktop. Only macOS builds are signed and notarized.
 
-**New document** (⌘N) opens a blank draft. The first line sets the filename when you save.
+For sync without Git, click **+** beside **Locations** on Mac (⇧⌘O). Choose iCloud Drive or a mounted Google Drive, OneDrive or Dropbox account. Its `Beepky` folder becomes the default for new files; switching drives doesn’t move existing files. On iPhone or iPad, connect that folder in Files. Providers sync saved files, not private stickies, drafts or preferences.
 
-On macOS, use **Add location…** for local folders or synced folders in Finder, including iCloud Drive and Google Drive. Quick Look requires macOS. Windows supports local drive folders and saved-file MCP access, but not live draft sharing, junctions or other reparse points.
+**New document** (⌘N) opens a blank draft. The first line sets the filename when you save. Use **+** on a folder to start there, or **Save as…** to choose a different name or folder. Drag a sidebar file to another location to copy its saved version. Use **Add location… → Open in Finder…** for other local or synced folders on Mac. Quick Look requires macOS. Windows supports local drive folders and saved-file MCP access, but not live draft sharing, junctions or other reparse points.
 
 ```sh
 pnpm build:editor --debug          # unsigned build in target/debug/bundle/
@@ -99,7 +99,7 @@ Under `apps/editor/src-tauri/gen/apple/build/`, the simulator build produces `ar
 
 **iPhone Duo** uses the same target. Build with [Xcode 27.1 or later](https://developer.apple.com/iphone-duo/prepare/) for edge-to-edge support and the Duo simulator. The outline switches between a scrollable row and a sidebar as the window resizes. Fold-specific positioning is an enhancement when WebKit exposes viewport segments.
 
-Tap the bottom path (**⌘L**) to switch locations, jump to a parent folder or search. **Back** retraces folder and page visits; **⋯ → Open pages** switches documents without closing them. **+** creates a file in the displayed Files folder or beside the open Files document. From an unlinked draft or GitHub, it starts a new unlinked draft.
+Tap the bottom path (**⌘L**) to switch locations, jump to a parent folder or search. **Back** retraces folder and page visits; **⋯ → Open pages** switches documents without closing them. **+** creates a file in the displayed Files folder or beside the open Files document. From an unlinked draft, it uses Beepky in iCloud if connected. Otherwise, or from GitHub, it starts a new unlinked draft.
 
 Choose **Add location…** in the path picker to remember a folder from On My iPhone/iPad, iCloud Drive or another provider that supports folder selection in Files. Browse subfolders and open Markdown, MDX or CSV files (512 KB each). **⋯ → Save** updates the original. If the file changed elsewhere, choose **Reload from Files…** to compare versions. **Open latest** keeps a differing unsaved draft open as a copy. Removing a location forgets access without deleting files.
 
@@ -111,7 +111,7 @@ If a provider such as Google Drive doesn’t allow folder selection or writing, 
 
 In Files, open a Markdown, MDX or CSV document and tap **Beepky** in the preview to import a separate copy. This grants access only to that document, not its folder. Use **⋯ → Share a copy…** to send the current draft as a file through the iOS share sheet. Sharing doesn’t mark the page saved, publish to GitHub or connect an assistant.
 
-With a hardware keyboard, **⌘N** creates a page, **⌘O** imports copies, **⇧⌘O** adds a Files location and **⌘W** closes the current page with a prompt for unsaved changes. **⌘S** saves a linked Files document in place; on imports, new drafts and GitHub pages it opens Save copy. **⇧⌘S** always opens Save copy. Use **⌘F** for Find, **⌘P** for paths, **⇧⌘F** for saved text, **⌘E** for Library, **⌘1–9** for visible navigation rows, **⇧⌘L** for the outline and **⌘,** for Settings.
+With a hardware keyboard, **⌘N** creates a page, **⌘O** imports copies, **⇧⌘O** adds a Files location and **⌘W** closes the current page with a prompt for unsaved changes. **⌘S** saves a linked Files document in place. For an unlinked draft, it offers to create a file in Beepky in iCloud if connected. Otherwise, or on GitHub pages, it opens Save copy. **⇧⌘S** always opens Save copy. Use **⌘F** for Find, **⌘P** for paths, **⇧⌘F** for saved text, **⌘E** for Library, **⌘1–9** for visible navigation rows, **⇧⌘L** for the outline and **⌘,** for Settings.
 
 Tap **Style** next to a location in **Go to**, in **Library** or beside a folder title. Changes apply to the whole location, including its folders and notes, without changing Markdown or overriding file-specific styles. **Use app default** restores inheritance.
 

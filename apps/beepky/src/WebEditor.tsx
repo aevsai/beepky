@@ -31,6 +31,7 @@ import {
   useBook,
   useFileImages,
   useWorkspace,
+  useWorkspaceViewport,
   withoutLocation,
   writingStyle,
   type Location,
@@ -221,8 +222,10 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
   const [saved, setSaved] = useState(draft.text);
   const [session, setSession] = useState(() => crypto.randomUUID());
   const [firstSession] = useState(session);
-  const [[viewport, height], setViewport] = useState([window.innerWidth, window.innerHeight]);
-  const [sidebar, setSidebar] = useState(viewport >= 760);
+  const { viewport, height, overlay, setOverlay } = useWorkspaceViewport();
+  const [wideSidebar, setWideSidebar] = useState(true);
+  const sidebar = viewport < 760 ? overlay : wideSidebar;
+  const setSidebar = viewport < 760 ? setOverlay : setWideSidebar;
   const [busy, setBusy] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -282,11 +285,6 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
     document.title = id === beepky.id ? `${draft.name} — Beepky` : "Beepky — Editor";
   }, [id, draft.name]);
   useEffect(() => {
-    const resize = () => setViewport([window.innerWidth, window.innerHeight]);
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, []);
-  useEffect(() => {
     if (!dirty && !busy) return;
     function warn(event: BeforeUnloadEvent) {
       event.preventDefault();
@@ -330,7 +328,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
     setSaved(next.text);
     setError("");
     setStatus("");
-    if (window.innerWidth < 760) setSidebar(false);
+    setOverlay(false);
     return true;
   }
   async function load(item: LocalFile, target?: OpenTarget): Promise<Draft> {
@@ -378,7 +376,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
         if (id === beepky.id && !dirty) navigation.heading(anchor);
         setJump({ anchor });
       }
-      if (window.innerWidth < 760) setSidebar(false);
+      setOverlay(false);
       return;
     }
     const folder = roots.find((item) => item.id === target.root.id);
@@ -532,7 +530,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
         document.querySelector("dialog[open], :popover-open")
       )
         return;
-      if (event.key === "Escape" && window.innerWidth < 760) setSidebar(false);
+      if (event.key === "Escape") setOverlay(false);
       if (!(event.metaKey || event.ctrlKey)) return;
       const key = event.key.toLowerCase();
       const action =
