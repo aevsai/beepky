@@ -35,14 +35,8 @@ import { defaultTheme, useTheme } from "./theme";
 import {
   Avatar,
   FileBadge,
-  git,
   GitIcon,
-  gitNextStep,
-  syncStatus,
-  useLastCheck,
   type Commit,
-  type GitStatus,
-  type Project,
   type Team,
   type TeamTree,
 } from "./Versions";
@@ -50,7 +44,6 @@ import {
   Book,
   BookExpanded,
   BookOpen,
-  Cloud,
   Copy,
   Ellipsis,
   Note,
@@ -1591,6 +1584,8 @@ type Navigation = {
   mobileRoot?: (id: string) => { name: string; account?: string } | undefined;
   browse?: (folder: Target) => void;
   createIn?: (folder: Target) => void;
+  overview?: (root: Location) => void;
+  overviewId?: string;
   selectFolder?: (folder: Target) => void;
   selectedFolder?: Target;
   disclosure: ReturnType<typeof useWorkspace>["disclosure"];
@@ -1821,11 +1816,6 @@ type LocationControls = {
   writing?: Writing;
   styleButton?: ReactNode;
   builtIn?: boolean;
-  trusted?: boolean;
-  team?: Team;
-  unsaved: boolean;
-  publishInToolbar: boolean;
-  sync?: (root: Location) => void;
 };
 
 function LocationCard({
@@ -1834,43 +1824,23 @@ function LocationCard({
   writing,
   styleButton,
   builtIn,
-  trusted,
-  team,
-  unsaved,
-  publishInToolbar,
-  sync,
   children,
 }: LocationControls & {
   root: Location;
-  children: (gitButton?: ReactNode) => ReactNode;
+  children: ReactNode;
 }) {
   const id = useId();
   const card = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(false);
   const [anchor, setAnchor] = useState<DOMRect>();
-  const [snapshot, setSnapshot] = useState<{
-    project: Project;
-    status: GitStatus | null;
-  }>();
-  const project = team?.project;
-  const status = snapshot?.project === project ? snapshot?.status : undefined;
-  const current = status ?? project;
-  const checked = useLastCheck(team?.checked, current);
   const dismiss = useCallback(() => {
     setActive(false);
     setAnchor(undefined);
   }, []);
   useEffect(() => {
     if (!active || mobile) return;
-    let cancelled = false;
     const timer = window.setTimeout(() => {
       setAnchor(card.current?.getBoundingClientRect());
-      if (!project) return;
-      void git<GitStatus>(root.id, { kind: "status" })
-        .catch(() => null)
-        .then((status) => {
-          if (!cancelled) setSnapshot({ project, status });
-        });
     }, 350);
     function escape(event: KeyboardEvent) {
       if (event.key === "Escape") dismiss();
@@ -1880,50 +1850,18 @@ function LocationCard({
     panel?.addEventListener("scroll", dismiss);
     window.addEventListener("resize", dismiss);
     return () => {
-      cancelled = true;
       window.clearTimeout(timer);
       window.removeEventListener("keydown", escape);
       panel?.removeEventListener("scroll", dismiss);
       window.removeEventListener("resize", dismiss);
     };
-  }, [active, mobile, project, root.id, dismiss]);
+  }, [active, mobile, dismiss]);
 
   function preview(target: Element) {
     if (target.closest("button[aria-label]")) dismiss();
     else setActive(true);
   }
-  const step = !current
-    ? trusted
-      ? "Open Git"
-      : "Trust Git…"
-    : status === null
-      ? "Retry"
-      : gitNextStep(current, {
-          checked,
-          unsaved,
-          publishInToolbar,
-          checkFailed: team?.checkFailed,
-        });
-  const routine =
-    step === "Check for updates" || step === checked || step === "Open Git";
-  const branch = current?.branch !== "main" ? current?.branch : undefined;
-  const compact = routine || step === "Publish" || step === "Review changes";
-  const gitButton = sync && (
-    <button
-      className="md-location-git"
-      aria-label={`Git for ${rootName(root)}: ${step}`}
-      aria-description={current?.branch}
-      aria-haspopup="dialog"
-      data-pending={!!current?.merge}
-      onClick={() => sync(root)}
-    >
-      <GitBranch />
-      {!compact && branch && <span>{branch}</span>}
-      {!compact && <b>{step}</b>}
-    </button>
-  );
   const beside = window.innerWidth >= 760;
-  const conflicts = status?.changes.filter((change) => change.conflict).length;
   return (
     <div
       className="md-location-card"
@@ -1940,8 +1878,8 @@ function LocationCard({
       }}
       onClickCapture={dismiss}
     >
-      {children(compact && gitButton)}
-      {((gitButton && !compact) || mobile || builtIn || styleButton) && (
+      {children}
+      {(mobile || builtIn || styleButton) && (
         <div className="md-sync-row">
           {(mobile || builtIn) && (
             <span className="md-location-parent">
@@ -1953,7 +1891,6 @@ function LocationCard({
             </span>
           )}
           {styleButton}
-          {!compact && gitButton}
         </div>
       )}
       {anchor &&
@@ -1979,43 +1916,6 @@ function LocationCard({
                 <Folder />
                 {root.path}
               </div>
-              {sync && current && (
-                <div>
-                  <GitBranch />
-                  {current.branch} · {step}
-                </div>
-              )}
-              {!sync ? null : !trusted ? (
-                <div>
-                  <GitIcon />
-                  Git repository. Trust it to review and sync changes.
-                </div>
-              ) : !project ? (
-                <div>Open Git to review and sync changes.</div>
-              ) : status === null ? (
-                <div>Git status unavailable. Open Git to retry.</div>
-              ) : !status ? (
-                <div>Checking Git status…</div>
-              ) : (
-                <>
-                  <div>
-                    <Files />
-                    {status.changes.length
-                      ? `${status.changes.length} changed ${status.changes.length === 1 ? "file" : "files"}`
-                      : "Working tree clean"}
-                    {!!conflicts &&
-                      ` · ${conflicts} ${conflicts === 1 ? "conflict" : "conflicts"}`}
-                  </div>
-                  <div>
-                    <Cloud />
-                    {syncStatus(status, false)}
-                    {status.origin &&
-                      !status.busy &&
-                      step !== checked &&
-                      ` · ${checked ?? "Remote not checked this session"}`}
-                  </div>
-                </>
-              )}
             </div>
           </div>,
           document.body,
@@ -2059,11 +1959,15 @@ function Branch({
   const [listing, setListing] = useState<Listing>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
-  const readme = useMemo(() => listing && folderReadme(listing), [listing]);
+  const overview = !path && !!nav.overview;
+  const readme = useMemo(
+    () => (!overview && listing ? folderReadme(listing) : undefined),
+    [overview, listing],
+  );
   const source = nav.source ?? desktopLibrary;
   const selected = readme && nav.current === source.key({ root, path: readme });
   const leaf = readme && listing?.entries.length === 1 && !listing.truncated;
-  const nameToggles = listing && !resume && !readme;
+  const nameToggles = !overview && listing && !resume && !readme;
   // A newly discovered book starts collapsed in Locations, independently of its pages.
   const scope = !nav.books ? "pages" : book || saved ? "book" : "folder";
   const key = `${encodeURIComponent(root.id)}/${scope}/${path}`;
@@ -2123,6 +2027,10 @@ function Branch({
     setExpanded(key, !expanded);
   }
   function activate() {
+    if (overview) {
+      toggle();
+      return nav.overview?.(root);
+    }
     if (resume) return resume(root, saved);
     if (!readme) nav.selectFolder?.({ root, path });
     if (expanded && nameToggles)
@@ -2164,7 +2072,7 @@ function Branch({
   const changeLabel = changes
     ? `${changes} changed ${changes === 1 ? "document" : "documents"}`
     : undefined;
-  const header = (gitButton?: ReactNode) => (
+  const header = (
     <div
       className="md-row md-folder"
       data-destination={destination || undefined}
@@ -2191,7 +2099,11 @@ function Branch({
         ref={row}
         data-nav-item=""
         {...reorder}
-        aria-current={book ? "location" : selected ? "page" : undefined}
+        aria-current={
+          (overview ? nav.overviewId === root.id : book)
+            ? "location"
+            : selected ? "page" : undefined
+        }
         title={folder}
         aria-description={
           readme && nav.unsaved?.has(source.key({ root, path: readme }))
@@ -2200,7 +2112,7 @@ function Branch({
               ? "New document destination"
               : reorder ? "Drag or press Alt+Up or Alt+Down to reorder" : undefined
         }
-        aria-expanded={nameToggles && !nav.browse ? expanded : undefined}
+        aria-expanded={overview || (nameToggles && !nav.browse) ? expanded : undefined}
         onClick={activate}
       >
         {leaf && (
@@ -2223,7 +2135,6 @@ function Branch({
           {(!leading && changes) || <History />}
         </button>
       )}
-      {gitButton}
       {nav.createIn && (
         <button
           className="md-secondary"
@@ -2254,7 +2165,7 @@ function Branch({
           {header}
         </LocationCard>
       ) : (
-        header()
+        header
       )}
       <div
         hidden={!expanded}
@@ -2862,7 +2773,7 @@ export function SidebarDivider({
 }
 
 // A remote folder can have hundreds of pages. Only fetch visible row metadata.
-function whenVisible(row: Element | null, load: () => void) {
+export function whenVisible(row: Element | null, load: () => void) {
   if (!row || typeof IntersectionObserver === "undefined") {
     load();
     return;
@@ -2974,13 +2885,10 @@ export function Sidebar({
   appUpdate,
   locationRevisions,
   teams = [],
-  sync,
   gitTools,
   toggleUpdates,
   stopTrust,
   repositories,
-  unsaved,
-  publishInToolbar,
   workspace,
   update,
   nav,
@@ -2998,13 +2906,10 @@ export function Sidebar({
   appUpdate?: ReactNode;
   locationRevisions?: Map<string, number>;
   teams?: Team[];
-  sync?: (root: Location) => void;
   gitTools?: (root: Location) => void;
   toggleUpdates?: (id: string) => void;
   stopTrust?: (id: string) => void;
   repositories?: Map<string, boolean>;
-  unsaved?: string;
-  publishInToolbar?: string;
   workspace: Workspace;
   update: Update;
   nav: Navigation;
@@ -3028,7 +2933,6 @@ export function Sidebar({
       : locationIcon(root, workspace.books, nav.book);
   }
   function location(root: Workspace["locations"][number], index: number) {
-    const team = teams.find((item) => item.id === root.id);
     return (
       <Branch
         key={root.id}
@@ -3043,16 +2947,11 @@ export function Sidebar({
         nav={{ ...nav, revision: revision(root.id) }}
         settings={() => setEditing(root)}
         card={
-          (sync || builtIn || nav.mobileRoot) && {
+          (nav.overview || builtIn || nav.mobileRoot) && {
             mobile: nav.mobileRoot?.(root.id),
             writing: nav.mobileRoot && writingStyle(workspace, root.id),
             styleButton: styleButton?.(root),
             builtIn: builtIn?.id === root.id,
-            team,
-            unsaved: unsaved === root.id,
-            publishInToolbar: publishInToolbar === root.id,
-            trusted: repositories?.get(root.id),
-            sync: repositories?.has(root.id) ? sync : undefined,
           }
         }
       />
@@ -3139,7 +3038,7 @@ export function Sidebar({
           name={rootName(editing)}
           icon={icon(editing)}
           writing={
-            (sync || locationStyleKey) && (
+            (nav.overview || locationStyleKey) && (
               <WritingSettings
                 workspace={workspace}
                 update={update}
@@ -3148,7 +3047,7 @@ export function Sidebar({
               />
             )
           }
-          mcpEnabled={!!sync}
+          mcpEnabled={!!nav.overview}
           gitTools={
             gitTools &&
             (() => {

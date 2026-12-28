@@ -44,6 +44,7 @@ export type GitRequest = {
   sync?: boolean;
   quick?: boolean;
   trustOnly?: boolean;
+  snapshot?: Pick<Version, "commit" | "path">;
   selection?: string;
 };
 type Current = Target & {
@@ -119,17 +120,22 @@ export function Timeline({
   path,
   select,
 }: {
-  activity?: boolean;
+  activity?: boolean | "summary";
   commits: Commit[];
   profiles?: Profiles;
   path?: string;
   select: (entry: Commit, path: string) => void;
 }) {
   const [expanded, setExpanded] = useState("");
-  if (!commits.length) return <p>No versions here yet.</p>;
+  const summary = activity === "summary";
+  const entries = summary
+    ? commits.filter((commit) => commit.paths.length).slice(0, 5)
+    : commits;
+  if (!entries.length)
+    return <p>{summary ? "No document changes yet." : "No versions here yet."}</p>;
   return (
     <div className="md-timeline">
-      {commits.map((entry) => {
+      {entries.map((entry) => {
         const { hash, paths, author, subject, total } = entry;
         const active = hash === expanded;
         const profile = profiles?.[hash];
@@ -155,15 +161,15 @@ export function Timeline({
                     <strong title={subject}>
                       {subject || "Untitled version"}
                     </strong>
-                    {revision}
+                    {!summary && revision}
                   </span>
                 ) : (
                   <strong>{subject || "Untitled version"}</strong>
                 )}
                 <small>
                   {author}
-                  {profile ? ` · @${profile.login}` : ""} · {date(entry.time)}
-                  {!path &&
+                  {profile && !summary ? ` · @${profile.login}` : ""} · {date(entry.time)}
+                  {!summary && !path &&
                     ` · ${paths.length} ${paths.length === 1 ? "document" : "documents"}${total > paths.length ? ` · ${total - paths.length} other files` : ""}`}
                 </small>
               </span>
@@ -183,7 +189,7 @@ export function Timeline({
           </div>
         );
       })}
-      {commits.length === 80 && <p>Showing the latest 80 versions.</p>}
+      {entries.length === 80 && <p>Showing the latest 80 versions.</p>}
     </div>
   );
 }
@@ -513,7 +519,10 @@ export function GitDialog({
   const init = useEffectEvent(() => {
     if (!trusted || started.current) return;
     started.current = true;
-    void run(() => load());
+    void run(async () => {
+      await load();
+      if (request.snapshot) await snapshotVersion(request.snapshot);
+    });
   });
   const panel = pane === "Changes" && !!data && !data.busy;
   const loading = !quick && !data && trusted && !error && pane === "Changes";
@@ -526,16 +535,20 @@ export function GitDialog({
   useEffect(() => {
     init();
   }, []);
-  function select(commit: Commit, name: string) {
-    void run(async () => {
-      const snap = await git<Pick<Version, "before" | "after">>(id, {
-        kind: "snapshot",
-        commit: commit.hash,
-        path: name,
-      });
-      setVersion({ ...snap, commit, path: name });
-      dialog.current?.querySelector("fieldset")?.scrollTo?.(0, 0);
+  async function snapshotVersion({
+    commit,
+    path,
+  }: Pick<Version, "commit" | "path">) {
+    const snap = await git<Pick<Version, "before" | "after">>(id, {
+      kind: "snapshot",
+      commit: commit.hash,
+      path,
     });
+    setVersion({ ...snap, commit, path });
+    dialog.current?.querySelector("fieldset")?.scrollTo?.(0, 0);
+  }
+  function select(commit: Commit, path: string) {
+    void run(() => snapshotVersion({ commit, path }));
   }
   function changePane(next: Pane) {
     setError("");

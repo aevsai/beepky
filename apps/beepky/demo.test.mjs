@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import test from "node:test";
 import { chromium } from "@playwright/test";
 import { preview } from "astro";
@@ -542,6 +542,21 @@ test('web editor uses shared location preferences, search, pins and private note
   assert.equal(await page.getByRole('complementary', { name: 'GitHub sticky' }).count(), 0);
   assert.equal(await editor.getAttribute('data-spacing'), 'Comfortable');
   assert.deepEqual(errors, []);
+});
+
+test('the feature guides and their relative links resolve in a local checkout', async () => {
+  const readme = new URL('./src/README.md', import.meta.url);
+  const markdown = await readFile(readme, 'utf8');
+  const paths = new Set(markdown.match(/Features\/[\w-]+\.md/g));
+  assert.equal(paths.size, 9);
+  for (const path of paths) {
+    const file = new URL(path, readme);
+    const page = await readFile(file, 'utf8');
+    for (const [, href] of page.matchAll(/\]\(([^)]+)\)/g)) {
+      const target = new URL(href, file);
+      if (target.protocol === 'file:') await access(target);
+    }
+  }
 });
 
 test('the README links to nine editable feature guides with icons and a writing style comparison', async (t) => {

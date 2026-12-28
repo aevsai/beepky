@@ -35,13 +35,6 @@
 .md-app .md-locations .md-location-card [data-nav-item] span {
   font-weight: 600;
 }
-.md-folder .md-location-git {
-  color: var(--muted-foreground);
-}
-.md-folder .md-location-git:is(:hover, :focus-visible),
-.md-location-card:has([aria-current]) .md-location-git {
-  color: inherit;
-}
 .md-sync-row,
 .md-location-parent {
   display: flex;
@@ -70,28 +63,11 @@
   height: 14px;
   margin-inline-end: 6px;
 }
-.md-sync-row span + b::before {
-  content: "·";
-  margin-inline-end: 6px;
-}
-.md-sync-row b {
-  font-weight: 500;
-  color: var(--foreground);
-}
 .md-sync-row button:is(:hover, :focus-visible) {
   color: var(--foreground);
 }
-.md-location-card:has([aria-current]) .md-sync-row,
-.md-location-card:has([aria-current]) .md-sync-row b {
+.md-location-card:has([aria-current]) .md-sync-row {
   color: inherit;
-}
-.md-app .md-sync-row button[data-pending="true"] {
-  background: var(--status-info-bg);
-  color: var(--status-info-fg);
-}
-.md-sync-row button[data-pending="true"] b {
-  color: inherit;
-  font-weight: 600;
 }
 @container (width < 210px) {
   .md-app .md-locations .md-sync-row button {
@@ -168,7 +144,7 @@
   width: 1px;
   background: var(--border);
 }
-.md-app .md-page .md-actions > .md-publish-button,
+.md-app .md-page .md-publish-button,
 .md-app .md-publish footer button:last-child:enabled {
   background: var(--foreground);
   color: var(--background);
@@ -177,18 +153,22 @@
 .md-app .md-publish footer button:last-child:enabled {
   height: 30px;
 }
-.md-app .md-page .md-actions > .md-publish-button:enabled:hover,
+.md-app .md-page .md-publish-button:enabled:hover,
 .md-app .md-publish footer button:last-child:enabled:hover {
   background: color-mix(in srgb, var(--foreground) 88%, var(--background));
   color: var(--background);
 }
 .md-app .md-publish {
-  width: min(440px, 92vw);
+  width: min(520px, 92vw);
   margin: auto;
   padding: 24px;
   overflow-wrap: anywhere;
   font-size: max(14px, var(--type-ui-size));
   line-height: 1.55;
+}
+/* showModal focuses the shell while the publish controls are loading. */
+dialog.md-publish:focus {
+  outline: none;
 }
 .md-publish[open] {
   display: flex;
@@ -886,32 +866,6 @@
 }
 .md-docs .md-version-mark .md-author {
   object-fit: cover;
-}
-.md-app .md-locations .md-folder button.md-history-button {
-  width: 24px;
-}
-.md-folder:not(:hover, :focus-within) .md-history-button[data-changed] svg {
-  display: none;
-}
-.md-folder:not(:hover, :focus-within) .md-history-button[data-changed]::after {
-  content: "";
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-}
-@media (hover: hover) {
-  .md-locations .md-folder:not(:hover, :focus-within) .md-history-button {
-    position: absolute;
-    inset-inline-end: 0;
-  }
-  .md-locations .md-folder:not(:hover, :focus-within):has(.md-history-button[data-changed]) {
-    padding-inline-end: 14px;
-  }
-  .md-folder:not(:hover, :focus-within) .md-history-button:has(svg):not([data-changed]) {
-    opacity: 0;
-    pointer-events: none;
-  }
 }
 @media (max-width: 540px) {
   .md-app .md-git {

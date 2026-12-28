@@ -143,35 +143,26 @@ export function canGetLatest(data: GitStatus) {
 
 export function gitNextStep(
   data: GitStatus,
-  {
-    checked,
-    unsaved,
-    publishInToolbar,
-    checkFailed,
-  }: {
-    checked?: string;
-    unsaved: boolean;
-    publishInToolbar: boolean;
-    checkFailed?: boolean;
-  },
+  unsaved: boolean,
+  locked: boolean,
+  checkFailed?: boolean,
 ) {
-  if (data.busy) return data.merge ? "Resolve changes" : "Git busy";
-  if (!data.origin || !data.supported) return "Local only";
+  if (data.busy) return data.merge ? "Resolve changes" : undefined;
+  if (!data.origin || !data.supported) return;
   if (data.behind)
-    return !unsaved && canGetLatest(data) ? "Get latest" : "Updates available";
+    return !locked && canGetLatest(data) ? "Pull changes…" : "Review updates";
   if (checkFailed) return "Retry update";
-  if (publishInToolbar) return "Review changes";
   if (
     unsaved ||
     data.changes.some(canCommitDocument) ||
     data.ahead ||
     (data.head && !data.tip)
   )
-    return "Publish";
-  return checked ?? "Check for updates";
+    return "Publish changes…";
+  return "Sync";
 }
 
-export function syncStatus(project: GitStatus, includeLocal = true) {
+export function syncStatus(project: GitStatus) {
   const { ahead, behind, branch, tip, head, busy, supported, origin } = project;
   if (busy)
     return project.merge ? "Merge in progress" : "Git operation in progress";
@@ -183,7 +174,7 @@ export function syncStatus(project: GitStatus, includeLocal = true) {
     [
       behind && `↓ ${behind} incoming`,
       ahead && `↑ ${ahead} outgoing`,
-      includeLocal && project.dirty && "Uncommitted changes",
+      project.dirty && "Uncommitted changes",
     ]
       .filter(Boolean)
       .join(" · ") || "No pending commits locally"

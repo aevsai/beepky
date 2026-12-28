@@ -14,6 +14,7 @@ import { confirm } from "@tauri-apps/plugin-dialog";
 import { ArrowDownCircle, Note, PanelLeft, SquarePen, Table } from "@beepky/ui/icons";
 import {
   CircleAlert,
+  GitBranch,
   Plug,
   MessageSquare,
   PictureInPicture2,
@@ -42,13 +43,16 @@ import {
 import { usePageIcon } from "./Metadata";
 import { movePhotoFrames, writingAttributes } from "./Writing";
 import { SearchButton, SearchDialog, type SearchMode } from "./SearchDialog";
-import { GitDialog, type GitRequest } from "./GitDialog";
+import { GitDialog, Timeline, type GitRequest } from "./GitDialog";
 import {
   git as projectGit,
   canCommitDocument,
   canGetLatest,
   revision as gitRevision,
   GitIcon,
+  gitNextStep,
+  syncStatus,
+  useLastCheck,
   teamTree,
   hasMultipleAuthors,
   type Team,
@@ -68,7 +72,9 @@ import {
   connectedFile,
   parentFolder,
   desktopLibrary,
+  documentLabel,
   rootName,
+  SavedPageTitle,
   canShareDraft,
   linkedPage,
   resolveLink,
@@ -76,6 +82,8 @@ import {
   fullPath,
   inCloudStorage,
   locationIcon,
+  LocationSettings,
+  withLocationIcon,
   mac,
   McpDialog,
   PageNavigation,
@@ -88,6 +96,7 @@ import {
   useWorkspaceViewport,
   withoutLocation,
   writingStyle,
+  WritingSettings,
   type Location,
   type OpenTarget,
   type Target,
@@ -257,7 +266,7 @@ export function App() {
   function sync(root: Location, tools = false) {
     if (pending.current) return;
     const team = teams.find((t) => t.id === root.id);
-    const path = projectFile?.root.id === root.id ? projectFile.path : "";
+    const path = gitFile?.root.id === root.id ? gitFile.path : "";
     if (window.innerWidth < 760) showSidebar(false);
     setGit(
       git?.sync && git.root?.id === root.id
@@ -286,13 +295,18 @@ export function App() {
     detection.current++;
     setRepositories((current) => new Map(current).set(id, trusted));
     if (!trusted) {
-      asked.current.add(id);
       setTeam(id, undefined);
       if (git?.root?.id === id) setGit(undefined);
     }
   }
-  const asked = useRef(new Set<string>());
-  const added = useRef<Location | undefined>(undefined);
+  const [overview, setOverview] = useState<{
+    id: string;
+    previous?: (typeof workspace.locationViews)[string];
+  }>();
+  const overviewId = overview?.id;
+  const home = locations.find((root) => root.id === overviewId);
+  const [newLocations, setNewLocations] = useState<string[]>([]);
+  const [editingIcon, setEditingIcon] = useState(false);
   const [justSaved, setJustSaved] = useState<string>();
   const welcome = useWelcomeNote("desktop");
   const [tabs, setTabs] = useState<Tab[]>(() => [
@@ -301,7 +315,8 @@ export function App() {
   const [index, setIndex] = useState(0);
   const [session, setSession] = useState(0);
   const tab = tabs[index];
-  const { file, temporary, draft, origin } = tab;
+  const { temporary, draft } = tab;
+  const { file, origin, folder } = home ? {} : tab;
   function patchTab(patch: Partial<Tab>, target = temporary) {
     setTabs((all) =>
       all.map((item) =>
@@ -332,7 +347,7 @@ export function App() {
     ...locations.map((root) => ({ root, path: "" })),
   ];
   const [saving, setSaving] = useState(false);
-  const dirty = edited(tab);
+  const dirty = !home && edited(tab);
   const unsaved = new Set(
     tabs
       .filter(edited)
@@ -347,7 +362,7 @@ export function App() {
   useEffect(() => {
     if (!session && !file) return;
     const files = tabs.flatMap(({ file }) => (file ? [file] : []));
-    const activeDocument = current ?? "";
+    const activeDocument = tab.file ? fullPath(tab.file) : "";
     if (
       activeDocument === workspace.activeDocument &&
       files.length === workspace.openDocuments.length &&
@@ -370,7 +385,7 @@ export function App() {
       })),
     });
   }, [tabs, current, session]);
-  const pageIcon = usePageIcon(isCsv(name) ? "" : draft);
+  const pageIcon = usePageIcon(home || isCsv(name) ? "" : draft);
   const shortcuts = useRef({ captureShortcut: false, floatingShortcut: false });
   useEffect(() => {
     if (!isTauri()) return;
@@ -390,8 +405,8 @@ export function App() {
   }, [workspace.captureShortcut, workspace.floatingShortcut]);
 
   const saveName = name === "Untitled" ? "Untitled.md" : name;
-  const draftFolder = tab.folder && locations.some((root) => root.id === tab.folder?.root.id)
-    ? tab.folder
+  const draftFolder = folder && locations.some((root) => root.id === folder.root.id)
+    ? folder
     : undefined;
   const draftTarget = draftFolder && inFolder(saveName, draftFolder);
   const beside = file ?? draftTarget ?? origin?.beside;
@@ -401,6 +416,7 @@ export function App() {
     (locations.length === 1 ? locations[0] : undefined);
   const destination =
     selectedFolder ??
+    (home && { root: home, path: "" }) ??
     (connected && parentFolder(connected)) ??
     (!beside && defaultRoot ? { root: defaultRoot, path: "" } : undefined);
   // Draft origins are save hints, not permission to share the draft with MCP.
@@ -409,11 +425,13 @@ export function App() {
       ...connected,
       bookPath: file.root.id === connected.root.id ? file.bookPath : undefined,
     };
+  // A location can publish the draft we just left, but is never itself a document.
+  const gitFile = home ? connectedFile(locations, tab.file) : projectFile;
   const breadcrumb = projectFile ?? draftTarget;
-  const location = locations.find((root) => root.id === breadcrumb?.root.id);
+  const location = home ?? locations.find((root) => root.id === breadcrumb?.root.id);
   const writing = writingStyle(workspace, location?.path, current);
 
-  const id = projectFile?.root.id;
+  const id = home?.id ?? projectFile?.root.id;
   const documentPath = projectFile?.path;
   const sharing = useSharedDraft(
     draft,
@@ -540,7 +558,23 @@ export function App() {
     };
   }, [id, trusted, activeTeam, dialogRoot]);
   const project = activeTeam?.project;
-  const keepUpdated = !!(activeTeam?.keepUpdated && project?.supported);
+  const lastCheck = useLastCheck(home && activeTeam?.checked, project);
+  // Keep the previous visit fixed while the user reviews or fetches new changes.
+  useEffect(() => {
+    if (!home) return;
+    const view = {
+      ...workspace.locationViews[home.id],
+      at: Date.now(),
+      ...(project && {
+        branch: project.branch,
+        head: project.head,
+        tip: project.tip,
+        changes: project.changes.length,
+      }),
+    };
+    update({ locationViews: { ...workspace.locationViews, [home.id]: view } });
+  }, [overviewId, project]);
+  const keepUpdated = !!(file && activeTeam?.keepUpdated && project?.supported);
   const checking = useRef(false);
   const receiveLatest = useEffectEvent((item: Team, latest?: Project) => {
     if (
@@ -626,14 +660,6 @@ export function App() {
           else refreshProject(item);
         }
       }
-      const root = added.current;
-      added.current = undefined;
-      if (
-        root &&
-        found.get(root.id) === false &&
-        !document.querySelector("dialog[open]")
-      )
-        sync(root);
     },
   );
   useEffect(() => {
@@ -653,24 +679,6 @@ export function App() {
       window.removeEventListener("focus", detect);
     };
   }, [locations]);
-  // Ask once when a repository is first used, not for every restored location at launch.
-  const offerTrust = useEffectEvent(() => {
-    if (git?.root) asked.current.add(git.root.id);
-    if (
-      projectFile &&
-      location &&
-      repositories.get(location.id) === false &&
-      !asked.current.has(location.id) &&
-      !dirty &&
-      !reviewing &&
-      !git &&
-      !document.querySelector("dialog[open]")
-    )
-      sync(location);
-  });
-  useEffect(() => {
-    offerTrust();
-  }, [id, repository, trusted, git]);
   const change = project?.changes.find((c) => c.path === documentPath);
   const checked = activeTeam?.checked;
   const synced =
@@ -736,6 +744,7 @@ export function App() {
         ? "Saved locally"
         : undefined;
   function history(selection?: string) {
+    if (home) return activity({ root: home, path: "" });
     if (!pending.current)
       setGit({
         root: projectFile?.root,
@@ -799,7 +808,27 @@ export function App() {
     );
   }
 
+  function changeOverview(next?: string) {
+    if (home) setNewLocations((ids) => ids.filter((id) => id !== home.id));
+    setEditingIcon(false);
+    setOverview(next ? { id: next, previous: workspace.locationViews[next] } : undefined);
+  }
+
+  function showOverview(root: Location) {
+    const cached = teams.find((team) => team.id === root.id);
+    if (cached && repositories.get(root.id)) refreshProject(cached);
+    sharing.switched();
+    changeOverview(root.id);
+    selectFolder(undefined);
+    setGit(undefined);
+    setReveal(undefined);
+    setJump(undefined);
+    setDiskCheck(undefined);
+    if (window.innerWidth < 760) showSidebar(false);
+  }
+
   function activate(all: Tab[], next: number, recheck = false) {
+    changeOverview();
     const selected = all[next];
     setTabs(all);
     setIndex(next);
@@ -808,7 +837,7 @@ export function App() {
     setBrowsing(false);
     if (window.innerWidth < 760) showSidebar(false);
     if (selected.file) remember(selected.file);
-    if (selected.temporary === temporary) return;
+    if (!home && selected.temporary === temporary) return;
     sharing.switched();
     setReveal(undefined);
     setJump(undefined);
@@ -824,7 +853,7 @@ export function App() {
   }
 
   function floatDocument() {
-    if (pending.current || reviewing) return;
+    if (home || pending.current || reviewing) return;
     if (typeof BroadcastChannel === "undefined")
       return setError("This system doesn’t support syncing a floating document.");
     patchTab({ floating: true });
@@ -835,7 +864,7 @@ export function App() {
   }
 
   function retainedTabs() {
-    return tabs.length === 1 && tab.placeholder && !dirty && !tab.floating
+    return tabs.length === 1 && tab.placeholder && !edited(tab) && !tab.floating
       ? []
       : tabs;
   }
@@ -856,13 +885,14 @@ export function App() {
   }
 
   function selectTab(next: number) {
-    if (next === index) return;
+    if (next === index && !home) return;
     void run(async () => {
       if (await canLeave([])) activate(tabs, next, true);
     });
   }
 
   function closeTab() {
+    if (home) return selectTab(index);
     void run(async () => {
       if (await canLeave()) removeTabs(tabs.filter((item) => item !== tab));
     });
@@ -969,12 +999,19 @@ export function App() {
       if (git?.root?.id === root.id) setGit(undefined);
       setTeam(root.id, undefined);
     }
-    added.current = roots[0];
+    const fresh = roots.filter(
+      (root) => !locations.some((item) => item.id === root.id),
+    );
+    if (fresh.length)
+      setNewLocations((ids) => [...ids, ...fresh.map((root) => root.id)]);
     const next = new Map<string, Location>();
     if (!reconnect) for (const root of roots) next.set(root.id, root);
     for (const root of locations) next.set(root.id, root);
     update({ locations: [...next.values()] });
     showSidebar(true);
+    // Connecting a loose file’s parent should keep the newly linked file in view.
+    if (fresh.length && !dirty && !reviewing && !connectedFile(fresh, file))
+      showOverview(fresh[0]);
     setRevision((value) => value + 1);
   }
 
@@ -996,6 +1033,8 @@ export function App() {
     )
       return;
     await invoke("disconnect_folder", { id: root.id });
+    setNewLocations((ids) => ids.filter((id) => id !== root.id));
+    if (home?.id === root.id) setOverview(undefined);
     if (selectedFolder?.root.id === root.id) selectFolder(undefined);
     if (git?.root?.id === root.id) setGit(undefined);
     setTeam(root.id, undefined);
@@ -1005,10 +1044,12 @@ export function App() {
   }
 
   async function save(action: "save" | "save-as" | "git" = "save") {
+    if (home && action !== "git") return;
+    const file = tab.file;
     const as = action === "save-as";
     if (reviewing)
       throw Error("Accept or discard the assistant changes before saving.");
-    if (file && !as && !dirty) return;
+    if (file && !as && !edited(tab)) return;
     let target: (Target & { version?: string }) | null = file ?? null;
     if (draftFolder && draftTarget && !as) {
       const { root, path } = draftFolder;
@@ -1088,8 +1129,8 @@ export function App() {
       selectFolder(undefined);
       if (fullPath(target) !== current) sharing.switched();
       setReveal(undefined);
-      remember(target);
     }
+    remember(target, Date.now());
     if (!file || as || workspace.docs || book)
       setRevision((value) => value + 1);
     setJustSaved(fullPath(target));
@@ -1102,7 +1143,7 @@ export function App() {
     }
   }
 
-  function replaceDraft(draft: string, document = file) {
+  function replaceDraft(draft: string, document = tab.file) {
     sharing.reset();
     patchTab({
       file: document,
@@ -1163,6 +1204,7 @@ export function App() {
       version: null,
     });
     addTab(newTab({ root, path, content, version }));
+    remember(target, Date.now());
     refreshLocation(root.id);
     setJustSaved(fullPath(target));
     const team = teams.find((item) => item.id === root.id);
@@ -1216,7 +1258,7 @@ export function App() {
         content,
         version: null,
       });
-      remember({ root, path });
+      remember({ root, path }, Date.now());
       setRevision((v) => v + 1);
       done?.(path);
       setShared(`Saved ${path}`);
@@ -1393,7 +1435,7 @@ export function App() {
   }, [gitBlocked, creating, adding]);
   const launching = useRef(true);
   const receiving = useRef(Promise.resolve());
-  const shareable = canShareDraft && !isMdx(name) && (!!id || !file);
+  const shareable = !home && canShareDraft && !isMdx(name) && (!!id || !file);
   const { size } = workspace;
   const pin = file ? () => togglePin(file) : undefined;
   const pinned = file && isPinned(file);
@@ -1519,7 +1561,7 @@ export function App() {
               : { name: "Beepky Help.md", content: guide };
           addTab(newTab(undefined, note));
         });
-      if (action === "find" && !reviewing) {
+      if (action === "find" && !home && !reviewing) {
         setSearch(undefined);
         if (window.innerWidth < 760) showSidebar(false);
         setFindRequest({});
@@ -1545,6 +1587,197 @@ export function App() {
       );
       if (errors.length) setError(errors.join(" "));
     });
+  }
+  function locationHome(root: Location) {
+    const files = new Map<string, Target>();
+    const saves: { target: Target; at: number }[] = [];
+    for (const item of [...recent, ...workspace.openDocuments]) {
+      const target = connectedFile(locations, item);
+      if (target?.root.id !== root.id) continue;
+      files.set(target.path, target);
+      if ("savedAt" in item && item.savedAt)
+        saves.push({ target, at: item.savedAt });
+    }
+    const localDrafts = drafts.filter(
+      (item) => (item.folder ?? item.origin?.beside)?.root.id === root.id,
+    );
+    const previous = overview?.previous;
+    const newActivity = previous && (
+      saves.some(({ at }) => at > previous.at) ||
+      (project && previous.branch !== undefined && (
+        previous.branch !== project.branch ||
+        previous.head !== project.head ||
+        (project.behind > 0 && previous.tip !== project.tip) ||
+        project.changes.length > (previous.changes ?? 0)
+      ))
+    );
+    const step = project && gitNextStep(
+      project,
+      gitFile?.root.id === root.id && edited(tab),
+      anyDirty || reviewing,
+      activeTeam?.checkFailed,
+    );
+    const details = project && [
+      syncStatus(project),
+      project.changes.length > 0 &&
+        `${project.changes.length} changed ${project.changes.length === 1 ? "file" : "files"}`,
+      project.origin && (lastCheck ?? "Remote not checked this session"),
+    ].filter(Boolean).join(" · ");
+    function fileRow(target: Target, savedAt?: number) {
+      return (
+        <button
+          key={target.path}
+          title={fullPath(target)}
+          onClick={() => void run(() => open(target))}
+        >
+          {savedAt ? <Save /> : isCsv(target.path) ? <Table /> : <Note />}
+          <span>
+            {savedAt ? target.path : isCsv(target.path) ? basename(target.path) : (
+              <SavedPageTitle
+                file={target}
+                source={desktopLibrary}
+                revision={revision + (locationRevisions.get(root.id) ?? 0)}
+              />
+            )}
+          </span>
+          {savedAt ? (
+            <small>
+              {new Date(savedAt).toLocaleString(undefined, {
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}
+            </small>
+          ) : unsaved.has(fullPath(target)) && <small>Unsaved</small>}
+        </button>
+      );
+    }
+    return (
+      <section
+        className="md-page md-location-home"
+        key={root.id}
+        aria-label="Location overview"
+      >
+        <header data-tauri-drag-region>
+          <button
+            onClick={closeTab}
+            aria-label="Back to document"
+            title={`Back to ${name} (⌘W)`}
+          >
+            <X />
+          </button>
+        </header>
+        <div className="md-preference-body">
+          <div className="md-location-heading">
+            <h1>
+              <button
+                className="md-heading-icon"
+                aria-label="Change location icon"
+                aria-haspopup="dialog"
+                onClick={() => setEditingIcon(true)}
+              >
+                {locationIcon(root, workspace.books)}
+              </button>
+              {rootName(root)}
+            </h1>
+            {repository && (
+              <div role="group" aria-label="Location actions">
+                {trusted ? (
+                  <>
+                    <button
+                      aria-label={project ? `Git tools for ${project.branch}` : "Git tools"}
+                      aria-description={details}
+                      title={details ? `Git tools · ${details}` : "Git tools"}
+                      onClick={() => sync(root, true)}
+                    >
+                      <GitBranch /> <span>{project?.branch || "Git tools"}</span>
+                    </button>
+                    {step && (
+                      <button
+                        className="md-publish-button"
+                        aria-haspopup="dialog"
+                        onClick={() => sync(root)}
+                      >
+                        {step}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <button onClick={() => sync(root)} aria-haspopup="dialog">
+                    <GitIcon /> Trust Git…
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          <p>{root.path}</p>
+          <section aria-label="Continue working">
+            <h2>Continue working</h2>
+            {localDrafts.map((item) => (
+              <button
+                key={item.temporary}
+                onClick={() => selectTab(tabs.indexOf(item))}
+              >
+                <Note /> <span>{documentLabel(tabName(item))}</span> <small>Draft</small>
+              </button>
+            ))}
+            {[...files.values()].slice(0, 5).map((target) => fileRow(target))}
+            {!files.size && !localDrafts.length && (
+              <button onClick={() => newDocument(false, { root, path: "" })}>
+                <SquarePen /> Create a document
+              </button>
+            )}
+          </section>
+          <section aria-label="Changes" className="md-activity">
+            <div className="md-changes-heading">
+              <h2>Changes</h2>
+              {newActivity && <small role="status">New since last view</small>}
+              {trusted && (
+                <button onClick={() => history()} aria-haspopup="dialog">
+                  View all
+                </button>
+              )}
+            </div>
+            {trusted ? (
+              project && (
+                <Timeline
+                  activity="summary"
+                  commits={project.activity}
+                  profiles={hasMultipleAuthors(project) ? activeTeam?.profiles : undefined}
+                  select={(commit, path) =>
+                    setGit({
+                      root,
+                      path: "",
+                      folder: true,
+                      snapshot: { commit, path },
+                    })
+                  }
+                />
+              )
+            ) : saves.length ? (
+              saves
+                .sort((a, b) => b.at - a.at)
+                .slice(0, 5)
+                .map(({ target, at }) => fileRow(target, at))
+            ) : (
+              <p>No recent saves in Beepky.</p>
+            )}
+          </section>
+          {newLocations.includes(root.id) && (
+            <section>
+              <h2>Writing space</h2>
+              <div className="md-options">
+                <WritingSettings
+                  workspace={workspace}
+                  update={update}
+                  locationPath={root.path}
+                  locationOnly
+                />
+              </div>
+            </section>
+          )}
+        </div>
+      </section>
+    );
   }
   const toggle = sidebar ? "Hide locations" : "Show locations";
   const updateButton = updater.offer && (
@@ -1647,7 +1880,8 @@ export function App() {
             locationProps={drops.locationProps}
             recentDrafts={drafts
               .flatMap((item, i) => {
-                if (item === tab) return [];
+                if (home ? item.placeholder && !edited(item) : item === tab)
+                  return [];
                 const label = tabName(item);
                 return (
                   <button
@@ -1670,11 +1904,10 @@ export function App() {
                 );
               })
               .reverse()}
-            activeLocation={breadcrumb?.root.id}
+            activeLocation={location?.id}
             appUpdate={updateButton}
             locationRevisions={locationRevisions}
             teams={teams}
-            sync={sync}
             gitTools={(root) => sync(root, true)}
             toggleUpdates={(id) =>
               setTeam(
@@ -1689,8 +1922,6 @@ export function App() {
             }
             stopTrust={(id) => void run(() => setTrust(id, false))}
             repositories={repositories}
-            unsaved={dirty ? id : undefined}
-            publishInToolbar={showPublish ? id : undefined}
             workspace={workspace}
             update={update}
             nav={{
@@ -1704,9 +1935,18 @@ export function App() {
               drag: drops.start,
               selectedFolder,
               selectFolder,
+              overviewId,
+              overview: (root) => {
+                if (root.id === overviewId) {
+                  if (viewport < 760) showSidebar(false);
+                  return;
+                }
+                void run(async () => {
+                  if (await canLeave([])) showOverview(root);
+                });
+              },
               createIn: (folder) => newDocument(false, folder),
               team: tree,
-              history: activity,
               toggleChanges: () =>
                 setTeam(team.id, (old) => old && { ...old, only: !old.only }),
               book,
@@ -1751,7 +1991,7 @@ export function App() {
         )}
         <DesktopMenu value={reviewing ? null : commands}>
           <FileImageLoader.Provider value={loadImage}>
-            <DocumentEditor
+            {home ? locationHome(home) : <DocumentEditor
               session={session}
               noteRevision={tab.noteRevision}
               view={tab.view}
@@ -1850,7 +2090,8 @@ export function App() {
                   : undefined
               }
               publishAction={
-                showPublish && projectFile && (
+                showPublish &&
+                projectFile && (
                   <button
                     className="md-publish-button"
                     aria-haspopup="dialog"
@@ -1941,7 +2182,7 @@ export function App() {
                   )}
                 </>
               }
-            />
+            />}
           </FileImageLoader.Provider>
         </DesktopMenu>
         {!creating && (error || sharing.unavailable) && (
@@ -1966,6 +2207,18 @@ export function App() {
           </div>
         )}
       </div>
+      {editingIcon && home && (
+        <LocationSettings
+          name="Location icon"
+          location={home}
+          mcpEnabled={false}
+          close={() => setEditingIcon(false)}
+          save={(icon) => {
+            update({ locations: withLocationIcon(workspace, home.id, icon) });
+            setEditingIcon(false);
+          }}
+        />
+      )}
       {adding && (
         <LocationDialog
           current={workspace.cloudLocation}
@@ -2138,12 +2391,12 @@ export function App() {
           team={teams.find((item) => item.id === git.root?.id)}
           setTeam={(update) => git.root && setTeam(git.root.id, update)}
           file={
-            projectFile && file && id === git.root?.id
+            gitFile && tab.file && gitFile.root.id === git.root?.id && (!home || git.sync)
               ? {
-                  ...projectFile,
-                  justSaved: justSaved === current,
-                  version: file.version,
-                  content: file.content,
+                  ...gitFile,
+                  justSaved: justSaved === fullPath(tab.file),
+                  version: tab.file.version,
+                  content: tab.file.content,
                   draft,
                 }
               : undefined

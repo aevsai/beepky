@@ -1,7 +1,7 @@
 import { blankCsv } from "../../editor/src/DocumentEditor";
 import type { OpenTarget, Target } from "../../editor/src/Workspace";
 import { sharedCopy, type LocalFile } from "./browser-files";
-import { guidePath } from "./features";
+import { guidePath } from "./guide-path";
 import readme from "./README.md?raw";
 
 export const beepky = { id: "beepky", path: "Beepky" };

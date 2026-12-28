@@ -1307,6 +1307,111 @@ textarea,
     gap: 20px;
   }
 }
+.md-location-home header {
+  justify-content: flex-end;
+}
+.md-location-home .md-preference-body {
+  flex: 1;
+  padding-inline: max(20px, 50% - 290px);
+  padding-block: clamp(12px, 5vh, 60px) 48px;
+  overflow-wrap: anywhere;
+}
+.md-location-home h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.25;
+}
+.md-app .md-location-home h1 button.md-heading-icon[aria-label] {
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  flex: none;
+}
+.md-location-home h1 button > :is(svg, img) {
+  width: 28px;
+  height: 28px;
+}
+.md-location-heading,
+.md-location-heading [role="group"],
+.md-changes-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.md-location-heading {
+  justify-content: space-between;
+}
+.md-location-heading [role="group"] button {
+  height: 34px;
+  padding-inline: 10px;
+  gap: 6px;
+}
+.md-location-heading button span {
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.md-location-heading button:not(.md-publish-button),
+.md-changes-heading button {
+  color: var(--muted-foreground);
+}
+.md-changes-heading {
+  margin: 28px 0 8px;
+}
+.md-location-home .md-changes-heading h2 {
+  margin: 0;
+}
+.md-changes-heading button {
+  margin-inline-start: auto;
+}
+.md-location-home .md-changes-heading small {
+  margin: 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--status-info-bg);
+  color: var(--status-info-fg);
+}
+.md-location-home p {
+  margin: 6px 0;
+  color: var(--muted-foreground);
+}
+.md-location-home h2 {
+  margin: 28px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.md-location-home section > button {
+  justify-content: flex-start;
+  min-height: 34px;
+  gap: 8px;
+  padding-inline: 9px;
+  background: var(--surface-1);
+}
+.md-location-home section > button:has(span) {
+  width: 100%;
+  background: transparent;
+}
+.md-location-home section > button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.md-location-home section > button small {
+  margin-inline-start: auto;
+  color: var(--muted-foreground);
+}
+.md-location-home .md-options {
+  padding-inline: 12px;
+}
+.md-location-home .md-options label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .md-preference-body h3 {
   margin: 18px 0 8px;
 }

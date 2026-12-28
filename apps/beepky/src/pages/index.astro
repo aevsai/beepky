@@ -1,6 +1,7 @@
 ---
 import { parseFrontmatter } from 'astro/markdown';
-import { features, guidePath } from '../features';
+import { features } from '../features';
+import { guidePath } from '../guide-path';
 import { compiledContent } from '../README.md';
 import type { Guides } from '../web-navigation';
 import Site from '../Site.astro';
@@ -20,8 +21,9 @@ const guides: Guides = Object.fromEntries(Object.entries(pages).map(([path, page
     .replace(/\]\(\/use-cases\/([\w-]+)\/\)/g, ']($1.md)');
   return [`Use cases/${path.split('/').pop()}`, `# ${title}\n\n${description}\n\n${body.trim()}\n`];
 }));
-for (const { slug, title, icon, summary, body } of features) {
-  guides[`Features/${slug}.md`] = `---\nbeepky-icon: "${icon}"\n---\n\n# ${title}\n\n${summary}\n\n${body}\n\n[← All features](../README.md#features)\n`;
+for (const { slug, icon, content } of features) {
+  const body = content.replaceAll('../pages/use-cases/', '../Use%20cases/').replaceAll('../../public/', '');
+  guides[`Features/${slug}.md`] = `---\nbeepky-icon: "${icon}"\n---\n\n${body.trim()}\n`;
 }
 ---
 <Site description="Browse local folders by page title, search notes and edit Markdown and CSV files in Beepky. The desktop app adds Git history and support for Claude, Codex and Pi.">

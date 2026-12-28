@@ -18,7 +18,7 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
-import { basename, type Location } from "./Workspace";
+import { basename, whenVisible, type Location } from "./Workspace";
 import { publicationDiff, publicationSummary } from "./Publish";
 import {
   canCommitDocument,
@@ -92,6 +92,31 @@ function inventoryFor(id: string, project: Project) {
   return git<string[]>(id, { kind: "shareFiles", expected: revision(project) });
 }
 
+// Preview only visible rows. Selection rechecks the exact version before including it.
+function UncheckedPreview({ load }: { load: () => Promise<ReactNode> }) {
+  const row = useRef<HTMLDivElement>(null);
+  const [diff, setDiff] = useState<ReactNode>();
+  const read = useEffectEvent(load);
+  useEffect(() => {
+    let active = true;
+    const observer = whenVisible(row.current, () => {
+      void read().then(
+        (result) => {
+          if (active) setDiff(result);
+        },
+        () => {
+          if (active) setDiff(<p>Preview unavailable. Select to retry.</p>);
+        },
+      );
+    });
+    return () => {
+      active = false;
+      observer?.disconnect();
+    };
+  }, []);
+  return <div ref={row}>{diff ?? <p>Loading preview…</p>}</div>;
+}
+
 export function Changes({
   quick,
   advanced,
@@ -139,7 +164,6 @@ export function Changes({
   }>();
   const inventory = report?.project === data ? report.names : undefined;
   const inventoryError = report?.project === data ? report.error : undefined;
-  const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState("");
   const main = useRef<HTMLDivElement>(null);
   const ready =
@@ -155,6 +179,11 @@ export function Changes({
     .map((doc) => doc.path)
     .filter((path) => path !== current?.path);
   if (active) paths.unshift(current.path);
+  const autoSelect = quick && data.supported && !data.behind &&
+    (active || (!pending && !current && paths.length === 1))
+    ? paths[0]
+    : undefined;
+  const [reading, setReading] = useState(!!autoSelect);
   const others = data.changes.filter((c) => !canCommitDocument(c));
   const remaining = documents.filter((c) => !selected(c.path)).length;
   const message =
@@ -188,6 +217,30 @@ export function Changes({
     };
   }, [data, id, pending, busy, report]);
 
+  async function review(path: string) {
+    const saved =
+      path === current?.path
+        ? current
+        : await invoke<Saved>("folder_files", { id, path, read: true });
+    const result = await invoke<
+      Pick<Preview, "canCommit" | "previous"> & {
+        status: string;
+        indexVersion?: string;
+        stagedText?: string;
+      }
+    >("file_git", { id, path, version: saved.version, expected: revision(data) });
+    const draft = quick && dirty && current.path === path;
+    if (quick && !result.canCommit && !(draft && result.status === ""))
+      throw Error(
+        result.status === "!!"
+          ? "Git ignores this document. It won’t be published."
+          : "This document can’t be published on its own. Check the folder in Git tools.",
+      );
+    const before = result.previous ?? saved.content;
+    const after = draft ? current.draft : saved.content;
+    return { saved, result, draft, before, after };
+  }
+
   async function inspect(requested: string[], include = false) {
     setReadError("");
     setReading(true);
@@ -197,36 +250,12 @@ export function Changes({
       // summary and the exact saved version for each document.
       const next = new Map(selection);
       for (path of requested) {
-        const saved =
-          path === current?.path
-            ? current
-            : await invoke<Saved>("folder_files", { id, path, read: true });
-        const result = await invoke<
-          Pick<Preview, "canCommit" | "previous"> & {
-            status: string;
-            indexVersion?: string;
-            stagedText?: string;
-          }
-        >("file_git", {
-          id,
-          path,
-          version: saved.version,
-          expected: revision(data),
-        });
-        const draft = quick && dirty && current.path === path;
-        if (quick && !result.canCommit && !(draft && result.status === ""))
-          throw Error(
-            result.status === "!!"
-              ? "Git ignores this document. It won’t be published."
-              : "This document can’t be published on its own. Check the folder in Git tools.",
-          );
+        const { saved, result, draft, before, after } = await review(path);
         if (!quick) setPreview({ ...saved, path, ...result });
         if (include && (result.canCommit || draft)) {
           const replaces =
             result.indexVersion && (draft || result.status.endsWith("M"));
           const added = result.status.startsWith("A");
-          const before = result.previous ?? saved.content;
-          const after = draft ? current.draft : saved.content;
           next.set(path, {
             path,
             version: saved.version,
@@ -266,9 +295,7 @@ export function Changes({
     if (started.current || (dirty && !quick)) return;
     started.current = true;
     if (quick) {
-      if (data.behind || !data.supported) return;
-      if (active || (!pending && !current && paths.length === 1))
-        void inspect([paths[0]], true);
+      if (autoSelect) void inspect([autoSelect], true);
       return;
     }
     const first = active ? current.path : !pending && paths[0];
@@ -584,7 +611,14 @@ export function Changes({
               ) : (
                 path.includes("/") && <strong>{path}</strong>
               )}
-              {selection.get(path)?.summary}
+              {selection.get(path)?.summary ?? (reading && path === autoSelect ? null : (
+                <UncheckedPreview
+                  load={async () => {
+                    const { before, after } = await review(path);
+                    return publicationDiff(before, after);
+                  }}
+                />
+              ))}
             </div>
           ))}
           {readError && <p role="alert">{readError}</p>}

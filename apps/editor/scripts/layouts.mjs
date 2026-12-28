@@ -292,10 +292,8 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         }, width),
         "Scrolling doesn't narrow the location list",
       );
-      const git = list.getByRole("button", { name: /^Git for docs:/ });
-      assert.ok(await git.evaluate((el) =>
-        !el.textContent && el.closest(".md-location-card").offsetHeight === 32,
-      ));
+      assert.equal(await list.getByRole("button", { name: /^Git for / }).count(), 0);
+      assert.equal(await list.locator(".md-location-card").first().evaluate((el) => el.offsetHeight), 32);
       const divider = page.getByLabel("Resize sidebar");
       for (const size of ["default", "minimum"]) {
         if (size === "minimum") await divider.press("Home");
@@ -340,7 +338,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       }
       await divider.dblclick();
       await other.click();
-      await list.locator('[title="/other"][aria-current="location"]').waitFor();
+      await page.locator('.md-path [title="/other/Intro.md"][aria-current="page"]').waitFor();
       assert.ok(await list.getByTitle("/docs", { exact: true }).isVisible());
       await button("Hide locations").click();
       await list.waitFor({ state: "detached" });
