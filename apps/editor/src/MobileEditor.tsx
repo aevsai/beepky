@@ -34,6 +34,7 @@ import {
 } from "@beepky/ui/icons";
 import {
   CalendarDays,
+  Palette,
   StickyNote,
   Check,
   ChevronLeft,
@@ -44,12 +45,20 @@ import {
   Share,
   X,
 } from "lucide-react";
-import { blankCsv, DocumentEditor, isMdx } from "./DocumentEditor";
+import {
+  blankCsv,
+  dismissBackdrop,
+  DocumentEditor,
+  draftName,
+  isMdx,
+} from "./DocumentEditor";
+import { attachNotes } from "./Sticky";
 import { Comparison } from "./Versions";
 import { DriveLogo } from "./DriveLogo";
 import { MobileGit } from "./MobileGit";
 import {
   FolderContents,
+  LocationChanges,
   LocationPicker,
   LocationStyleDialog,
 } from "./MobileBrowser";
@@ -119,12 +128,15 @@ type Page = {
   reload?: number;
   pinned?: boolean;
   placeholder?: boolean;
+  autoName?: boolean;
+  folder?: Target;
   notes?: Note[];
   file?: FolderPath & { version: string };
 };
 const blank: Page = {
   id: 0,
   name: "Untitled.md",
+  autoName: true,
   saved: "",
   draft: "",
   placeholder: true,
@@ -164,7 +176,9 @@ export function MobileEditor() {
   const [settings, setSettings] = useState(false);
   const [styling, setStyling] = useState<LocationRef>();
   const [search, setSearch] = useState<SearchMode | "go" | "go-text">();
-  const [browsing, setBrowsing] = useState<Target & { top?: number }>();
+  const [browsing, setBrowsing] = useState<
+    Target & { top?: number; fresh?: boolean }
+  >();
   const [trail, setTrail] = useState<(number | (Target & { top?: number }))[]>(
     [],
   );
@@ -239,7 +253,7 @@ export function MobileEditor() {
   const { name, draft, saved, file } = current;
   const dirty = edited(current);
   const linked = file && targetOf(file);
-  const address = browsing ?? linked;
+  const address = browsing ?? linked ?? current.folder;
   const locationLook =
     address && writingAttributes(writingStyle(workspace, address.root.id));
   const icloud = roots.find(
@@ -247,6 +261,7 @@ export function MobileEditor() {
   );
   const selectedFolder =
     browsing ??
+    current.folder ??
     (linked && parentFolder(linked)) ??
     (icloud && { root: reference(icloud), path: "" });
   const destinationFolder = selectedFolder?.root.branch
@@ -255,7 +270,8 @@ export function MobileEditor() {
   const documentPath = linked && pageKey(linked);
   const documentKey = documentPath ?? `draft:${current.id}`;
   const pageIcon = usePageIcon(isCsv(name) ? "" : draft);
-  const writing = writingStyle(workspace, file?.root.id, documentPath);
+  const locationId = file?.root.id ?? current.folder?.root.id;
+  const writing = writingStyle(workspace, locationId, documentPath);
   const github = file?.root.branch;
   const changes =
     github && review === "commit"
@@ -275,17 +291,23 @@ export function MobileEditor() {
     source,
   );
   const loadImage = useFileImages(linked, source);
-  const locations = useMemo(
-    () =>
-      roots.map((root) => ({
+  const { locations, destinations } = useMemo(() => {
+    // Preferences can order and decorate grants, never supply them.
+    const saved = new Map(
+      workspace.locations.map(({ id, icon }, index) => [id, { icon, index }]),
+    );
+    const rank = (root: Location) => saved.get(root.id)?.index ?? saved.size;
+    const ordered = [...roots].sort((a, b) => rank(a) - rank(b));
+    return {
+      locations: ordered.map((root) => ({
         ...reference(root),
         readOnly: !!root.branch && !root.account,
-        icon: workspace.locations.find((item) => item.id === root.id)?.icon,
+        icon: saved.get(root.id)?.icon,
       })),
-    [roots, workspace.locations],
-  );
-  const destinations = roots.filter((root) => !root.branch);
-  const defaultFilesId = (github ? undefined : file?.root.id) ?? icloud?.id;
+      destinations: ordered.filter((root) => !root.branch),
+    };
+  }, [roots, workspace.locations]);
+  const defaultFilesId = (github ? undefined : locationId) ?? icloud?.id;
   function rootIcon(id: string) {
     const root = locations.find((item) => item.id === id);
     if (root && !root.icon && id === icloud?.id)
@@ -430,6 +452,10 @@ export function MobileEditor() {
   }, [overview]);
 
   function update(patch: Partial<Page>) {
+    if (current.autoName && patch.draft !== undefined) {
+      const name = draftName(patch.draft);
+      patch.name = name === "Untitled" ? blank.name : name;
+    }
     setPages((all) =>
       all.map((page) =>
         page.id === current.id ? { ...page, ...patch } : page,
@@ -479,7 +505,7 @@ export function MobileEditor() {
         : views.slice(page + Number(views[page] === current.id));
     });
   }
-  function browse(target: Target) {
+  function browse(target: Target & { fresh?: boolean }) {
     if (busy || sharing.review || review) return;
     if (browsing && pageKey(browsing) === pageKey(target)) return;
     rememberView();
@@ -569,7 +595,12 @@ export function MobileEditor() {
         const added = result.entries.find((item) => item.id === result.added);
         if (added && action === "icloud")
           preferences({ cloudLocation: added.id });
-        if (added) browse({ root: reference(added), path: "" });
+        if (added)
+          browse({
+            root: reference(added),
+            path: "",
+            fresh: !roots.some((item) => item.id === added.id),
+          });
         return;
       }
       if (action === "reload") {
@@ -593,6 +624,8 @@ export function MobileEditor() {
         const { root, path, version } = file;
         if (action === "commit" && selected.length) {
           const batch = [current, ...selected];
+          if (batch.length > 32)
+            throw Error("Publish up to 32 files at a time.");
           const { versions } = await location<{
             versions: Record<string, string>;
           }>({
@@ -637,6 +670,7 @@ export function MobileEditor() {
             file: { ...file, version: result.version },
           });
         }
+        if (!github) remember(targetOf(file), Date.now());
         if (github || workspace.docs || book) setRevision((value) => value + 1);
         setReview(undefined);
         setMessage("");
@@ -687,6 +721,7 @@ export function MobileEditor() {
               path: [name],
               content,
             });
+            remember(targetOf({ root, path: [name] }), Date.now());
             setRevision((value) => value + 1);
             openPages([
               {
@@ -713,6 +748,8 @@ export function MobileEditor() {
             input += folder.csv ? ".csv" : ".md";
           if (folder?.csv && !isCsv(input))
             throw Error("Enter a filename ending in .csv.");
+          if (folder && !folder.csv && !/\.(md|markdown)$/i.test(input))
+            throw Error("Enter a filename ending in .md or .markdown.");
           const path = action.directory
             ? [...action.directory.split("/"), input]
             : input.split("/");
@@ -734,11 +771,7 @@ export function MobileEditor() {
             )
           )
             throw Error("This file is already open. Choose a new name.");
-          const content = folder
-            ? isCsv(filename)
-              ? blankCsv.content
-              : ""
-            : draft;
+          const content = folder?.csv ? blankCsv.content : draft;
           const { version } = await location<{ version: string }>({
             action: "create",
             id,
@@ -747,6 +780,22 @@ export function MobileEditor() {
           });
           setCreating(undefined);
           setRevision((value) => value + 1);
+          const target = targetOf({ root, path });
+          remember(target, Date.now());
+          if (folder && !folder.csv) {
+            attachNotes(documentKey, pageKey(target));
+            if (current.pinned && !isPinned(target)) togglePin(target);
+            update({
+              name: filename,
+              saved: content,
+              file: { root, path, version },
+              folder: undefined,
+              autoName: false,
+              copy: false,
+              pinned: false,
+            });
+            return;
+          }
           openPages([
             {
               id: nextId.current++,
@@ -775,8 +824,13 @@ export function MobileEditor() {
           if (browsing?.root.id === id) setBrowsing(undefined);
           setPages((all) =>
             all.map((page) =>
-              page.file?.root.id === root.id
-                ? { ...page, file: undefined, stale: undefined }
+              (page.file ?? page.folder)?.root.id === root.id
+                ? {
+                    ...page,
+                    file: undefined,
+                    folder: undefined,
+                    stale: undefined,
+                  }
                 : page,
             ),
           );
@@ -828,7 +882,12 @@ export function MobileEditor() {
           })) &&
           !file
         )
-          update({ saved: draft, recovered: false, copy: true });
+          update({
+            saved: draft,
+            recovered: false,
+            copy: true,
+            autoName: false,
+          });
         return;
       }
       if (action === "close") {
@@ -851,12 +910,11 @@ export function MobileEditor() {
         setIndex(Math.max(0, Math.min(index, remaining.length - 1)));
         return;
       }
+      if (action === "new") return newDraft();
       const files: [string, string][] =
         action === "open"
           ? await invoke("import_documents")
-          : action === "csv"
-            ? [[blankCsv.name, blankCsv.content]]
-            : [[blank.name, ""]];
+          : [[blankCsv.name, blankCsv.content]];
       openCopies(files);
     } catch (cause) {
       setError(String(cause));
@@ -1138,8 +1196,21 @@ export function MobileEditor() {
     void run({ action: "read", target });
   const connected = (item: Target) =>
     roots.some((root) => root.id === item.root.id);
+  function newDraft(folder?: Target) {
+    if (busy || sharing.review || review) return;
+    openPages([
+      {
+        ...blank,
+        id: nextId.current++,
+        placeholder: false,
+        copy: true,
+        folder,
+      },
+    ]);
+  }
   function createHere(csv = false) {
-    if (!destinationFolder) return void run(csv ? "csv" : "new");
+    if (!csv) return newDraft(destinationFolder);
+    if (!destinationFolder) return void run("csv");
     setError("");
     setCreating({ ...destinationFolder, csv });
   }
@@ -1167,6 +1238,30 @@ export function MobileEditor() {
       </>
     );
   }
+  function savedPage(target: Target, status?: string) {
+    return (
+      <button
+        key={pageKey(target)}
+        title={fullPath(target)}
+        data-nav-item=""
+        onClick={() => openTarget(target)}
+      >
+        {icon(target.path)}
+        <span>
+          {workspace.docs && !isCsv(target.path) ? (
+            <SavedPageTitle file={target} source={source} revision={revision} />
+          ) : (
+            basename(target.path)
+          )}
+        </span>
+        {status !== "" && (
+          <small>
+            {status ?? target.path.split("/").at(-2) ?? target.root.path}
+          </small>
+        )}
+      </button>
+    );
+  }
   function savedPages(label: string, files: Target[]) {
     const items = files.filter(connected);
     if (!items.length) return null;
@@ -1180,32 +1275,105 @@ export function MobileEditor() {
         }}
       >
         <summary>{label}</summary>
-        {items.map((target) => (
-          <button
-            key={pageKey(target)}
-            title={fullPath(target)}
-            data-nav-item=""
-            onClick={() => openTarget(target)}
-          >
-            {icon(target.path)}
-            <span>
-              {workspace.docs && !isCsv(target.path) ? (
-                <SavedPageTitle
-                  file={target}
-                  source={source}
-                  revision={revision}
-                />
-              ) : (
-                basename(target.path)
-              )}
-            </span>
-            <small>{target.path.split("/").at(-2) ?? target.root.path}</small>
-          </button>
-        ))}
+        {items.map((target) => savedPage(target))}
       </details>
     );
   }
-  const parentName = file && (file.path.at(-2) ?? file.root.name);
+  function reviewPush(page: Page) {
+    if (
+      !page.file?.root.account ||
+      !edited(page) ||
+      busy ||
+      sharing.review ||
+      review
+    )
+      return;
+    if (overview) select(pages.indexOf(page));
+    setError("");
+    setStaged([]);
+    setMessage(`Update ${page.name}`);
+    setReview("commit");
+  }
+  function locationOverview(root: LocationRef) {
+    const drafts = pages.filter((page) => page.folder?.root.id === root.id);
+    const files = new Map<string, Target>();
+    for (const item of workspace.recent)
+      if (item.root.id === root.id)
+        files.set(item.path, { root, path: item.path });
+    const unsaved = new Set<string>();
+    let publish: Page | undefined;
+    for (const page of pages) {
+      if (page.file?.root.id !== root.id) continue;
+      const target = targetOf(page.file);
+      files.set(target.path, target);
+      if (edited(page)) {
+        unsaved.add(target.path);
+        if (page.file.root.account && (!publish || page === current))
+          publish = page;
+      }
+    }
+    return (
+      <section
+        className="md-go-overview"
+        aria-label="Location overview"
+        key={root.id}
+      >
+        {browsing?.fresh && (
+          <button onClick={() => setStyling(root)}>
+            <Palette /> Writing space
+          </button>
+        )}
+        <details open>
+          <summary>Continue working</summary>
+          {drafts.map((page) => (
+            <button
+              key={page.id}
+              data-nav-item=""
+              onClick={() => select(pages.indexOf(page))}
+            >
+              {icon(page.name)} <span>{page.name}</span> <small>Draft</small>
+            </button>
+          ))}
+          {[...files.values()]
+            .slice(0, 5)
+            .map((target) =>
+              savedPage(
+                target,
+                unsaved.has(target.path)
+                  ? "Unsaved"
+                  : parentFolder(target).path,
+              ),
+            )}
+          {!drafts.length &&
+            !files.size &&
+            (root.branch ? (
+              <p>Open a file below to start reading.</p>
+            ) : (
+              <button onClick={() => createHere()}>
+                <SquarePen /> Create a document
+              </button>
+            ))}
+        </details>
+        {publish && (
+          <button aria-haspopup="dialog" onClick={() => reviewPush(publish)}>
+            <GitCommitHorizontal /> Publish changes…
+          </button>
+        )}
+        <LocationChanges
+          root={root}
+          workspace={workspace}
+          update={preferences}
+          source={source}
+          open={openTarget}
+        />
+        <h3>Files</h3>
+      </section>
+    );
+  }
+  const parentName = file
+    ? (file.path.at(-2) ?? file.root.name)
+    : current.folder &&
+      (basename(current.folder.path) || current.folder.root.path);
   const popovers = (
     <>
       <div
@@ -1286,7 +1454,9 @@ export function MobileEditor() {
   }
   const saveAsNew = (
     <button
-      aria-keyshortcuts={!file && icloud ? "Meta+S" : undefined}
+      aria-keyshortcuts={
+        !file && !current.folder && icloud ? "Meta+S" : undefined
+      }
       onClick={() => {
         setError("");
         setCreating("copy");
@@ -1328,6 +1498,7 @@ export function MobileEditor() {
   return (
     <main
       className="md-app md-mobile"
+      onClick={dismissBackdrop}
       data-overview={overview || undefined}
       data-size={workspace.size}
       data-width={workspace.width}
@@ -1420,7 +1591,7 @@ export function MobileEditor() {
           icon={appIcon}
           writingEnabled
           documentPath={documentPath}
-          locationPath={file?.root.id}
+          locationPath={locationId}
           workspace={workspace}
           update={preferences}
           close={() => setSettings(false)}
@@ -1430,6 +1601,7 @@ export function MobileEditor() {
         <SearchDialog
           source={source}
           locations={locations}
+          recent={overview ? undefined : workspace.recent}
           current={address?.root.id}
           mode={
             search === "go" ? "files" : search === "go-text" ? "search" : search
@@ -1569,6 +1741,7 @@ export function MobileEditor() {
                 >
                   {browsing && (
                     <div className="md-browser" {...locationLook}>
+                      {!browsing.path && locationOverview(browsing.root)}
                       <FolderContents
                         key={pageKey(browsing)}
                         folder={browsing}
@@ -1713,7 +1886,9 @@ export function MobileEditor() {
                 required
                 defaultValue={
                   folder
-                    ? ""
+                    ? folder.csv
+                      ? ""
+                      : name
                     : file && !github
                       ? file.path.join("/").replace(/(\.[^.]+)$/, " copy$1")
                       : name
@@ -1808,7 +1983,26 @@ export function MobileEditor() {
             <>
               <Comparison before={saved} after={draft} />
               {changes.length > 0 && (
-                <h3>Include other edits on this branch</h3>
+                <>
+                  <h3>Include other edits on this branch</h3>
+                  {changes.length < 32 ? (
+                    <button
+                      onClick={() =>
+                        setStaged(
+                          selected.length === changes.length
+                            ? []
+                            : changes.map((page) => page.id),
+                        )
+                      }
+                    >
+                      {selected.length === changes.length
+                        ? "Deselect others"
+                        : "Select all"}
+                    </button>
+                  ) : (
+                    <p>Publish up to 32 files at a time.</p>
+                  )}
+                </>
               )}
               {changes.map((page) => (
                 <div key={page.id}>
@@ -1816,6 +2010,9 @@ export function MobileEditor() {
                     <input
                       type="checkbox"
                       checked={staged.includes(page.id)}
+                      disabled={
+                        selected.length >= 31 && !staged.includes(page.id)
+                      }
                       onChange={(event) =>
                         setStaged(
                           event.target.checked
@@ -1952,11 +2149,15 @@ export function MobileEditor() {
             navigation={popovers}
             searchAction={
               <>
-                {file && !github && (
+                {(current.folder || (file && !github)) && (
                   <button
                     aria-keyshortcuts="Meta+S"
-                    disabled={!dirty}
-                    onClick={() => run("save")}
+                    disabled={!!file && !dirty}
+                    onClick={() => {
+                      if (!current.folder) return void run("save");
+                      setError("");
+                      setCreating({ ...current.folder, csv: false });
+                    }}
                   >
                     <Save /> Save
                   </button>
@@ -1971,7 +2172,7 @@ export function MobileEditor() {
               newCsv: () => createHere(true),
               saveAs: () => run("export"),
               exportPdf: () => run("pdf"),
-              saveAsDefault: (!file && !icloud) || !!github,
+              saveAsDefault: (!file && !current.folder && !icloud) || !!github,
               settings: () => setSettings(true),
               pin: () =>
                 linked
@@ -1991,12 +2192,7 @@ export function MobileEditor() {
                 {file && github && (
                   <button
                     disabled={!dirty || !file.root.account}
-                    onClick={() => {
-                      setError("");
-                      setStaged([]);
-                      setMessage(`Update ${name}`);
-                      setReview("commit");
-                    }}
+                    onClick={() => reviewPush(current)}
                   >
                     <GitCommitHorizontal />
                     {file.root.account

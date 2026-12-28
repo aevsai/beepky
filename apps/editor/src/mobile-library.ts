@@ -30,27 +30,29 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
   cachedList: (
     ...args: Parameters<LibrarySource["list"]>
   ) => Listing | undefined;
+  activity: (id: string) => Promise<Commit[]>;
   sharedAuthors: (id: string) => Promise<boolean>;
   foldersChanged: () => Promise<boolean>;
 } {
-  const shared = new Map<string, Promise<boolean>>();
+  const branches = new Map<string, Promise<Commit[]>>();
   const authors = new Map<string, Promise<Commit | undefined>>();
-  function sharedAuthors(id: string) {
-    const cached = shared.get(id);
+  function activity(id: string) {
+    const cached = branches.get(id);
     if (cached) return cached;
     if (!roots.some((root) => root.id === id && root.branch))
-      return Promise.resolve(false);
+      return Promise.resolve([]);
     const result = location<{ history: Commit[] }>({
       action: "history",
       id,
       path: [],
-    })
-      .then(({ history }) =>
-        hasMultipleAuthors({ activity: history, incoming: [] }),
-      )
-      .catch(() => false);
-    shared.set(id, result);
+    }).then(({ history }) => history);
+    branches.set(id, result);
     return result;
+  }
+  function sharedAuthors(id: string) {
+    return activity(id)
+      .then((activity) => hasMultipleAuthors({ activity, incoming: [] }))
+      .catch(() => false);
   }
   const watched = new Map<
     string,
@@ -207,6 +209,7 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
       }
       return batch(0);
     },
+    activity,
     sharedAuthors,
     async author(id, path) {
       if (!(await sharedAuthors(id))) return;

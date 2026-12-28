@@ -89,7 +89,7 @@ body:has(.md-mobile) :is(button, summary) {
 .md-mobile .md-settings label {
   flex-wrap: wrap;
 }
-.md-mobile .md-page-icons .md-icon-grid {
+.md-mobile .md-icon-settings .md-icon-grid {
   grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
 }
 .md-mobile .md-comparison textarea {
@@ -189,6 +189,14 @@ html:not([data-keyboard]) .md-mobile .md-page > header:has(.md-mobile-bar) {
   /* Keep the controls anchored as the bar contracts while reading. */
   align-self: flex-end;
   transform: translateY(-14px);
+}
+.md-mobile .md-page[data-zen] .md-mobile-bar {
+  width: auto;
+  margin-left: auto;
+}
+.md-mobile .md-page[data-zen] .md-mobile-bar > button,
+.md-mobile .md-page[data-zen] .md-mobile-name {
+  display: none;
 }
 .md-page[data-reading] .md-mobile-bar {
   transform: translateY(-2px) scale(0.94);
@@ -386,6 +394,64 @@ body:has(.md-mobile .md-page[data-reading]) {
 }
 .md-go-up + h3 {
   text-align: center;
+}
+.md-mobile .md-go-tools h3 button {
+  width: 100%;
+  font: inherit;
+  gap: 6px;
+  padding: 0;
+}
+.md-go-tools h3 button > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.md-go-location {
+  display: flex;
+  align-items: center;
+}
+.md-mobile .md-go-location > button.md-go-root {
+  min-width: 0;
+  flex: 1;
+}
+.md-go-overview {
+  font-family: var(--writing-font);
+}
+.md-go-overview summary small {
+  margin-right: 12px;
+  font-weight: 400;
+}
+.md-go-overview details + details,
+.md-go-overview > h3 {
+  border-top: 1px solid var(--border);
+}
+.md-go-overview > h3 {
+  margin-top: 0;
+  padding-top: 12px;
+}
+.md-go-overview fieldset {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.md-go-overview .md-version-row {
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.md-go-overview .md-version-row small {
+  display: block;
+  max-width: none;
+}
+.md-go-overview .md-activity summary {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.md-go-overview p {
+  font-size: 14px;
+  color: var(--muted-foreground);
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
 }
 .md-go-list .md-go-tools h3 {
   flex: 1;
@@ -735,7 +801,13 @@ body:has(.md-mobile .md-page[data-reading]) {
   border-top: 1px solid var(--border);
 }
 .md-mobile
-  :is(.md-folder-contents, .md-go-list, .md-go-list > details)
+  :is(
+    .md-folder-contents,
+    .md-go-list,
+    .md-go-list > details,
+    .md-go-overview,
+    .md-go-overview > details
+  )
   > button,
 .md-mobile .md-go-location > button.md-go-root {
   display: flex;
@@ -756,7 +828,13 @@ body:has(.md-mobile .md-page[data-reading]) {
   min-height: calc(56px + 2 * var(--row-gap));
 }
 .md-mobile
-  :is(.md-folder-contents, .md-go-list, .md-go-location, .md-go-list > details)
+  :is(
+    .md-folder-contents,
+    .md-go-list,
+    .md-go-location,
+    .md-go-list > details,
+    .md-go-overview > details
+  )
   > button
   > span:not([aria-hidden]) {
   flex: 1;

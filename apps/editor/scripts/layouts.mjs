@@ -818,6 +818,9 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await button("Go to").click();
       const notes = goTo.getByRole("button", { name: "Notes", exact: true });
       await notes.locator(".md-location-icon").click();
+      const home = goTo.getByLabel("Location overview");
+      await home.getByText("Continue working").waitFor();
+      assert.ok(await goTo.locator(".md-go-list").evaluate((el) => el.scrollWidth <= el.clientWidth));
       await button("Browse options").click();
       await goTo.getByRole("button", { name: "Style for Notes" }).click();
       await page.getByRole("combobox", { name: "Space theme" }).click();
@@ -872,6 +875,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await button("Create or import").click();
       await goTo.getByText("Create in Notes/Plans").waitFor();
       await goTo.getByText("New note").click();
+      await menu("Save");
       const destination = page.getByRole("combobox", { name: "Files location" });
       await destination.waitFor();
       assert.equal(
@@ -879,6 +883,12 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         "Notes / Plans",
       );
       await button("Cancel").click();
+      await page.keyboard.press("Shift+Escape");
+      assert.equal(await button("Go to").isVisible(), false);
+      await menu("Exit zen mode");
+      await button("Back").click();
+      // Leave room for the diagram so the manual width toggle starts off.
+      await page.setViewportSize({ width: 402, height: 874 });
       await button("Trip.md").click();
       await page.getByRole("heading", { name: "Lisbon" }).waitFor();
       assert.match(
@@ -899,8 +909,10 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       const label = diagram.locator(".pele-label").first();
       const ink = ".pele-node .sketch-ink path";
       const strokes = diagram.locator(ink);
-      assert.match(await font(label), /Shantell Sans/);
       await strokes.first().waitFor();
+      await label.waitFor();
+      // The SVG can be replaced as fonts settle. Read the current label in one evaluation.
+      assert.match(await diagram.evaluate((el) => getComputedStyle(el.querySelector(".pele-label")).fontFamily), /Shantell Sans/);
       assert.equal(await strokes.count(), 4); // Hatching and outline for both boxes.
       const hatching = await strokes.first().getAttribute("d");
       assert.match(
@@ -1418,19 +1430,28 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       assert.equal(preferences["other/book-navigation"], false);
       assert.equal(preferences["other/page-outline"], false);
       const preview = button("Expand Mermaid diagram");
-      const drawing = preview.locator("svg.pele");
+      // Resizing can replace the SVG between locating it and measuring it.
+      const checkDiagram = (wide) => page.waitForFunction(
+        ({ width, wide }) => {
+          const svg = document.querySelector('.editor-mermaid-drawing svg.pele');
+          if (!svg) return false;
+          const actual = svg.getBoundingClientRect().width;
+          return wide ? actual > width : actual === width;
+        },
+        { width: column.width, wide },
+      );
       await page.locator('[data-diagram-wide="auto"]').waitFor();
-      assert.ok((await drawing.boundingBox()).width > column.width);
+      await checkDiagram(true);
       assert.ok((await preview.boundingBox()).width > column.width);
       await preview.hover();
       const wideDiagram = button("Wide diagram");
       assert.equal(await wideDiagram.getAttribute("aria-pressed"), "true");
       await wideDiagram.click();
-      assert.equal((await drawing.boundingBox()).width, column.width);
+      await checkDiagram(false);
       await preview.hover();
       await wideDiagram.click();
       await page.locator('[data-diagram-wide="auto"]').waitFor();
-      assert.ok((await drawing.boundingBox()).width > column.width);
+      await checkDiagram(true);
       assert.equal((await textColumn.boundingBox()).width, column.width);
       await preview.click();
       const viewer = page.getByRole("dialog", { name: "Mermaid diagram" });
@@ -1514,7 +1535,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await page.emulateMedia({ media: "print" });
       assert.equal(await note.isVisible(), false);
       assert.equal(await book.isVisible(), false);
-      assert.ok(await drawing.isVisible());
+      assert.ok(await preview.locator("svg.pele").isVisible());
       assert.ok(
         await table.evaluate(
           (el) => el.scrollWidth <= el.closest(".md-prose").clientWidth,

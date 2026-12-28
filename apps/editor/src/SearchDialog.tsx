@@ -20,13 +20,13 @@ import {
 import { isCsv } from "@beepky/ui/csv";
 import { PaletteMenu } from "./PaletteMenu";
 import { BookSearch } from "@beepky/ui/icons";
-import { LocationIcon } from "@beepky/ui/location-icon";
 import { findMatches } from "@beepky/ui/editor-search";
 import {
   basename,
   desktopLibrary,
   documentLabel,
   fullPath,
+  locationIcon,
   rootName,
   SavedPageTitle,
   type LibrarySource,
@@ -286,7 +286,7 @@ export function SearchDialog({
     );
     return (
       <>
-        <LocationIcon icon={root.icon} />
+        {locationIcon(root, [])}
         <span className="md-search-name">
           {name}
           {duplicate && (

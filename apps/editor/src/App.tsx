@@ -23,7 +23,6 @@ import {
   X,
 } from "lucide-react";
 import { FileImageLoader } from "@beepky/ui/rich-editor";
-import { splitMarkdownFrontmatter } from "@beepky/ui/editor-markdown";
 import { isCsv } from "@beepky/ui/csv";
 import { SelectField } from "@beepky/ui/select";
 import { AskAgent } from "./AskAgent";
@@ -33,7 +32,9 @@ import { LocationDialog } from "./LocationDialog";
 import { dateKey, useStickies } from "./Notes";
 import {
   blankCsv,
+  dismissBackdrop,
   DocumentEditor,
+  draftName,
   isMdx,
   sourceEdit,
   type DocumentView,
@@ -92,19 +93,6 @@ import {
   type Target,
 } from "./Workspace";
 
-function dismissBackdrop({ target, clientX, clientY }: React.MouseEvent) {
-  if (!(target instanceof HTMLDialogElement) || !target.open) return;
-  // The dialog itself receives clicks on both its padding and its backdrop.
-  const { left, right, top, bottom } = target.getBoundingClientRect();
-  if (clientX >= left && clientX < right && clientY >= top && clientY < bottom)
-    return;
-  // Older WebViews lack requestClose(). Preserve Escape's cancel guards.
-  if ("requestClose" in target && typeof target.requestClose === "function")
-    target.requestClose();
-  else if (target.dispatchEvent(new Event("cancel", { cancelable: true })))
-    target.close();
-}
-
 type IncomingItem = Target | { location: Location } | { error: string };
 type NativeItem = (IncomingItem | { cancelled: true }) & {
   position?: DropPoint;
@@ -133,21 +121,6 @@ function newTab(file?: Document, template?: Tab["template"]): Tab {
   };
 }
 const draftId = (tab: Tab) => tab.temporary.slice("draft:".length);
-function draftName(draft: string) {
-  const { body } = splitMarkdownFrontmatter(draft);
-  // Leave room for a numbered suffix and extension even with four-byte characters.
-  const stem = body.trimStart().slice(0, 256).split(/[\r\n]/, 1)[0]
-    .replace(/^#{1,6}(?:\s+|$)/, "")
-    .replace(/\s+#+\s*$/, "")
-    .replace(/[<>:"/\\|?*\p{Cc}\p{Cf}\s]+/gu, " ")
-    .replace(/^[. ]+|[. ]+$/g, "")
-    .replace(/\.(md|markdown)$/i, "")
-    .match(/^.{1,60}/u)?.[0].trimEnd();
-  if (!stem) return "Untitled";
-  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)
-    ? `_${stem}.md`
-    : `${stem}.md`;
-}
 const tabName = ({ file, origin, template, draft }: Tab) =>
   file
     ? basename(file.path)

@@ -7,6 +7,9 @@ import {
   type ReactNode,
 } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   BookOpen,
   Check,
   ChevronLeft,
@@ -14,6 +17,7 @@ import {
   Ellipsis,
   ListFilter,
   RefreshCw,
+  Save,
   Folder,
   Palette,
   Plus,
@@ -39,6 +43,9 @@ import {
 } from "./Workspace";
 import { writingAttributes } from "./Writing";
 import type { mobileLibrary } from "./mobile-library";
+import { BranchActivity } from "./MobileGit";
+import { useGitOperation } from "./GitDialog";
+import type { Commit } from "./Versions";
 
 export function LocationStyleDialog({
   root,
@@ -157,6 +164,18 @@ export function LocationPicker({
 }) {
   const [editing, setEditing] = useState<(typeof locations)[number]>();
   const active = locations.find((root) => root.id === folder?.root.id);
+  const [ordering, setOrdering] = useState(false);
+  function move(from: number, to: number) {
+    if (!locations[to]) return;
+    const next = locations.map(({ id, path, branch, icon }) => ({
+      id,
+      path,
+      branch,
+      icon,
+    }));
+    next.splice(to, 0, ...next.splice(from, 1));
+    update({ locations: next });
+  }
   const parent = folder?.path
     ? basename(parentFolder(folder).path) || folder.root.path
     : "Locations";
@@ -179,7 +198,20 @@ export function LocationPicker({
           </button>
         )}
         <h3 title={folder?.path || folder?.root.path}>
-          {folder ? basename(folder.path) || folder.root.path : "Locations"}
+          {active && !folder?.path ? (
+            <button
+              aria-label={active.path}
+              aria-description="Change location icon"
+              aria-haspopup="dialog"
+              onClick={() => setEditing(active)}
+            >
+              {icon(active.id)} <span>{active.path}</span>
+            </button>
+          ) : folder ? (
+            basename(folder.path)
+          ) : (
+            "Locations"
+          )}
         </h3>
         <OverviewMenu label="Create or import" icon={<Plus />}>
           {create}
@@ -190,6 +222,14 @@ export function LocationPicker({
               <RefreshCw />
               {folder ? "Refresh folder" : "Refresh locations"}
             </button>
+            {!folder && locations.length > 1 && (
+              <button
+                aria-pressed={ordering}
+                onClick={() => setOrdering(!ordering)}
+              >
+                <ArrowUpDown /> Reorder locations{ordering && <Check />}
+              </button>
+            )}
             <button
               aria-pressed={workspace.docs}
               onClick={() => update({ docs: !workspace.docs })}
@@ -270,6 +310,11 @@ export function LocationPicker({
               <ChevronRight />
             </button>
           )}
+          {ordering && (
+            <button onClick={() => setOrdering(false)}>
+              <Check /> Finish reordering
+            </button>
+          )}
           {locations.map((root, i) => {
             return (
               <div
@@ -282,6 +327,16 @@ export function LocationPicker({
                 <button
                   className="md-go-root"
                   data-nav-item=""
+                  aria-description="Option+Up or Option+Down to reorder"
+                  onKeyDown={(event) => {
+                    if (
+                      !event.altKey ||
+                      !["ArrowUp", "ArrowDown"].includes(event.key)
+                    )
+                      return;
+                    event.preventDefault();
+                    move(i, i + (event.key === "ArrowUp" ? -1 : 1));
+                  }}
                   aria-current={
                     root.id === current?.root.id ? "location" : undefined
                   }
@@ -310,8 +365,26 @@ export function LocationPicker({
                       </small>
                     )}
                   </span>
-                  <ChevronRight />
+                  {!ordering && <ChevronRight />}
                 </button>
+                {ordering && (
+                  <>
+                    <button
+                      aria-label={`Move ${root.path} up`}
+                      disabled={!i}
+                      onClick={() => move(i, i - 1)}
+                    >
+                      <ArrowUp />
+                    </button>
+                    <button
+                      aria-label={`Move ${root.path} down`}
+                      disabled={i === locations.length - 1}
+                      onClick={() => move(i, i + 1)}
+                    >
+                      <ArrowDown />
+                    </button>
+                  </>
+                )}
               </div>
             );
           })}
@@ -324,6 +397,97 @@ export function LocationPicker({
         </>
       )}
     </>
+  );
+}
+
+export function LocationChanges({
+  root,
+  workspace,
+  update,
+  source,
+  open,
+}: {
+  root: Location;
+  workspace: Workspace;
+  update: (patch: Partial<Workspace>) => void;
+  source: ReturnType<typeof mobileLibrary>;
+  open: (target: Target) => void;
+}) {
+  const { id, branch } = root;
+  const [previous] = useState(workspace.locationViews[id]);
+  const [expanded, setExpanded] = useState(false);
+  const [commits, setCommits] = useState<Commit[]>();
+  const { busy, error, run, setError } = useGitOperation();
+  const saves = workspace.recent
+    .filter((item) => item.root.id === id && item.savedAt)
+    .sort((a, b) => b.savedAt! - a.savedAt!)
+    .slice(0, 5);
+  // Reuse the branch request for author badges. Don't fetch history just to browse folders.
+  useEffect(() => {
+    if (!expanded || !branch) return;
+    let active = true;
+    setError("");
+    setCommits(undefined);
+    source.activity(id).then(
+      (items) => {
+        if (active) setCommits(items);
+      },
+      (error) => {
+        if (active) setError(String(error));
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [expanded, source, id, branch]);
+  const head = commits?.[0]?.hash;
+  useEffect(() => {
+    if (!expanded || (branch && !commits)) return;
+    update({
+      locationViews: {
+        ...workspace.locationViews,
+        [id]: { at: Date.now(), branch, head },
+      },
+    });
+  }, [expanded, id, branch, commits]);
+  const changed =
+    previous &&
+    (branch
+      ? head && previous.head && head !== previous.head
+      : saves.some((item) => item.savedAt! > previous.at));
+  return (
+    <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
+      <summary>
+        Changes{changed && <small role="status">New since last view</small>}
+      </summary>
+      {branch ? (
+        <fieldset disabled={busy}>
+          {error && <p role="alert">{error}</p>}
+          {(busy || (!commits && !error)) && <p role="status">Loading…</p>}
+          {commits && (
+            <BranchActivity summary id={id} commits={commits} run={run} />
+          )}
+        </fieldset>
+      ) : saves.length ? (
+        saves.map(({ path, savedAt }) => (
+          <button
+            key={path}
+            data-nav-item=""
+            onClick={() => open({ root, path })}
+          >
+            <Save /> <span>{path}</span>
+            <small>
+              {new Date(savedAt!).toLocaleString(undefined, {
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}
+            </small>
+          </button>
+        ))
+      ) : (
+        <p>No recent saves in Beepky.</p>
+      )}
+    </details>
   );
 }
 

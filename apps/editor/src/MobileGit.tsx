@@ -24,6 +24,75 @@ type Blame = {
   }[];
 };
 
+export function BranchActivity({
+  id,
+  commits,
+  run,
+  summary = false,
+}: {
+  id: string;
+  commits: Commit[];
+  run: ReturnType<typeof useGitOperation>["run"];
+  summary?: boolean;
+}) {
+  const [all, setAll] = useState(!summary);
+  const [patch, setPatch] = useState<Changes & { hash: string }>();
+  return (
+    <div className="md-activity">
+      {(all ? commits : commits.slice(0, 5)).map((commit) => (
+        <div key={commit.hash}>
+          <button
+            className="md-version-row"
+            aria-expanded={patch?.hash === commit.hash}
+            onClick={() => {
+              if (patch?.hash === commit.hash) return setPatch(undefined);
+              void run(async () =>
+                setPatch({
+                  ...(await location<Changes>({
+                    action: "changes",
+                    id,
+                    path: [],
+                    version: commit.hash,
+                  })),
+                  hash: commit.hash,
+                }),
+              );
+            }}
+          >
+            <span>
+              <strong>{commit.subject || "Untitled version"}</strong>
+              <small>
+                {commit.author} ·{" "}
+                {new Date(Number(commit.time) * 1000).toLocaleDateString()}
+              </small>
+            </span>
+            <code>{commit.hash.slice(0, 7)}</code>
+          </button>
+          {patch?.hash === commit.hash && (
+            <>
+              {patch.changes.map((item) => (
+                <details key={item.filename}>
+                  <summary>
+                    {item.filename} · {item.status}
+                  </summary>
+                  <pre className="md-draft-diff">
+                    {item.patch ?? "Patch unavailable"}
+                  </pre>
+                </details>
+              ))}
+              {patch.truncated && <p>Showing the first 100 files.</p>}
+            </>
+          )}
+        </div>
+      ))}
+      {!all && commits.length > 5 && (
+        <button onClick={() => setAll(true)}>View all</button>
+      )}
+      {!commits.length && <p>No commits found.</p>}
+    </div>
+  );
+}
+
 export function MobileGit({
   root,
   sharedAuthors,
@@ -46,7 +115,6 @@ export function MobileGit({
   const [tab, setTab] = useState("Versions");
   const pulls = tab === "Pull requests";
   const [activity, setActivity] = useState<Commit[]>();
-  const [patch, setPatch] = useState<Changes & { hash: string }>();
   const [blame, setBlame] = useState<Blame>();
   const lines = blame?.content.split(/\r?\n/);
   const [photos, setPhotos] = useState(true);
@@ -75,7 +143,7 @@ export function MobileGit({
   function load(view = tab) {
     void run(async () => {
       if (view === "Activity") {
-        setPatch(undefined);
+        setActivity(undefined);
         setActivity(
           (
             await location<{ history: Commit[] }>({
@@ -206,55 +274,9 @@ export function MobileGit({
         {tab === "Activity" && (
           <>
             <h3>Latest branch commits</h3>
-            {activity?.map((commit) => (
-              <div key={commit.hash}>
-                <button
-                  className="md-version-row"
-                  aria-expanded={patch?.hash === commit.hash}
-                  onClick={() => {
-                    if (patch?.hash === commit.hash) return setPatch(undefined);
-                    void run(async () =>
-                      setPatch({
-                        ...(await location<Changes>({
-                          action: "changes",
-                          id,
-                          path: [],
-                          version: commit.hash,
-                        })),
-                        hash: commit.hash,
-                      }),
-                    );
-                  }}
-                >
-                  <span>
-                    <strong>{commit.subject}</strong>
-                    <small>
-                      {commit.author} ·{" "}
-                      {new Date(
-                        Number(commit.time) * 1000,
-                      ).toLocaleDateString()}
-                    </small>
-                  </span>
-                  <code>{commit.hash.slice(0, 7)}</code>
-                </button>
-                {patch?.hash === commit.hash && (
-                  <>
-                    {patch.changes.map((item) => (
-                      <details key={item.filename}>
-                        <summary>
-                          {item.filename} · {item.status}
-                        </summary>
-                        <pre className="md-draft-diff">
-                          {item.patch ?? "Patch unavailable"}
-                        </pre>
-                      </details>
-                    ))}
-                    {patch.truncated && <p>Showing the first 100 files.</p>}
-                  </>
-                )}
-              </div>
-            ))}
-            {activity?.length === 0 && <p>No commits found.</p>}
+            {activity && (
+              <BranchActivity id={id} commits={activity} run={run} />
+            )}
           </>
         )}
         {tab === "Authors" && blame && (

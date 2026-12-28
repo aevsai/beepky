@@ -148,7 +148,7 @@ export const inCloudStorage = (path: string) =>
 export const defaultWorkspace = {
   locations: [] as (Location & { icon?: string })[],
   pins: [] as Target[],
-  recent: [] as (Target & { scrollTop?: number })[],
+  recent: [] as (Target & { scrollTop?: number; savedAt?: number })[],
   openDocuments: [] as (Target & { bookPath?: string })[],
   activeDocument: "",
   books: [] as Bookmark[],
@@ -161,6 +161,13 @@ export const defaultWorkspace = {
   ...defaultTheme,
   ...defaultWriting,
   locationStyles: {} as Record<string, Partial<Writing>>,
+  locationViews: {} as Record<string, {
+    at: number;
+    branch?: string;
+    head?: string;
+    tip?: string;
+    changes?: number;
+  }>,
   pageStyles: {} as Record<string, Partial<Writing>>,
   writingFocus: "",
   captureShortcut: false,
@@ -212,6 +219,9 @@ function reconnectLocation(workspace: Workspace, root: Location) {
 export function withoutLocation(workspace: Workspace, id: string) {
   return {
     locations: workspace.locations.filter((item) => item.id !== id),
+    locationViews: Object.fromEntries(
+      Object.entries(workspace.locationViews).filter(([key]) => key !== id),
+    ),
     dailyLocation:
       workspace.dailyLocation === id ? "" : workspace.dailyLocation,
     cloudLocation:
@@ -339,20 +349,21 @@ export function useWorkspace(
     });
   }
   const remember = useCallback(
-    ({ root, path }: Target) => {
+    ({ root, path }: Target, savedAt?: number) => {
       set((current) => {
         const { recent } = current;
-        if (recent[0]?.root.id === root.id && recent[0].path === path)
+        if (!savedAt && recent[0]?.root.id === root.id && recent[0].path === path)
           return current;
         const target = { root, path };
         const key = pageKey(target);
+        const previous = recent.find((item) => pageKey(item) === key);
         return {
           ...current,
           recent: [
             {
               ...target,
-              scrollTop: recent.find((item) => pageKey(item) === key)
-                ?.scrollTop,
+              scrollTop: previous?.scrollTop,
+              savedAt: savedAt ?? previous?.savedAt,
             },
             ...recent.filter((item) => pageKey(item) !== key),
           ].slice(0, 10),
@@ -888,7 +899,13 @@ export function locationIcon(
     if (inCloudStorage(root.path))
       return <DriveLogo provider={driveDetails(root.path).provider} />;
   }
-  return <LocationIcon icon={root.icon} />;
+  return root.icon ? <PageIcon icon={root.icon} /> : <LocationIcon />;
+}
+
+export function withLocationIcon(workspace: Workspace, id: string, icon?: string) {
+  return workspace.locations.map((item) =>
+    item.id === id ? { ...item, icon } : item,
+  );
 }
 
 export function Breadcrumbs({
@@ -2701,7 +2718,7 @@ export function LocationSettings({
     >
       <header>
         <h2 id="icon-heading">
-          {icon ?? <LocationIcon icon={location.icon} />}
+          {icon ?? locationIcon(location, [])}
           {name}
         </h2>
         <button
@@ -2716,7 +2733,6 @@ export function LocationSettings({
         {mcpEnabled && name !== location.path && (
           <p className="md-location-path">{location.path}</p>
         )}
-        <h3>Location icon</h3>
         <IconOptions icon={location.icon} save={save} autoFocus={mcpEnabled} />
         <LocationImages id={location.id} source={source} save={save} />
         {writing && (
@@ -3164,11 +3180,7 @@ export function Sidebar({
           }
           close={() => setEditing(undefined)}
           save={(icon) => {
-            update({
-              locations: workspace.locations.map((item) =>
-                item.id === editing.id ? { ...item, icon } : item,
-              ),
-            });
+            update({ locations: withLocationIcon(workspace, editing.id, icon) });
             setEditing(undefined);
           }}
         />

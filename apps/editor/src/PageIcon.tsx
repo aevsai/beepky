@@ -23,17 +23,14 @@ export function PageIcon({ icon }: { icon: string }) {
   );
 }
 
-export function IconOptions({
-  icon,
-  save,
-  autoFocus,
-  page = false,
-}: {
+type Options = {
   icon?: string;
   save: (icon?: string) => void;
   autoFocus?: boolean;
   page?: boolean;
-}) {
+};
+
+function IconInput({ icon, save, autoFocus, page = false }: Options) {
   const upload = useRef<HTMLInputElement>(null);
   const [emoji, setEmoji] = useState("");
   const [error, setError] = useState("");
@@ -97,9 +94,6 @@ export function PageIconDialog({
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [color, setColor] = useState(
-    icon && glyph(icon) ? icon.split(":")[1] : "yellow",
-  );
   const [error, setError] = useState("");
   useEffect(() => {
     dialog.current?.showModal();
@@ -125,34 +119,6 @@ export function PageIconDialog({
         </button>
       </header>
       <div className="md-preference-body">
-        <h3>Background color</h3>
-        <div className="md-icon-grid">
-          {Object.entries(pageColors).map(([name, swatch]) => (
-            <button
-              key={name}
-              aria-label={name}
-              title={name}
-              aria-pressed={name === color}
-              onClick={() => setColor(name)}
-            >
-              <i style={{ backgroundColor: swatch }} />
-            </button>
-          ))}
-        </div>
-        <h3>Choose an icon</h3>
-        <div className="md-icon-grid">
-          {Object.keys(pageIcons).map((name) => (
-            <button
-              key={name}
-              aria-label={name}
-              title={name}
-              aria-pressed={icon === `${name}:${color}`}
-              onClick={() => save(`${name}:${color}`)}
-            >
-              <PageIcon icon={`${name}:${color}`} />
-            </button>
-          ))}
-        </div>
         <IconOptions page icon={icon} save={save} />
         <p>
           Saved in the file’s YAML frontmatter. Images are embedded as small
@@ -161,5 +127,45 @@ export function PageIconDialog({
         {error && <p role="alert">{error}</p>}
       </div>
     </dialog>
+  );
+}
+
+export function IconOptions(props: Options) {
+  const { icon, save } = props;
+  const [color, setColor] = useState(
+    icon && glyph(icon) ? icon.split(":")[1] : "yellow",
+  );
+  return (
+    <>
+      <h3>Background color</h3>
+      <div className="md-icon-grid">
+        {Object.entries(pageColors).map(([name, swatch]) => (
+          <button
+            key={name}
+            aria-label={name}
+            title={name}
+            aria-pressed={name === color}
+            onClick={() => setColor(name)}
+          >
+            <i style={{ backgroundColor: swatch }} />
+          </button>
+        ))}
+      </div>
+      <h3>Choose an icon</h3>
+      <div className="md-icon-grid">
+        {Object.keys(pageIcons).map((name) => (
+          <button
+            key={name}
+            aria-label={name}
+            title={name}
+            aria-pressed={icon === `${name}:${color}`}
+            onClick={() => save(`${name}:${color}`)}
+          >
+            <PageIcon icon={`${name}:${color}`} />
+          </button>
+        ))}
+      </div>
+      <IconInput {...props} />
+    </>
   );
 }

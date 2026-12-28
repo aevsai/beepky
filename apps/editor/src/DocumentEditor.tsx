@@ -330,6 +330,35 @@ function DraftReview({
 
 export const blankCsv = { name: "Untitled.csv", content: ",,\n,,\n,,\n" };
 
+export function draftName(draft: string) {
+  const { body } = splitMarkdownFrontmatter(draft);
+  // Leave room for a numbered suffix and extension even with four-byte characters.
+  const stem = body.trimStart().slice(0, 256).split(/[\r\n]/, 1)[0]
+    .replace(/^#{1,6}(?:\s+|$)/, "")
+    .replace(/\s+#+\s*$/, "")
+    .replace(/[<>:"/\\|?*\p{Cc}\p{Cf}\s]+/gu, " ")
+    .replace(/^[. ]+|[. ]+$/g, "")
+    .replace(/\.(md|markdown)$/i, "")
+    .match(/^.{1,60}/u)?.[0].trimEnd();
+  if (!stem) return "Untitled";
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)
+    ? `_${stem}.md`
+    : `${stem}.md`;
+}
+
+export function dismissBackdrop({ target, clientX, clientY }: React.MouseEvent) {
+  if (!(target instanceof HTMLDialogElement) || !target.open) return;
+  // The dialog itself receives clicks on both its padding and its backdrop.
+  const { left, right, top, bottom } = target.getBoundingClientRect();
+  if (clientX >= left && clientX < right && clientY >= top && clientY < bottom)
+    return;
+  // Older WebViews lack requestClose(). Preserve Escape's cancel guards.
+  if ("requestClose" in target && typeof target.requestClose === "function")
+    target.requestClose();
+  else if (target.dispatchEvent(new Event("cancel", { cancelable: true })))
+    target.close();
+}
+
 type DocumentActions = {
   narrow?: boolean;
   save?: ReactNode;
@@ -736,6 +765,7 @@ function DocumentSession({
         className="md-page"
         ref={page}
         aria-label={name}
+        data-zen={zen || undefined}
         data-table-tools=""
         onContextMenu={(event) => {
           if (
@@ -833,7 +863,7 @@ function DocumentSession({
                 </button>
               )}
               {compact && outlineButton}
-              {!compact && !review && (
+              {!review && (
                 <button aria-keyshortcuts="Shift+Escape" onClick={toggleZen}>
                   {zen ? <Minimize2 /> : <Maximize2 />}
                   <span>{zen ? "Exit zen mode" : "Enter zen mode"}</span>
@@ -1101,7 +1131,7 @@ function DocumentSession({
               </OutlineSlot.Provider>
             </div>
           )}
-          {!zen && navigation}
+          {(!zen || compact) && navigation}
           {!compact && !metadataOpen && !visible && canToggleOutline && (
             <button
               className="md-outline-restore"
