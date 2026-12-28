@@ -2929,32 +2929,6 @@ export function transitionLocations(change: () => void) {
     .updateCallbackDone;
 }
 
-function OtherLocations({
-  children,
-  reveal,
-}: {
-  children: ReactNode;
-  reveal?: Target;
-}) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (reveal) setOpen(true);
-  }, [reveal]);
-  return (
-    <details className="md-other-locations" open={open}>
-      <summary
-        onClick={(event) => {
-          event.preventDefault();
-          void transitionLocations(() => setOpen(!open));
-        }}
-      >
-        Other locations <ChevronRight />
-      </summary>
-      {open && children}
-    </details>
-  );
-}
-
 export function Sidebar({
   recentDrafts,
   builtIn,
@@ -3011,7 +2985,6 @@ export function Sidebar({
     !workspace.pins.length &&
     !workspace.recent.length;
   const source = nav.source ?? desktopLibrary;
-  const active = workspace.locations.find((root) => root.id === activeLocation);
   function icon(root: Workspace["locations"][number]) {
     return builtIn?.id === root.id && !root.icon
       ? builtIn.icon
@@ -3110,7 +3083,7 @@ export function Sidebar({
                   basename(file.path)
                 )}
               </span>
-              {(file.path.includes("/") || file.root.id !== active?.id) && (
+              {(file.path.includes("/") || file.root.id !== activeLocation) && (
                 <small>
                   {file.path.split("/").at(-2) ?? rootName(file.root)}
                 </small>
@@ -3259,19 +3232,7 @@ export function Sidebar({
               Add location…
             </button>
           )}
-          {(active ? [active] : workspace.locations).map(location)}
-          {active && workspace.locations.length > 1 && (
-            <OtherLocations
-              key={nav.current}
-              reveal={
-                nav.reveal?.root.id !== active.id ? nav.reveal : undefined
-              }
-            >
-              {workspace.locations
-                .filter((root) => root !== active)
-                .map(location)}
-            </OtherLocations>
-          )}
+          {workspace.locations.map(location)}
         </div>
         {group("Recent", [...recent.values()])}
         {appUpdate}

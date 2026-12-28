@@ -143,14 +143,12 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       });
       await button("Show locations").click();
       const list = page.locator(".md-locations > .md-sidebar-scroll");
-      const others = list.getByText("Other locations");
-      await others.waitFor();
-      const width = await list.evaluate((el) => el.clientWidth);
-      await others.click();
-      const other = list
-        .locator(".md-other-locations")
-        .getByTitle("/other/Intro.md", { exact: true });
+      const other = list.getByTitle("/other/Intro.md", { exact: true });
       await other.waitFor();
+      const width = await list.evaluate((el) => el.clientWidth);
+      for (let depth = 1; depth <= 8; depth++)
+        await button(`Expand Section ${depth}`).click();
+      await list.locator('[title$="/Section 8/Intro.md"]').waitFor();
       assert.ok(
         await list.evaluate((el, width) => {
           el.scrollTop = el.scrollHeight;
@@ -163,9 +161,6 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         }, width),
         "Scrolling doesn't narrow the location list",
       );
-      for (let depth = 1; depth <= 8; depth++)
-        await button(`Expand Section ${depth}`).click();
-      await list.locator('[title$="/Section 8/Intro.md"]').waitFor();
       const divider = page.getByLabel("Resize sidebar");
       for (const size of ["default", "minimum"]) {
         if (size === "minimum") await divider.press("Home");
@@ -174,7 +169,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           assert.ok(
             await list.evaluate((panel) => {
               const labels = panel.querySelectorAll(
-                ".md-other-locations .md-branch [data-nav-item] > span",
+                '.md-branch [data-nav-item][title^="/other/"] > span',
               );
               return (
                 panel.scrollWidth === panel.clientWidth &&
@@ -192,7 +187,8 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       }
       await divider.dblclick();
       await other.click();
-      await other.waitFor({ state: "detached" });
+      await list.locator('[title="/other"][aria-current="location"]').waitFor();
+      assert.ok(await list.getByTitle("/docs", { exact: true }).isVisible());
       await button("Hide locations").click();
       await list.waitFor({ state: "detached" });
       await page.waitForFunction(() => window.slides.length === 2);

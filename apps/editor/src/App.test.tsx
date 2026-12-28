@@ -2913,8 +2913,12 @@ test("writing styles and private stickies follow their own scopes, never the sav
     target: { value: "Project" },
   });
   await act(async () => fireEvent.click(screen.getByLabelText("New document")));
-  expect(screen.getByText("/notes")).toBeTruthy();
-  await act(async () => fireEvent.click(screen.getByText("Create")));
+  expect(screen.queryByLabelText("Filename")).toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith(
+    "save_folder_file",
+    expect.objectContaining({ path: "Untitled.md" }),
+  );
+  await act(async () => menu({ payload: "save" }));
   expect(invoke).toHaveBeenCalledWith("save_folder_file", {
     id: root.id,
     path: "Untitled.md",
@@ -3672,7 +3676,7 @@ test("Git history is opt-in, compares versions, filters the tree and restores on
   await screen.findByText("Unsaved");
   await act(async () => menu({ payload: "save" }));
   expect(invoke).toHaveBeenCalledWith("save_destination", {
-    name: "Untitled.md",
+    name: "Revised.md",
     location: root.id,
     beside: "archive/Other.md",
   });
@@ -4721,7 +4725,6 @@ test("location sync is opt-in, scoped to the repository and refreshes the open f
   await screen.findByText("A newer version is available");
   expect(pulled).toBe(false);
   fireEvent.click(screen.getByText("Cancel"));
-  fireEvent.click(sidebar.getByText("Other locations"));
   fireEvent.click(await sidebar.findByLabelText("Git for Other: Trust Git…"));
   fireEvent.click(await screen.findByText("Trust repository"));
   fireEvent.click(await sidebar.findByLabelText("Git for Other: Publish"));
@@ -5461,6 +5464,10 @@ test("later launches focus a blank editor; first save creates a loose file witho
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   act(() => menu({ payload: "save" }));
   await screen.findByText("Saved");
+  expect(invoke).toHaveBeenCalledWith(
+    "save_destination",
+    expect.objectContaining({ name: "private text.md" }),
+  );
   expect(invoke).toHaveBeenCalledWith("save_folder_file", {
     id: "file",
     path: "New.md",
@@ -5560,47 +5567,49 @@ test("New creates siblings in the connected location even for a Finder-opened fi
     if (cmd === "incoming_files") return [{ root: loose, path: "Guide.md" }];
     if (cmd === "git_repositories") return [];
     if (cmd === "folder_files")
-      return { entries: [], content: "# Guide", version: "1" };
-    if (cmd === "save_folder_file") {
-      if ((args as { path: string }).path === "Trips/Italy/Guide.md")
-        throw Error("Already exists");
-      return { version: "created" };
-    }
+      return (args as { read: boolean }).read
+        ? { content: "# Guide", version: "1" }
+        : { entries: [{ path: "Trips/Italy/Guide 2.md", directory: false }] };
+    if (cmd === "save_folder_file") return { version: "created" };
   });
   render(<App />);
   await screen.findByText("Guide");
   const send = async (payload: string) => act(async () => menu({ payload }));
-  const create = async (name: string) => {
-    fireEvent.change(screen.getByLabelText("Filename"), {
-      target: { value: name },
-    });
-    await act(async () => fireEvent.click(screen.getByText("Create")));
-  };
+  const type = (value: string) =>
+    fireEvent.change(screen.getByLabelText("Markdown source"), { target: { value } });
   await send("new");
-  expect(screen.getByText(loose.path)).toBeTruthy();
-  await create("../outside.md");
-  expect(invoke).not.toHaveBeenCalledWith(
-    "save_folder_file",
-    expect.anything(),
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByLabelText("Document text")),
   );
-  await create("Guide.md");
-  expect(screen.getByRole("alert").textContent).toContain("Already exists");
-  expect(screen.getByText("Guide")).toBeTruthy();
-  await create("Day one");
+  expect(screen.getByTitle(loose.path)).toBeTruthy();
+  await send("source");
+  type("../outside.md");
+  expect(screen.getByTitle(`${loose.path}/outside.md`)).toBeTruthy();
+  const content = "\n## Day: one?\n\nSome text";
+  type(content);
+  expect(screen.getByTitle(`${loose.path}/Day one.md`)).toBeTruthy();
+  expect(invoke).not.toHaveBeenCalledWith("save_folder_file", expect.anything());
+  await send("save");
   const path = "Trips/Italy/Day one.md";
   expect(invoke).toHaveBeenCalledWith("save_folder_file", {
     id: root.id,
     path,
-    content: "",
+    content,
     version: null,
   });
   expect(screen.getByTitle(`${root.path}/${path}`)).toBeTruthy();
-  fireEvent.click(screen.getByText("Source"));
-  fireEvent.change(screen.getByLabelText("Markdown source"), {
-    target: { value: "Plan" },
-  });
+  type("Plan");
   await send("new");
-  await create("Day two");
+  await send("source");
+  type("# Guide");
+  await send("save");
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: root.id,
+    path: "Trips/Italy/Guide 3.md",
+    content: "# Guide",
+    version: null,
+  });
   expect(confirm).not.toHaveBeenCalled();
   await send("sidebar");
   fireEvent.click(recentDocuments().getByTitle(`${root.path}/${path}`));
@@ -5613,7 +5622,8 @@ test("New creates siblings in the connected location even for a Finder-opened fi
     version: "created",
   });
   await send("new-csv");
-  await create("Costs");
+  fireEvent.change(screen.getByLabelText("Filename"), { target: { value: "Costs" } });
+  await act(async () => fireEvent.click(screen.getByText("Create")));
   expect(invoke).toHaveBeenCalledWith("save_folder_file", {
     id: root.id,
     path: "Trips/Italy/Costs.csv",
@@ -5876,7 +5886,7 @@ test("Find searches the live draft across marks, wraps in both directions and ke
   const input = screen.getByRole("textbox", { name: "Find in document" });
   expect(document.activeElement).toBe(input);
   expect(input.closest("header")?.querySelector("strong")?.textContent).toBe(
-    "Untitled",
+    "Heading.md",
   );
   expect(screen.queryByRole("button", { name: "Source" })).toBeNull();
   fireEvent.change(input, { target: { value: "hello world" } });
@@ -6241,27 +6251,24 @@ test("locations coexist, search independently and survive restart without replac
   expect(popup.getByText("Partial results")).toBeTruthy();
   await act(async () => fireEvent.click(match));
   expect(confirm).not.toHaveBeenCalled();
-  fireEvent.click(recentDocuments().getByTitle("Switch to Untitled"));
+  fireEvent.click(recentDocuments().getByTitle("Switch to keep me.md"));
   await screen.findByDisplayValue("keep me");
   expect(localStorage.workspace).not.toContain("keep me");
   view.unmount();
   render(<App />);
   await screen.findByText("File 2");
-  fireEvent.click(screen.getByText("Other locations"));
   fireEvent.click(await screen.findByTitle("/project1"));
   await screen.findByText("File 1");
-  fireEvent.click(screen.getByText("Other locations"));
   fireEvent.click(await screen.findByTitle("/project2"));
   await screen.findByText("File 2");
   vi.mocked(confirm).mockResolvedValueOnce(true);
   expect(screen.queryByLabelText("Disconnect project1")).toBeNull();
-  fireEvent.click(screen.getByText("Other locations"));
   fireEvent.click(
     await screen.findByLabelText("Location settings for project1"),
   );
   fireEvent.click(screen.getByLabelText("Disconnect project1"));
   await waitFor(() => expect(screen.queryByText("project1")).toBeNull());
-  expect(screen.queryByText("Other locations")).toBeNull();
+  expect(screen.queryByLabelText("Location settings for project1")).toBeNull();
   expect(screen.getByText("File 2")).toBeTruthy();
 });
 
@@ -6412,7 +6419,7 @@ test("Command hints match visible rows, skip collapsed children and respect dirt
   expect(screen.queryByLabelText("Locations")).toBeNull();
 });
 
-test("desktop drops open files, add locations and temporarily fold the other roots", async () => {
+test("desktop drops keep all locations visible and in order when switching documents", async () => {
   const one = { id: "one", path: "/one" };
   const two = { id: "two", path: "/two" };
   const loose = { root: { id: "loose", path: "/one" }, path: "a.md" };
@@ -6442,14 +6449,12 @@ test("desktop drops open files, add locations and temporarily fold the other roo
   await screen.findByText("Reading a.md");
   expect(tree.queryByText("Open file…")).toBeNull();
   expect(tree.getByLabelText("Collapse one")).toBeTruthy();
-  expect(tree.queryByTitle("/two")).toBeNull();
-  fireEvent.click(tree.getByText("Other locations"));
+  const roots = tree.getAllByLabelText(/^Location settings for /);
+  expect(roots).toHaveLength(2);
   fireEvent.click(await tree.findByTitle("/two/b.md"));
   await screen.findByText("Reading b.md");
-  expect(tree.getByText("Other locations").closest("details")!.open).toBe(
-    false,
-  );
-  expect(tree.queryByTitle("/one")).toBeNull();
+  expect(tree.getAllByLabelText(/^Location settings for /)).toEqual(roots);
+  expect(tree.getByLabelText("Collapse one")).toBeTruthy();
   expect(tree.getByLabelText("Collapse two")).toBeTruthy();
   fireEvent.click(screen.getByText("Source"));
   fireEvent.change(screen.getByLabelText("Markdown source"), {
@@ -6510,7 +6515,6 @@ test("a sidebar move keeps the dirty draft, pin and next save on the new path", 
     .querySelector<HTMLElement>('[title="/one/a.md"]')!;
   const destination = within(tree).getByTitle("/one/docs/guide");
   const row = destination.parentElement!;
-  fireEvent.click(within(tree).getByText("Other locations"));
   const hit = vi.fn(() => within(tree).getByTitle("/two"));
   document.elementFromPoint = hit;
   tree.setPointerCapture = vi.fn();
@@ -6658,7 +6662,6 @@ test("sidebar disclosures survive navigation, hiding, parent collapse and restar
   expect(guides.querySelectorAll("svg")).toHaveLength(1);
   fireEvent.click(page);
   await screen.findByText("Reading guides/a.md");
-  fireEvent.click(tree().getByText("Other locations"));
   fireEvent.click(tree().getByTitle("/two"));
   fireEvent.click(await tree().findByTitle("/two/guides"));
   const send = async (payload: string) => act(async () => menu({ payload }));
@@ -6668,8 +6671,8 @@ test("sidebar disclosures survive navigation, hiding, parent collapse and restar
   fireEvent.click(tree().getByLabelText("Collapse two"));
   await act(async () => fireEvent.click(tree().getByTitle("/one/guides/a.md")));
   await send("new");
-  expect(screen.getByRole("dialog").textContent).toContain("/one/guides");
-  fireEvent.click(screen.getByText("Cancel"));
+  expect(within(screen.getByLabelText("Document path")).getByTitle("/one/guides")).toBeTruthy();
+  await send("close-tab");
   fireEvent.click(tree().getByTitle("/one/guides"));
   fireEvent.click(tree().getByTitle("/one/guides/b.md"));
   await screen.findByText("Reading guides/b.md");
@@ -6695,7 +6698,6 @@ test("sidebar disclosures survive navigation, hiding, parent collapse and restar
     name: "a.md",
     description: "/one/guides/a.md",
   });
-  fireEvent.click(tree().getByText("Other locations"));
   expect(tree().getByLabelText("Expand two")).toBeTruthy();
   for (const group of ["Pinned", "Recent"])
     expect(tree().getByText(group).closest("details")!.open).toBe(false);
@@ -7153,8 +7155,8 @@ test("books survive navigation and restart, resume a subsection and fall back wh
   expect(confirm).not.toHaveBeenCalled();
   await screen.findByText("Reading manual/appendix/index.md");
   expect(screen.getByLabelText("Documentation")).toBeTruthy();
-  act(() => menu({ payload: "new" }));
-  fireEvent.click(await screen.findByText("Create"));
+  await act(async () => menu({ payload: "new" }));
+  await act(async () => menu({ payload: "save" }));
   await screen.findByTitle("/project/manual/appendix/Untitled.md");
   appendix = false;
   fireEvent.click(

@@ -29,6 +29,7 @@ import {
   X,
 } from "lucide-react";
 import { FileImageLoader } from "@beepky/ui/rich-editor";
+import { splitMarkdownFrontmatter } from "@beepky/ui/editor-markdown";
 import { isCsv } from "@beepky/ui/csv";
 import { AskAgent } from "./AskAgent";
 import { attachNotes } from "./Sticky";
@@ -101,6 +102,7 @@ type Tab = {
   temporary: string;
   view: React.RefObject<DocumentView>;
   file?: Document;
+  folder?: Target;
   template?: { name: string; content: string };
   origin?: { beside: Target; name?: string };
   draft: string;
@@ -115,8 +117,25 @@ function newTab(file?: Document, template?: Tab["template"]): Tab {
     draft: file?.content ?? template?.content ?? "",
   };
 }
-const tabName = ({ file, origin, template }: Tab) =>
-  file ? basename(file.path) : (origin?.name ?? template?.name ?? "Untitled");
+function draftName(draft: string) {
+  const { body } = splitMarkdownFrontmatter(draft);
+  // Leave room for a numbered suffix and extension even with four-byte characters.
+  const stem = body.trimStart().slice(0, 256).split(/[\r\n]/, 1)[0]
+    .replace(/^#{1,6}(?:\s+|$)/, "")
+    .replace(/\s+#+\s*$/, "")
+    .replace(/[<>:"/\\|?*\p{Cc}\p{Cf}\s]+/gu, " ")
+    .replace(/^[. ]+|[. ]+$/g, "")
+    .replace(/\.(md|markdown)$/i, "")
+    .match(/^.{1,60}/u)?.[0].trimEnd();
+  if (!stem) return "Untitled";
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)
+    ? `_${stem}.md`
+    : `${stem}.md`;
+}
+const tabName = ({ file, origin, template, draft }: Tab) =>
+  file
+    ? basename(file.path)
+    : (origin?.name ?? template?.name ?? draftName(draft));
 const edited = ({ file, origin, template, draft }: Tab) =>
   !!origin?.name || (file?.content ?? template?.content ?? "") !== draft;
 
@@ -299,7 +318,7 @@ export function App() {
   const [index, setIndex] = useState(0);
   const [session, setSession] = useState(0);
   const tab = tabs[index];
-  const { file, temporary, template, draft, origin } = tab;
+  const { file, temporary, draft, origin } = tab;
   function patchTab(patch: Partial<Tab>) {
     setTabs((all) =>
       all.map((item) =>
@@ -319,7 +338,7 @@ export function App() {
   const incoming = useRef<(IncomingItem | { copy: Target; folder: Target })[]>(
     [],
   );
-  const [creating, setCreating] = useState<Target & { csv: boolean }>();
+  const [creating, setCreating] = useState<Target>();
   const [saving, setSaving] = useState(false);
   const dirty = edited(tab);
   const unsaved = new Set(
@@ -372,7 +391,12 @@ export function App() {
     });
   }, [workspace.captureShortcut]);
 
-  const beside = file ?? origin?.beside;
+  const saveName = name === "Untitled" ? "Untitled.md" : name;
+  const draftFolder = tab.folder && locations.some((root) => root.id === tab.folder?.root.id)
+    ? tab.folder
+    : undefined;
+  const draftTarget = draftFolder && inFolder(saveName, draftFolder);
+  const beside = file ?? draftTarget ?? origin?.beside;
   const connected = connectedFile(locations, beside);
   const destination =
     selectedFolder ??
@@ -386,7 +410,8 @@ export function App() {
       ...connected,
       bookPath: file.root.id === connected.root.id ? file.bookPath : undefined,
     };
-  const location = locations.find((root) => root.id === projectFile?.root.id);
+  const breadcrumb = projectFile ?? draftTarget;
+  const location = locations.find((root) => root.id === breadcrumb?.root.id);
   const writing = writingStyle(workspace, location?.path, current);
 
   const id = projectFile?.root.id;
@@ -633,6 +658,7 @@ export function App() {
   const offerTrust = useEffectEvent(() => {
     if (git?.root) asked.current.add(git.root.id);
     if (
+      projectFile &&
       location &&
       repositories.get(location.id) === false &&
       !asked.current.has(location.id) &&
@@ -880,14 +906,7 @@ export function App() {
       if (target.find) setFindRequest({ query: target.find });
       if (anchor) setJump({ anchor });
     };
-    if (
-      sidebar &&
-      (viewport < 760 ||
-        (locations.length > 1 &&
-          (id !== root.id ||
-            document.querySelector(".md-other-locations[open]"))))
-    )
-      await transitionLocations(display);
+    if (sidebar && viewport < 760) await transitionLocations(display);
     else display();
   }
 
@@ -965,12 +984,24 @@ export function App() {
       throw Error("Accept or discard the assistant changes before saving.");
     if (file && !as && !dirty) return;
     let target: (Target & { version?: string }) | null = file ?? null;
-    if (!file || as) {
+    if (draftFolder && draftTarget && !as) {
+      const { root, path } = draftFolder;
+      const { entries } = await desktopLibrary.list(root.id, path, false, false);
+      const taken = new Set(
+        entries.map(({ path }) => fullPath({ root, path }).toLowerCase()),
+      );
+      for (const item of tabs)
+        if (item.file) taken.add(fullPath(item.file).toLowerCase());
+      target = draftTarget;
+      const stem = saveName.slice(0, -3);
+      for (let n = 2; taken.has(fullPath(target).toLowerCase()); n++)
+        target = inFolder(`${stem} ${n}.md`, draftFolder);
+    } else if (!file || as) {
       const hint = selectedFolder ? inFolder(name, selectedFolder) : beside;
       target = await invoke<(Target & { version?: string }) | null>(
         "save_destination",
         {
-          name: file || template || origin?.name ? name : "Untitled.md",
+          name: saveName,
           location: hint?.root.id ?? destination?.root.id ?? null,
           beside: hint?.path,
         },
@@ -1023,6 +1054,7 @@ export function App() {
         bookPath: target === file ? file.bookPath : undefined,
       },
       placeholder: false,
+      folder: undefined,
       origin: undefined,
       template: undefined,
     });
@@ -1176,13 +1208,15 @@ export function App() {
 
   function newDocument(csv = false) {
     if (pending.current) return;
-    if (destination) {
+    if (csv && destination) {
       setError("");
-      setCreating({ ...destination, csv });
+      setCreating(destination);
       return;
     }
     void run(async () => {
-      if (await canLeave([])) startDraft(csv);
+      if (!(await canLeave([]))) return;
+      if (destination) addTab({ ...newTab(), folder: destination });
+      else startDraft(csv);
     });
   }
 
@@ -1605,7 +1639,7 @@ export function App() {
                 );
               })
               .reverse()}
-            activeLocation={id}
+            activeLocation={breadcrumb?.root.id}
             appUpdate={updateButton}
             locationRevisions={locationRevisions}
             teams={teams}
@@ -1674,7 +1708,7 @@ export function App() {
               newCsv={newCsv}
               title={current}
               breadcrumbs={
-                !file && !dirty && !newCsv ? (
+                !file && !draftTarget && !dirty && !newCsv ? (
                   <strong data-tauri-drag-region>
                     <img
                       className="md-keycap"
@@ -1686,10 +1720,10 @@ export function App() {
                     {name}
                   </strong>
                 ) : (
-                  projectFile &&
+                  breadcrumb &&
                   location && (
                     <Breadcrumbs
-                      target={projectFile}
+                      target={breadcrumb}
                       icon={locationIcon(location, workspace.books, book)}
                       reveal={(folder) => {
                         setReveal(folder);
@@ -1896,36 +1930,31 @@ export function App() {
                 new FormData(event.currentTarget).get("filename"),
               ).trim();
               void run(async () => {
-                const { csv } = creating;
-                const name = input.includes(".")
-                  ? input
-                  : input + (csv ? ".csv" : ".md");
+                const name = input.includes(".") ? input : `${input}.csv`;
                 if (
                   name.startsWith(".") ||
                   /[/\\:\p{Cc}]/u.test(name) ||
-                  !(csv ? isCsv(name) : /\.(md|markdown|mdx)$/i.test(name))
+                  !isCsv(name)
                 )
                   throw Error(
-                    `Enter a filename ending in ${csv ? ".csv" : ".md, .markdown or .mdx"} without folders.`,
+                    "Enter a filename ending in .csv without folders.",
                   );
                 await createDocument(
                   inFolder(name, creating),
-                  csv ? blankCsv.content : "",
+                  blankCsv.content,
                 );
                 setCreating(undefined);
               });
             }}
           >
-            <h2 id="create-heading">
-              {creating.csv ? "New CSV" : "New document"}
-            </h2>
+            <h2 id="create-heading">New CSV</h2>
             <p>{creating.path ? fullPath(creating) : creating.root.path}</p>
             <label>
               Filename
               <input
                 name="filename"
                 required
-                defaultValue={creating.csv ? blankCsv.name : "Untitled.md"}
+                defaultValue={blankCsv.name}
                 onFocus={(event) => event.currentTarget.select()}
                 spellCheck={false}
                 disabled={busy}

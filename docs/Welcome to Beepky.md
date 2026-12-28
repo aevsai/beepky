@@ -49,7 +49,7 @@ A **location** is a folder you can browse and search in Beepky. Your files stay 
 
 1. Choose **Show locations** in the top left.
 2. Choose **Add location…** and pick a folder. On Mac, you can also pick a folder in iCloud Drive or Google Drive in Finder. Use **+** beside **Locations** to add another.
-3. Open a file from the sidebar, or use **Search locations** to find a phrase across your notes.
+3. Choose **New document** to write beside the open file. Your first line becomes the filename when you save.
 
 ## 🌿 Review changes with Git
 

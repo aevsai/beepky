@@ -73,6 +73,8 @@ Run `pnpm dev:editor:preview` instead of `pnpm dev` for a separate app with its 
 
 Run `pnpm build:editor` on the target OS. Unsigned builds go in `target/release/bundle/`: `macos/*.app`, `nsis/*-setup.exe` or `deb/*.deb`. The [release script](apps/editor/RELEASE.md) builds all three on an Apple silicon Mac with Docker Desktop. Only macOS builds are signed and notarized.
 
+**New document** (⌘N) opens a blank draft. The first line sets the filename when you save.
+
 On macOS, use **Add location…** for local folders or synced folders in Finder, including iCloud Drive and Google Drive. Quick Look requires macOS. Windows supports local drive folders and saved-file MCP access, but not live draft sharing, junctions or other reparse points.
 
 ```sh

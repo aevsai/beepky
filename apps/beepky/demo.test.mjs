@@ -332,11 +332,10 @@ test("the homepage edits local documents, protects external changes and shares o
     window.showDirectoryPicker = async () => root;
   });
   await button('Add location').click();
-  const others = nav.locator('.md-other-locations');
-  await others.getByRole('button', { name: 'Expand Notes' }).click();
+  await row('Expand Notes').click();
   await row('Résumé.md').nth(1).waitFor();
-  assert.equal(await row('Résumé.md').first().getAttribute('aria-current'), 'page');
-  assert.equal(await row('Résumé.md').nth(1).getAttribute('aria-current'), null);
+  assert.equal(await nav.getByTitle('Private folder/Notes/Résumé.md').getAttribute('aria-current'), 'page');
+  assert.equal(await nav.getByTitle('Second/Notes/Résumé.md').getAttribute('aria-current'), null);
   assert.equal(await source.inputValue(), '# Saved');
   await row('Location settings for Second').click();
   await button('Disconnect Second').click();
@@ -643,7 +642,8 @@ test('page icons follow saved Markdown through the sidebar, pins, recent files a
   await button('Trip').click();
   await button('File actions').click();
   await button('Pin document').click();
-  await nav.locator('.md-page-icon').nth(1).waitFor();
+  const tripIcons = nav.getByTitle('Travel/Trip.md', { exact: true }).locator('.md-page-icon');
+  await tripIcons.nth(1).waitFor();
   await button('Change page icon').click();
   await page.getByLabel('Choose image').setInputFiles('public/beepky.png');
   await button('Change page icon').locator('img').evaluate(img => img.decode());
@@ -655,7 +655,7 @@ test('page icons follow saved Markdown through the sidebar, pins, recent files a
   await button('Save').click();
   await page.getByText('Saved to disk').waitFor();
   assert.equal(await page.evaluate(() => window.savedText()), '---\ntitle: Trip # keep\n---\n\n# Trip\n\n[Route](https://example.org)\n');
-  assert.equal(await nav.locator('.md-page-icon').count(), 0);
+  assert.equal(await tripIcons.count(), 0);
 });
 
 test("the about page shows features, one editor screenshot, downloads and guides", async (t) => {
