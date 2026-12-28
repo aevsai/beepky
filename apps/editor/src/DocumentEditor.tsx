@@ -30,6 +30,8 @@ import {
   FileSliders,
   Folder,
   ListTree,
+  Maximize2,
+  Minimize2,
   Pin,
   PinOff,
   RotateCw,
@@ -352,9 +354,10 @@ export function DocumentEditor({
   session,
   navigation,
   ...props
-}: React.ComponentProps<typeof DocumentSession> & {
+}: Omit<React.ComponentProps<typeof DocumentSession>, "zen" | "toggleZen"> & {
   session?: string | number;
 }) {
+  const [zen, setZen] = useState(false);
   const [rail] = useState(() => {
     if (session === undefined || typeof document === "undefined") return;
     const node = document.createElement("div");
@@ -374,6 +377,8 @@ export function DocumentEditor({
       <DocumentSession
         key={session}
         {...props}
+        zen={zen}
+        toggleZen={() => setZen(!zen)}
         navigation={
           rail && navigation ? (
             <div ref={attach} style={{ display: "contents" }} />
@@ -414,6 +419,8 @@ function DocumentSession({
   review,
   breadcrumbs,
   navigation,
+  zen,
+  toggleZen,
   compact = false,
   view,
   position,
@@ -442,6 +449,8 @@ function DocumentSession({
   review?: Review;
   breadcrumbs?: ReactNode | ((menuId: string) => ReactNode);
   navigation?: ReactNode;
+  zen: boolean;
+  toggleZen: () => void;
   compact?: boolean;
   view?: React.RefObject<DocumentView>;
   position?: { key: string; top: number; save: (top: number) => void };
@@ -490,7 +499,9 @@ function DocumentSession({
   const metadataOpen = inspector === "metadata" && !review;
   const showMetadataButton =
     !compact && !csv && splitMarkdownFrontmatter(value).body !== value;
-  const visible = !metadataOpen && (outlinePreference?.visible ?? localOutline);
+  const canToggleOutline = !!contents && !zen && !(writing && focus);
+  const visible =
+    !zen && !metadataOpen && (outlinePreference?.visible ?? localOutline);
   function toggleOutline() {
     if (metadataOpen) setInspector(undefined);
     setVisible(!visible);
@@ -669,11 +680,10 @@ function DocumentSession({
   useMenuCommands({
     "export-pdf": !review && !exporting && exportPdf,
     source: !mdx && [source ? "Return to Editor" : "Show Source", toggleSource],
-    outline: !!contents &&
-      !(writing && focus) && [
-        visible ? "Hide Outline" : "Show Outline",
-        toggleOutline,
-      ],
+    outline: canToggleOutline && [
+      visible ? "Hide Outline" : "Show Outline",
+      toggleOutline,
+    ],
     focus: writing &&
       actions?.toggleFocus && [
         focus ? "Exit Writing Focus" : "Enter Writing Focus",
@@ -695,7 +705,7 @@ function DocumentSession({
     ],
   });
   const menuSearch = compact || actions?.narrow;
-  const outlineButton = contents && !(writing && focus) && (
+  const outlineButton = canToggleOutline && (
     <button
       aria-label={visible ? "Hide outline" : "Show outline"}
       aria-expanded={visible}
@@ -823,6 +833,13 @@ function DocumentSession({
                 </button>
               )}
               {compact && outlineButton}
+              {!compact && !review && (
+                <button aria-keyshortcuts="Shift+Escape" onClick={toggleZen}>
+                  {zen ? <Minimize2 /> : <Maximize2 />}
+                  <span>{zen ? "Exit zen mode" : "Enter zen mode"}</span>
+                  <kbd aria-hidden="true">⇧Esc</kbd>
+                </button>
+              )}
               {menuSearch && (
                 <>
                   {findButton}
@@ -1084,23 +1101,19 @@ function DocumentSession({
               </OutlineSlot.Provider>
             </div>
           )}
-          {navigation}
-          {!compact &&
-            !metadataOpen &&
-            !visible &&
-            contents &&
-            !(writing && focus) && (
-              <button
-                className="md-outline-restore"
-                aria-label="Expand page outline"
-                aria-controls={outlineId}
-                aria-expanded={false}
-                title="Expand page outline"
-                onClick={() => setVisible(true)}
-              >
-                <ListTree />
-              </button>
-            )}
+          {!zen && navigation}
+          {!compact && !metadataOpen && !visible && canToggleOutline && (
+            <button
+              className="md-outline-restore"
+              aria-label="Expand page outline"
+              aria-controls={outlineId}
+              aria-expanded={false}
+              title="Expand page outline"
+              onClick={() => setVisible(true)}
+            >
+              <ListTree />
+            </button>
+          )}
           <div
             id={outlineId}
             ref={setOutline}

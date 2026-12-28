@@ -7299,6 +7299,26 @@ test("four Markdown siblings select the book and show titled navigation beside t
   expect(iconReads()).toBe(before);
   fireEvent.click(screen.getByText("Source"));
   const draft = screen.getByLabelText("Markdown source") as HTMLTextAreaElement;
+  fireEvent.change(draft, { target: { value: "# Chapter\n\n## Section" } });
+  const outline = () =>
+    screen.queryByRole("navigation", { name: "Table of contents" });
+  const zen = { key: "Escape", shiftKey: true };
+  expect(outline()).toBeTruthy();
+  fireEvent.keyDown(draft, zen);
+  expect(screen.queryByLabelText("Documentation")).toBeNull();
+  expect(outline()).toBeNull();
+  expect(screen.getByLabelText("Locations")).toBeTruthy();
+  fireEvent.keyDown(draft, { ...zen, repeat: true });
+  fireEvent.keyDown(draft, { key: "Escape" });
+  expect(outline()).toBeNull();
+  fireEvent.keyDown(draft, zen);
+  expect(navigation().getByText("Appendix")).toBe(appendix);
+  expect(outline()).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Hide outline"));
+  fireEvent.keyDown(draft, zen);
+  expect(screen.queryByLabelText("Expand page outline")).toBeNull();
+  fireEvent.click(screen.getByText("Exit zen mode"));
+  expect(screen.getByLabelText("Expand page outline")).toBeTruthy();
   fireEvent.change(draft, { target: { value: "unsaved" } });
   await act(async () =>
     fireEvent.click(navigation().getByText("Introduction")),

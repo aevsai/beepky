@@ -165,12 +165,15 @@ function navigationShortcuts(
     refresh();
   }
   function down(event: KeyboardEvent) {
+    const zen =
+      event.key === "Escape" && event.shiftKey && !event.metaKey && !event.ctrlKey;
     if (
       event.defaultPrevented ||
       event.isComposing ||
       event.altKey ||
       (event.ctrlKey && event.metaKey) ||
-      !(event.metaKey || event.key === "Meta" || (!mobile && event.ctrlKey)) ||
+      !(zen || event.metaKey || event.key === "Meta" ||
+        (!mobile && event.ctrlKey)) ||
       blocked()
     )
       return hide();
@@ -201,8 +204,10 @@ function navigationShortcuts(
       button = (hints.isConnected ? numbered : navigationRows(scope()))[
         Number(digit) - 1
       ];
-    } else if (letter === "e" || (mobile && /^[a-z,]$/.test(letter))) {
-      const chord = `${event.shiftKey ? "Shift+" : ""}Meta+${letter.toUpperCase()}`;
+    } else if (zen || letter === "e" || (mobile && /^[a-z,]$/.test(letter))) {
+      const chord = zen
+        ? "Shift+Escape"
+        : `${event.shiftKey ? "Shift+" : ""}Meta+${letter.toUpperCase()}`;
       button = scope().querySelector<HTMLButtonElement>(
         `button[aria-keyshortcuts~="${chord}"]`,
       );
