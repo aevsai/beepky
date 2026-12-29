@@ -53,6 +53,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       window.pdfName = document.title;
     };
     let firstShare = true;
+    let moveFolder = "Section 1";
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => 1,
       async invoke(cmd, args) {
@@ -84,6 +85,12 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           };
         if (cmd === "read_image")
           return '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#458eaa"/></svg>';
+        if (cmd === "move_folder_file") {
+          if (args.id !== "other" || args.path !== `${moveFolder}/Move.md`)
+            throw Error("Unexpected drag source");
+          moveFolder = args.folder;
+          return;
+        }
         if (cmd === "folder_files") {
           if (args.read)
             return { content: "# Intro\n\n![Shore](shore.svg)", version: "1" };
@@ -99,7 +106,11 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
               ? "Installing the editor on a new computer for the first time"
               : undefined,
           }));
-          if (args.id === "other" && depth < 8)
+          if (args.id === "other" && !depth)
+            entries.push({ path: "Archive", directory: true });
+          if (args.id === "other" && args.path === moveFolder)
+            entries.push({ path: `${prefix}Move.md`, title: "A page to move" });
+          if (args.id === "other" && depth < 8 && args.path !== "Archive")
             entries.unshift({
               path: `${prefix}Section ${depth + 1}`,
               directory: true,
@@ -277,7 +288,21 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         return button.ariaExpanded === "true" && style.backgroundColor === expected;
       }), "The open toggle uses the sidebar selection color");
       const width = await list.evaluate((el) => el.clientWidth);
-      for (let depth = 1; depth <= 8; depth++)
+      await button("Expand Section 1").click();
+      await button("Expand Archive").click();
+      const row = (path) => list.getByTitle(`/other/${path}`, { exact: true });
+      for (const [from, to] of [["Section 1", "Archive"], ["Archive", "Section 1"]]) {
+        const source = row(`${from}/Move.md`);
+        assert.equal(await source.innerText(), from === "Archive" ? "A page to move" : "Move.md");
+        const destination = from === "Archive" ? row(`${to}/Intro.md`) : row(to);
+        await source.locator("span").dragTo(destination);
+        await row(`${to}/Move.md`).waitFor();
+        assert.equal(await source.count(), 0);
+        await button("View options").click();
+        await button("Documentation view").click();
+      }
+      await button("Collapse Archive").click();
+      for (let depth = 2; depth <= 8; depth++)
         await button(`Expand Section ${depth}`).click();
       await list.locator('[title$="/Section 8/Intro.md"]').waitFor();
       assert.ok(
@@ -356,6 +381,16 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         return getComputedStyle(row).backgroundColor !== transparent &&
           [...row.children].every((button) => getComputedStyle(button).backgroundColor === transparent);
       }), "Book navigation highlights the whole folder row once");
+      const pages = page.getByRole("navigation", { name: "Documentation" });
+      await pages.getByTitle("/other/Reference.md").dragTo(pages.getByTitle("/other/Examples.md"));
+      assert.equal(await pages.getByLabel("Sort book pages").inputValue(), "manual");
+      assert.deepEqual(await pages.locator(":scope > .md-branch > button").allTextContents(),
+        ["Reference", "Examples", "Installing the editor on a new computer for the first time", "Intro"]);
+      await pages.getByLabel("Expand Section 1", { exact: true }).click();
+      await pages.getByTitle("/other/Section 1/Move.md").dragTo(pages.getByTitle("/other/Archive", { exact: true }));
+      await row("Archive/Move.md").waitFor();
+      await button("Hide locations").click();
+      await list.waitFor({ state: "detached" });
       const image = page.getByAltText("Shore");
       await image.hover();
       await button("Polaroid frame for Shore").click();

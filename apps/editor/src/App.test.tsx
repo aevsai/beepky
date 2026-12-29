@@ -7400,6 +7400,67 @@ test("sidebar location drops reorder whole trees without moving files or opening
   expect(saved()).toEqual([one, two, three]);
 });
 
+test("dragging a folder reorders siblings or moves its entire open subtree", async () => {
+  const root = { id: "one", path: "/one" };
+  const file = { root, path: "guide/Intro.md" };
+  const other = { id: "two", path: "/two" };
+  localStorage.setItem("workspace", JSON.stringify({
+    docs: true, sidebar: true, locations: [root, other], pins: [file],
+    sidebarOrder: { "one/guide": ["Intro.md", "more"] },
+    pageStyles: { "/one/guide/Intro.md": { size: "Large" } },
+  }));
+  let guide = "guide";
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [file];
+    if (cmd === "git_repositories") return [];
+    if (cmd === "move_folder_file") guide = "archive/guide";
+    if (cmd !== "folder_files") return;
+    const { id, path, read } = args as { id: string; path: string; read: boolean };
+    if (read) return { content: "# Intro", version: "1" };
+    const entries = ["archive", guide, `${guide}/more`, `${guide}/Intro.md`]
+      .filter((name) => id === root.id && name.split("/").slice(0, -1).join("/") === path)
+      .map((path) => ({ path, directory: !path.endsWith(".md") }));
+    return { entries };
+  });
+  render(<App />);
+  await screen.findByText("Intro", { selector: "h1" });
+  const tree = screen.getByLabelText("Locations");
+  const row = (path: string) => within(tree).getByTitle(path);
+  const source = row("/one/guide");
+  const archive = row("/one/archive");
+  tree.setPointerCapture = vi.fn();
+  async function drag(from: HTMLElement, to: HTMLElement, y = 116, shiftKey = false) {
+    document.elementFromPoint = () => to;
+    const down = { pointerId: 1, clientX: 20, clientY: 40, button: 0, shiftKey };
+    fireEvent.pointerDown(from, down);
+    fireEvent.pointerMove(tree, { ...down, clientY: y });
+    await act(async () => fireEvent.pointerUp(tree, { ...down, clientY: y }));
+  }
+  archive.parentElement!.getBoundingClientRect = () => new DOMRect(0, 100, 200, 32);
+  await drag(source, archive, 102);
+  expect(JSON.parse(localStorage.workspace).sidebarOrder["one/"]).toEqual(["guide", "archive"]);
+  fireEvent.keyDown(source, { altKey: true, key: "ArrowDown" });
+  expect(JSON.parse(localStorage.workspace).sidebarOrder["one/"]).toEqual(["archive", "guide"]);
+  await drag(source, row("/one/guide/more"));
+  await drag(source, row("/two"));
+  expect(invoke).not.toHaveBeenCalledWith("move_folder_file", expect.anything());
+  await drag(source, archive);
+  expect(invoke).toHaveBeenCalledWith("move_folder_file", {
+    id: "one", path: "guide", folder: "archive", directory: true,
+  });
+  const path = "archive/guide/Intro.md";
+  expect(JSON.parse(localStorage.workspace)).toMatchObject({
+    pins: [{ path }], openDocuments: [{ path }],
+    sidebarOrder: { "one/archive/guide": ["Intro.md", "more"] },
+    pageStyles: { [`/one/${path}`]: { size: "Large" } },
+  });
+  await drag(within(tree).getAllByTitle(`/one/${path}`)[0], row("/two"), 116, true);
+  expect(invoke).toHaveBeenCalledWith("move_folder_file", {
+    id: "one", path, folder: "", destinationId: "two",
+  });
+  expect(JSON.parse(localStorage.workspace).activeDocument).toBe("/two/Intro.md");
+});
+
 test("a sidebar move keeps the dirty draft, pin and next save on the new path", async () => {
   const root = { id: "one", path: "/one" };
   const file = { root, path: "a.md" };

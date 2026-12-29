@@ -6,7 +6,7 @@ import {
 } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { basename, fullPath, rootName, type Location, type Target } from "./Workspace";
+import { basename, fullPath, rootName, withinPath, type Location, type Target } from "./Workspace";
 
 export type DropPoint = { x: number; y: number };
 
@@ -19,11 +19,10 @@ export function inFolder(path: string, folder: Target): Target {
 }
 
 function folderRow(hit: Element | null) {
-  return (
-    hit?.closest<HTMLElement>(".md-locations [data-folder]") ??
-    hit
-      ?.closest(".md-locations .md-location-card")
-      ?.querySelector<HTMLElement>("[data-folder]")
+  // An expanded folder owns its contents, including the gaps between rows.
+  const tree = hit?.closest(".md-tree-node, .md-docs nav");
+  return tree?.querySelector<HTMLElement>(
+    ":scope > [data-folder], :scope > .md-location-card > [data-folder]",
   );
 }
 
@@ -36,10 +35,31 @@ function nativePoint({ x, y }: DropPoint) {
   return { x: x / scale, y: y / scale };
 }
 
+function entrySlot(entry: HTMLElement, hit: Element | null, y: number) {
+  const parent = entry.parentElement;
+  if (!parent) return;
+  let node = hit?.closest<HTMLElement>("[data-entry]");
+  if (hit === parent) {
+    const rows = parent.querySelectorAll<HTMLElement>(":scope > [data-entry]");
+    node = Array.from(rows).find((row) => row.getBoundingClientRect().bottom >= y) ?? rows[rows.length - 1];
+  }
+  if (!node || node === entry || node.parentElement !== parent) return;
+  const folder = node.querySelector<HTMLElement>(":scope > .md-folder");
+  if (folder && hit !== parent && !folder.contains(hit)) return;
+  const { top, height } = (folder ?? node).getBoundingClientRect();
+  const fraction = height ? (y - top) / height : 0.5;
+  const down = !!(entry.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+  // Reserve the middle of a desktop folder for a real move, not a sort.
+  if (folder && fraction > 0.25 && fraction < 0.75) return;
+  const after = fraction > (down ? 1 / 3 : 2 / 3);
+  return { node, after };
+}
+
 export function useSidebarDrops(
   locations: Location[],
   reorder: (locations: Location[]) => void,
-  move?: (file: Target, folder: Target) => void,
+  arrange?: (key: string, names: string[], inBook: boolean) => void,
+  move?: (file: Target, folder: Target, directory: boolean, copy: boolean) => void,
 ) {
   const dropped = useRef<
     { point: DropPoint; folder?: Target; remaining: number }[]
@@ -49,16 +69,22 @@ export function useSidebarDrops(
     start: DropPoint;
     pointer: number;
     sidebar: HTMLElement;
+    entry?: HTMLElement;
+    shift: boolean;
     ghost?: HTMLElement;
   }>(undefined);
   const target = useEffectEvent((row?: HTMLElement | null, file?: Target) => {
-    if (!row) return;
+    if (!row || !move) return;
     const root = locations.find(({ id }) => id === row.dataset.root);
     if (!root) return;
     const folder = {
       root: { id: root.id, path: root.path },
       path: row.dataset.folder!,
     };
+    if (
+      file && drag.current?.entry?.matches(".md-tree-node") &&
+      (file.root.id !== root.id || withinPath(folder.path, file.path))
+    ) return;
     if (file && fullPath(inFolder(file.path, folder)) === fullPath(file)) return;
     return folder;
   });
@@ -70,8 +96,19 @@ export function useSidebarDrops(
     next.splice(to, 0, location);
     reorder(next);
   }
-  const commit = useEffectEvent((file: Target, folder: Target) =>
-    move?.(file, folder),
+  function arrangeEntry(entry: HTMLElement, node: Element, after: boolean) {
+    const parent = entry.parentElement!;
+    const rows = Array.from(parent.querySelectorAll<HTMLElement>(":scope > [data-entry]"));
+    const from = rows.indexOf(entry);
+    rows.splice(from, 1);
+    const to = rows.indexOf(node as HTMLElement) + Number(after);
+    if (from === to) return;
+    rows.splice(to, 0, entry);
+    arrange?.(parent.dataset.order!, rows.map((row) => row.dataset.entry!), !!parent.closest(".md-docs"));
+  }
+  const reorderEntry = useEffectEvent(arrangeEntry);
+  const commit = useEffectEvent((file: Target, folder: Target, directory: boolean, copy: boolean) =>
+    move?.(file, folder, directory, copy),
   );
   const insertion = useEffectEvent((id: string, hit: Element | null, y: number) => {
     let node = hit?.closest<HTMLElement>("[data-location-id]");
@@ -99,16 +136,19 @@ export function useSidebarDrops(
     function highlight(row?: HTMLElement | null, file?: Target) {
       const folder = target(row, file);
       const next = folder && row ? row : undefined;
+      if (next) {
+        const label = !file
+          ? "Copy here"
+          : file.root.id === folder?.root.id || drag.current?.shift
+            ? "Move here"
+            : "Copy saved file";
+        if (next.dataset.drop !== label) next.dataset.drop = label;
+      }
       if (highlighted === next) return folder;
       window.clearTimeout(expand);
       if (highlighted) delete highlighted.dataset.drop;
       highlighted = next;
       if (next) {
-        next.dataset.drop = !file
-          ? "Copy here"
-          : file.root.id === folder?.root.id
-            ? "Move here"
-            : "Copy saved file";
         expand = window.setTimeout(() => {
           next
             .querySelector<HTMLButtonElement>(
@@ -125,14 +165,17 @@ export function useSidebarDrops(
       window.cancelAnimationFrame(scroll);
       const { x, y } = point;
       const hit = document.elementFromPoint(x, y);
-      if (source && !("root" in source)) {
-        const slot = insertion(source.id, hit, y);
-        if (marker && marker !== slot?.node) delete marker.dataset.insert;
-        marker = slot?.node;
-        if (slot) slot.node.dataset.insert = slot.after ? "after" : "before";
-      } else highlight(folderRow(hit), source);
+      const entry = drag.current?.entry;
+      const slot = source && !("root" in source)
+        ? insertion(source.id, hit, y)
+        : entry && entrySlot(entry, hit, y);
+      if (marker && marker !== slot?.node) delete marker.dataset.insert;
+      marker = slot?.node;
+      if (slot) slot.node.dataset.insert = slot.after ? "after" : "before";
+      if (slot || (source && !("root" in source))) highlight();
+      else highlight(folderRow(hit), source);
       const panel = hit?.closest<HTMLElement>(
-        ".md-locations > .md-sidebar-scroll",
+        ".md-locations > .md-sidebar-scroll, .md-docs nav",
       );
       if (!panel || panel.scrollHeight <= panel.clientHeight) return;
       const { top, bottom } = panel.getBoundingClientRect();
@@ -156,7 +199,7 @@ export function useSidebarDrops(
     function pointer(event: PointerEvent) {
       const item = drag.current;
       if (!item || event.pointerId !== item.pointer) return;
-      if (!item.sidebar.isConnected) return clear();
+      if (!item.sidebar.isConnected || item.entry?.isConnected === false) return clear();
       const { clientX: x, clientY: y } = event;
       if (!item.ghost) {
         if (event.type === "pointerup") return clear();
@@ -172,19 +215,33 @@ export function useSidebarDrops(
       }
       item.ghost.style.transform = `translate(${x + 12}px, ${y + 12}px)`;
       const { source } = item;
+      item.shift = event.shiftKey;
       if (event.type !== "pointerup") return hover({ x, y }, source);
       const hit = document.elementFromPoint(x, y);
-      clear();
+      const { entry } = item;
       if ("root" in source) {
-        const folder = target(folderRow(hit), source);
-        if (folder) commit(source, folder);
+        const slot = entry && entrySlot(entry, hit, y);
+        const folder = !slot && target(folderRow(hit), source);
+        clear();
+        if (entry && slot) reorderEntry(entry, slot.node, slot.after);
+        else if (folder) {
+          const copy = source.root.id !== folder.root.id && !item.shift;
+          commit(source, folder, !!entry?.matches(".md-tree-node"), copy);
+        }
       } else {
         const slot = insertion(source.id, hit, y);
+        clear();
         if (slot) dropLocation(source.id, slot.to);
       }
     }
-    function escape(event: KeyboardEvent) {
-      if (event.key === "Escape" && drag.current) clear();
+    function keys(event: KeyboardEvent) {
+      const item = drag.current;
+      if (!item) return;
+      if (event.key === "Escape") return clear();
+      if (event.key === "Shift" && highlighted && "root" in item.source) {
+        item.shift = event.shiftKey;
+        highlight(highlighted, item.source);
+      }
     }
     const controller = new AbortController();
     const { signal } = controller;
@@ -192,7 +249,8 @@ export function useSidebarDrops(
     window.addEventListener("pointerup", pointer, { signal });
     window.addEventListener("pointercancel", clear, { signal });
     window.addEventListener("blur", clear, { signal });
-    window.addEventListener("keydown", escape, { signal });
+    window.addEventListener("keydown", keys, { signal });
+    window.addEventListener("keyup", keys, { signal });
     let documents = false;
     const subscriptions = isTauri()
       ? ["enter", "over", "leave", "drop"].map((kind) =>
@@ -234,10 +292,13 @@ export function useSidebarDrops(
   function start(event: ReactPointerEvent<HTMLElement>, source: Target | Location) {
     if (event.button !== 0 || event.pointerType === "touch" || drag.current)
       return;
-    const sidebar = event.currentTarget.closest<HTMLElement>(".md-locations");
+    const sidebar = event.currentTarget.closest<HTMLElement>(".md-locations, .md-docs nav");
+    const entry = event.currentTarget.closest<HTMLElement>("[data-entry]") ?? undefined;
     if (sidebar)
       drag.current = {
+        entry,
         source,
+        shift: event.shiftKey,
         start: { x: event.clientX, y: event.clientY },
         pointer: event.pointerId,
         sidebar,
@@ -245,6 +306,21 @@ export function useSidebarDrops(
   }
   return {
     start,
+    onKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+      if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+      const button = event.target as HTMLElement;
+      const entry = button.closest<HTMLElement>("[data-entry]");
+      if (!entry || !button.matches("[data-nav-item]")) return;
+      event.preventDefault();
+      const down = event.key === "ArrowDown";
+      const next = down ? entry.nextElementSibling : entry.previousElementSibling;
+      if (!next?.hasAttribute("data-entry")) return;
+      arrangeEntry(entry, next, down);
+      requestAnimationFrame(() => {
+        button.focus();
+        button.scrollIntoView({ block: "nearest" });
+      });
+    },
     destination(point: DropPoint) {
       const drop = dropped.current[0];
       if (!drop || drop.point.x !== point.x || drop.point.y !== point.y) return;

@@ -80,6 +80,9 @@ import {
   resolveLink,
   useFileImages,
   fullPath,
+  withinPath,
+  movedPath,
+  movedTarget,
   inCloudStorage,
   locationIcon,
   LocationSettings,
@@ -147,6 +150,7 @@ export function App() {
     update,
     disclosure,
     remember,
+    arrange: arrangeEntries,
     moved,
     readingPosition,
     isPinned,
@@ -1295,61 +1299,82 @@ export function App() {
     setError("");
   }
 
-  function revealDrop(folder: Target) {
-    setReveal(folder);
-    showSidebar(true);
-    refreshLocation(folder.root.id);
-    const team = teams.find((item) => item.id === folder.root.id);
+  function refreshDrop(id: string) {
+    refreshLocation(id);
+    const team = teams.find((item) => item.id === id);
     if (team) refreshProject(team);
   }
 
-  const drops = useSidebarDrops(locations, (locations) => update({ locations }), moveFile);
-  function moveFile(source: Target, folder: Target) {
+  function revealDrop(folder: Target) {
+    setReveal(folder);
+    showSidebar(true);
+    refreshDrop(folder.root.id);
+  }
+
+  const drops = useSidebarDrops(
+    locations,
+    (locations) => update({ locations }),
+    (key, names, inBook) => {
+      arrangeEntries(key, names);
+      if (inBook) book?.setOrder("manual");
+    },
+    moveEntry,
+  );
+  function moveEntry(source: Target, folder: Target, directory: boolean, copy: boolean) {
     if (gitBlocked || pending.current) return;
-    if (source.root.id !== folder.root.id) {
+    if (copy) {
       incoming.current.push({ copy: source, folder });
       return openIncoming();
     }
     void run(async () => {
       const before = fullPath(source);
-      if (current === before && reviewing)
-        throw Error(
-          "Finish reviewing assistant changes before moving this file.",
-        );
+      if (current && withinPath(current, before) && reviewing)
+        throw Error("Finish reviewing assistant changes before moving this file.");
+      if (directory && locations.some((root) => withinPath(root.path, before)))
+        throw Error("Disconnect the location inside this folder before moving it.");
       const target = inFolder(source.path, folder);
       const after = fullPath(target);
-      if (
-        before !== after &&
-        tabs.some((item) => item.file && fullPath(item.file) === after)
-      )
-        throw Error(
-          "A file at the destination is already open. Close it before moving this file.",
-        );
+      if (before === after) return;
+      if (tabs.some((item) => item.file && withinPath(fullPath(item.file), after)))
+        throw Error("A file at the destination is already open. Close it before moving.");
       await invoke("move_folder_file", {
         id: source.root.id,
         path: source.path,
         folder: folder.path,
+        ...(directory && { directory }),
+        ...(source.root.id !== folder.root.id && { destinationId: folder.root.id }),
       });
-      if (file && current === before) {
+      if (current && withinPath(current, before)) {
         selectFolder(undefined);
-        setJustSaved(after);
+        setJustSaved(movedPath(current, before, after));
+      } else {
+        selectFolder((item) => item && movedTarget(item, source, target));
       }
       setTabs((all) =>
         all.map((item) => {
-          if (item.file && fullPath(item.file) === before)
-            return {
-              ...item,
-              file: { ...item.file, ...target, bookPath: undefined },
-            };
-          if (item.origin && fullPath(item.origin.beside) === before)
-            return { ...item, origin: { ...item.origin, beside: target } };
+          if (item.file) {
+            const file = movedTarget(item.file, source, target);
+            if (file === item.file) return item;
+            const bookPath = directory && file.bookPath !== undefined
+              ? movedPath(file.bookPath, source.path, target.path)
+              : undefined;
+            file.bookPath = !bookPath || file.path.startsWith(`${bookPath}/`) ? bookPath : undefined;
+            return { ...item, file };
+          }
+          if (item.folder)
+            return { ...item, folder: movedTarget(item.folder, source, target) };
+          if (item.origin) {
+            const beside = movedTarget(item.origin.beside, source, target);
+            return { ...item, origin: { ...item.origin, beside } };
+          }
           return item;
         }),
       );
       if (git?.root?.id === source.root.id) setGit(undefined);
       attachNotes(before, after);
-      movePhotoFrames(before, after);
-      moved(source, target);
+      movePhotoFrames(before, after, directory);
+      moved(source, target, directory);
+      if (source.root.id !== folder.root.id) refreshDrop(source.root.id);
       revealDrop(folder);
       setShared(
         `Moved ${basename(source.path)} to ${folder.path || basename(folder.root.path)}`,
@@ -1932,7 +1957,7 @@ export function App() {
               reveal,
               clearReveal: () => setReveal(undefined),
               reconnect: (root) => void run(() => pickFolder({ reconnect: root.path })),
-              drag: drops.start,
+              drops,
               selectedFolder,
               selectFolder,
               overviewId,
@@ -2039,6 +2064,7 @@ export function App() {
                   <PageNavigation
                     key={`${book.root.id}\0${book.path}`}
                     disclosure={disclosure}
+                    drops={drops}
                     book={book}
                     unsaved={unsaved}
                     currentIcon={pageIcon}

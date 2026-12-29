@@ -21,6 +21,7 @@ import { DriveLogo } from "./DriveLogo";
 import { readPageIcon } from "./Metadata";
 import { invoke } from "@tauri-apps/api/core";
 import type { useUpdater } from "./useUpdater";
+import type { useSidebarDrops } from "./file-drag";
 import { isCsv } from "@beepky/ui/csv";
 import { SelectField } from "@beepky/ui/select";
 import {
@@ -91,6 +92,7 @@ const bookOrders = {
   title: "Title (A–Z)",
   newest: "Newest first",
   oldest: "Oldest first",
+  manual: "Manual order",
 };
 type BookOrder = keyof typeof bookOrders;
 export type Bookmark = {
@@ -100,6 +102,22 @@ export type Bookmark = {
   order?: BookOrder;
 };
 export const fullPath = ({ root, path }: Target) => `${root.path}/${path}`;
+
+export function withinPath(path: string, base: string) {
+  return path === base || path.startsWith(`${base}/`);
+}
+
+export function movedPath(path: string, before: string, after: string) {
+  return withinPath(path, before) ? after + path.slice(before.length) : path;
+}
+
+export function movedTarget<T extends Target>(item: T, source: Target, target: Target): T {
+  const path = fullPath(item);
+  const before = fullPath(source);
+  return withinPath(path, before)
+    ? { ...item, root: target.root, path: target.path + path.slice(before.length) }
+    : item;
+}
 
 // A loose file can use an existing desktop location, never grant access to its parent.
 export function connectedFile(
@@ -147,6 +165,7 @@ export const defaultWorkspace = {
   books: [] as Bookmark[],
   sidebar: false,
   expanded: {} as Record<string, boolean>,
+  sidebarOrder: {} as Record<string, string[]>,
   sidebarWidth: 272,
   docs: false,
   hideEmpty: true,
@@ -221,6 +240,11 @@ export function withoutLocation(workspace: Workspace, id: string) {
       workspace.cloudLocation === id ? "" : workspace.cloudLocation,
     expanded: Object.fromEntries(
       Object.entries(workspace.expanded).filter(
+        ([key]) => !key.startsWith(`${encodeURIComponent(id)}/`),
+      ),
+    ),
+    sidebarOrder: Object.fromEntries(
+      Object.entries(workspace.sidebarOrder).filter(
         ([key]) => !key.startsWith(`${encodeURIComponent(id)}/`),
       ),
     ),
@@ -369,35 +393,51 @@ export function useWorkspace(
     workspace,
     update,
     remember,
-    moved(source: Target, target: Target) {
-      const before = pageKey(source);
-      const after = pageKey(target);
+    arrange(key: string, names: string[]) {
+      set((current) => ({
+        ...current,
+        sidebarOrder: { ...current.sidebarOrder, [key]: names },
+      }));
+    },
+    moved(source: Target, target: Target, directory: boolean) {
+      const id = encodeURIComponent(source.root.id);
       set((current) => {
         function rebind<T extends Target>(items: T[]) {
-          if (!items.some((item) => pageKey(item) === before)) return items;
-          return items
-            .filter((item) => pageKey(item) !== after)
-            .map((item) =>
-              pageKey(item) === before ? { ...item, ...target } : item,
-            );
+          const next = items.map((item) => movedTarget(item, source, target));
+          const changed = new Set(next.filter((item, i) => item !== items[i]).map(fullPath));
+          return next.filter((item, i) => item !== items[i] || !changed.has(fullPath(item)));
         }
-        const pageStyles = { ...current.pageStyles };
-        if (pageStyles[before]) {
-          pageStyles[after] = pageStyles[before];
-          delete pageStyles[before];
+        function rekey<T>(values: Record<string, T>, prefix: string, destPrefix = prefix) {
+          const next = { ...values };
+          for (const [key, value] of Object.entries(values)) {
+            const dest = movedPath(key, prefix + source.path, destPrefix + target.path);
+            if (dest === key) continue;
+            next[dest] = value;
+            delete next[key];
+          }
+          return next;
         }
         const books = current.books.map((book) => {
-          if (book.id !== source.root.id || book.page !== source.path)
-            return book;
-          const inside = !book.path || target.path.startsWith(`${book.path}/`);
-          return { ...book, page: inside ? target.path : "" };
+          if (book.id !== source.root.id) return book;
+          if (!withinPath(book.page, source.path) && !withinPath(book.path, source.path)) return book;
+          const path = movedPath(book.path, source.path, target.path);
+          const page = movedPath(book.page, source.path, target.path);
+          const inside = book.id === target.root.id && (!path || page.startsWith(`${path}/`));
+          return { ...book, path, page: inside ? page : "" };
         });
+        let expanded = current.expanded;
+        if (directory) {
+          for (const scope of ["book", "folder", "pages"])
+            expanded = rekey(expanded, `${id}/${scope}/`);
+        }
         return {
           ...current,
           pins: rebind(current.pins),
           recent: rebind(current.recent),
           books,
-          pageStyles,
+          expanded,
+          sidebarOrder: directory ? rekey(current.sidebarOrder, `${id}/`) : current.sidebarOrder,
+          pageStyles: rekey(current.pageStyles, `${source.root.path}/`, `${target.root.path}/`),
         };
       });
     },
@@ -1073,6 +1113,7 @@ export function orderedEntries(
   listing: Listing,
   docs: boolean,
   sort: BookOrder = "name",
+  manual?: string[],
 ) {
   type Entry = Listing["entries"][number];
   const dated = sort === "newest" || sort === "oldest";
@@ -1126,8 +1167,11 @@ export function orderedEntries(
       (times.get(a) ?? a.modified ?? 0) - (times.get(b) ?? b.modified ?? 0);
     return sort === "newest" ? -diff : diff;
   }
+  const rank = manual && new Map(manual.map((name, i) => [name, i]));
+  const position = (entry: Entry) => rank?.get(basename(entry.path)) ?? rank?.size ?? 0;
   return entries.sort(
     (a, b) =>
+      position(a) - position(b) ||
       priority(a) - priority(b) ||
       compare(a, b) ||
       order.compare(sortName(a), sortName(b)),
@@ -1291,7 +1335,7 @@ export function linkedPage(target: Target, book?: Target): OpenTarget {
 
 export function useBook(
   file: OpenTarget | undefined,
-  { docs, hideEmpty, books }: Workspace,
+  { docs, hideEmpty, books, sidebarOrder }: Workspace,
   revision: number,
   update: Update,
   source = desktopLibrary,
@@ -1365,7 +1409,8 @@ export function useBook(
             root: file.root,
             path,
             listing: cached.listing,
-            order: saved?.order ?? "name",
+            order: saved?.order ?? (sidebarOrder[`${encodeURIComponent(file.root.id)}/${path}`] ? "manual" : "name"),
+            sidebarOrder,
             setOrder(order: BookOrder) {
               update({
                 books: books.map((b) => (b === saved ? { ...b, order } : b)),
@@ -1379,8 +1424,10 @@ export function useBook(
         : undefined,
     async resumeBook(
       root: Location,
-      { path, page, order = "name" }: Bookmark,
+      { path, page, order }: Bookmark,
     ): Promise<OpenTarget> {
+      const manual = sidebarOrder[`${encodeURIComponent(root.id)}/${path}`];
+      order ??= manual ? "manual" : "name";
       const listing = await source.list(root.id, path, true, hideEmpty);
       const readme = folderReadme(listing);
       if (readme) return { root, path: readme, bookPath: path, listing };
@@ -1400,11 +1447,12 @@ export function useBook(
         available || (pages.truncated && page)
           ? page
           : orderedEntries(
-              order === "name"
+              order === "name" || order === "manual"
                 ? listing
                 : await bookPreviews(source, root.id, listing),
               true,
               order,
+              order === "manual" ? manual : undefined,
             ).find((entry) => !entry.directory)?.path;
       if (!target)
         throw Error("No pages found. Expand the folder to choose a file.");
@@ -1426,6 +1474,7 @@ export function useBook(
 
 export function PageNavigation({
   book,
+  drops,
   unsaved,
   currentIcon,
   open,
@@ -1434,6 +1483,7 @@ export function PageNavigation({
   disclosure,
 }: {
   disclosure: Navigation["disclosure"];
+  drops?: ReturnType<typeof useSidebarDrops>;
   unsaved?: Navigation["unsaved"];
   team?: TeamTree;
   history?: Navigation["history"];
@@ -1445,6 +1495,7 @@ export function PageNavigation({
   const SortIcon =
     {
       name: ListOrdered,
+      manual: ListOrdered,
       title: ArrowDownAZ,
       newest: CalendarArrowDown,
       oldest: CalendarArrowUp,
@@ -1512,13 +1563,14 @@ export function PageNavigation({
       >
         {collapsed ? <Book /> : <BookExpanded />}
       </button>
-      <nav aria-label="Documentation">
-        <div className="md-book-heading">
+      <nav aria-label="Documentation" onKeyDown={drops?.onKeyDown}>
+        <div className="md-book-heading" data-root={drops && root.id} data-folder={drops && path}>
           <h2>
             {readme ? (
               <button
                 data-nav-item=""
                 title={home}
+                onPointerDown={(event) => drops?.start(event, { root, path: readme })}
                 aria-description={
                   home && unsaved?.has(home) ? "Unsaved changes" : undefined
                 }
@@ -1547,7 +1599,7 @@ export function PageNavigation({
                 book.setOrder(event.target.value as BookOrder)
               }
             >
-              {Object.entries(bookOrders).map(([key, text]) => (
+              {Object.entries(bookOrders).map(([key, text]) => (key !== "manual" || drops) && (
                 <option key={key} value={key}>
                   {text}
                 </option>
@@ -1557,9 +1609,12 @@ export function PageNavigation({
         </div>
         <Directory
           root={root}
+          folder={path}
           readme={readme}
           listing={listing}
           nav={{
+            drops,
+            sidebarOrder: order === "manual" ? book.sidebarOrder : undefined,
             disclosure,
             current,
             unsaved,
@@ -1606,7 +1661,8 @@ type Navigation = {
   docs: boolean;
   hideEmpty: boolean;
   open: (target: OpenTarget) => void;
-  drag?: (event: React.PointerEvent<HTMLElement>, file: Target) => void;
+  drops?: ReturnType<typeof useSidebarDrops>;
+  sidebarOrder?: Workspace["sidebarOrder"];
   revision: number;
 };
 
@@ -1671,6 +1727,7 @@ const FileRow = memo(function FileRow({
   tree,
   active,
   dirty,
+  draggable,
   actions,
 }: Target &
   Pick<Navigation, "docs" | "builtIn" | "current" | "currentIcon"> & {
@@ -1679,6 +1736,7 @@ const FileRow = memo(function FileRow({
     tree?: TeamTree;
     active?: React.Ref<HTMLButtonElement>;
     dirty?: boolean;
+    draggable: boolean;
     actions: React.RefObject<{ nav: Navigation; listing: Listing }>;
   }) {
   const target = { root, path };
@@ -1686,11 +1744,12 @@ const FileRow = memo(function FileRow({
   return (
     <button
       data-nav-item=""
+      data-entry={draggable ? basename(path) : undefined}
       ref={active}
       aria-current={active ? "page" : undefined}
-      aria-description={dirty ? "Unsaved changes" : undefined}
+      aria-description={dirty ? "Unsaved changes" : draggable ? reorderHint : undefined}
       title={builtIn ? undefined : fullPath(target)}
-      onPointerDown={(event) => actions.current.nav.drag?.(event, target)}
+      onPointerDown={(event) => actions.current.nav.drops?.start(event, target)}
       onClick={() =>
         actions.current.nav.open({
           ...target,
@@ -1721,8 +1780,10 @@ function Directory({
   nav,
   listing,
   readme,
+  folder = "",
   depth = 0,
 }: {
+  folder?: string;
   depth?: number;
   root: Location;
   nav: Navigation;
@@ -1742,7 +1803,7 @@ function Directory({
     listing: Listing;
     result: Listing;
   }>();
-  const loadPreviews = source.preview && nav.order && nav.order !== "name";
+  const loadPreviews = source.preview && nav.order && nav.order !== "name" && nav.order !== "manual";
   useEffect(() => {
     if (!loadPreviews) return;
     const controller = new AbortController();
@@ -1752,9 +1813,11 @@ function Directory({
     return () => controller.abort();
   }, [source, id, listing, loadPreviews]);
   const pages = previews?.listing === listing ? previews.result : listing;
+  const orderKey = `${encodeURIComponent(id)}/${folder}`;
+  const manual = nav.sidebarOrder?.[orderKey];
   const ordered = useMemo(
-    () => orderedEntries(pages, docs, nav.order),
-    [docs, pages, nav.order],
+    () => orderedEntries(pages, docs, nav.order, manual),
+    [docs, pages, nav.order, manual],
   );
   const entries = tree?.only
     ? ordered.filter((entry) =>
@@ -1769,7 +1832,11 @@ function Directory({
   }, [current, reveal, listing]);
   return (
     <DirectoryRevision value={nav.revision}>
-      <div className="md-branch" style={{ "--depth": depth } as CSSProperties}>
+      <div
+        className="md-branch"
+        data-order={nav.drops && orderKey}
+        style={{ "--depth": depth } as CSSProperties}
+      >
         {entries.map((entry) => {
           if (entry.path === readme && !tree?.only) return null;
           const target = { root, path: entry.path };
@@ -1794,6 +1861,7 @@ function Directory({
               current={selected ? current : undefined}
               currentIcon={selected ? nav.currentIcon : undefined}
               active={selected ? active : undefined}
+              draggable={!!nav.drops}
               dirty={nav.unsaved?.has(key)}
               tree={tree}
               actions={actions}
@@ -1926,6 +1994,8 @@ function LocationCard({
     </div>
   );
 }
+
+const reorderHint = "Drag or press Alt+Up or Alt+Down to reorder";
 
 type LocationDragProps = Pick<
   React.DOMAttributes<HTMLButtonElement>,
@@ -2075,18 +2145,22 @@ function Branch({
   const changeLabel = changes
     ? `${changes} changed ${changes === 1 ? "document" : "documents"}`
     : undefined;
+  const dragFolder = path && nav.drops
+    ? (event: React.PointerEvent<HTMLElement>) => nav.drops?.start(event, { root, path })
+    : undefined;
   const header = (
     <div
       className="md-row md-folder"
       data-destination={destination || undefined}
-      data-root={nav.drag && root.id}
-      data-folder={nav.drag && path}
+      data-root={nav.drops && root.id}
+      data-folder={nav.drops && path}
     >
       {!leaf && (
         <button
           className="md-disclosure"
           aria-label={`${expanded ? "Collapse" : "Expand"} ${label}`}
           aria-expanded={expanded}
+          onPointerDown={dragFolder}
           onClick={toggle}
         >
           {icon && <i className="md-location-icon">{icon}</i>}
@@ -2101,6 +2175,7 @@ function Branch({
       <button
         ref={row}
         data-nav-item=""
+        onPointerDown={dragFolder}
         {...reorder}
         aria-current={
           (overview ? nav.overviewId === root.id : book)
@@ -2113,7 +2188,7 @@ function Branch({
             ? "Unsaved changes"
             : destination
               ? "New document destination"
-              : reorder ? "Drag or press Alt+Up or Alt+Down to reorder" : undefined
+              : reorder || dragFolder ? reorderHint : undefined
         }
         aria-expanded={overview || (nameToggles && !nav.browse) ? expanded : undefined}
         onClick={activate}
@@ -2162,7 +2237,11 @@ function Branch({
     </div>
   );
   return (
-    <div className="md-tree-node" data-location-id={reorder && root.id}>
+    <div
+      className="md-tree-node"
+      data-location-id={reorder && root.id}
+      data-entry={dragFolder ? basename(start) : undefined}
+    >
       {card ? (
         <LocationCard root={root} {...card}>
           {header}
@@ -2193,6 +2272,7 @@ function Branch({
           ) : listing ? (
             <Directory
               root={root}
+              folder={path}
               listing={listing}
               readme={readme}
               depth={depth}
@@ -2915,7 +2995,12 @@ export function Sidebar({
             ? icon(root)
             : undefined
         }
-        nav={{ ...nav, builtIn: builtIn?.id === root.id, revision: revision(root.id) }}
+        nav={{
+          ...nav,
+          sidebarOrder: workspace.sidebarOrder,
+          builtIn: builtIn?.id === root.id,
+          revision: revision(root.id),
+        }}
         settings={() => setEditing(root)}
         card={
           (nav.overview || builtIn || nav.mobileRoot) && {
@@ -2963,9 +3048,9 @@ export function Sidebar({
                   : undefined
               }
               onPointerDown={(event) => {
-                if (!nav.drag) return;
+                if (!nav.drops) return;
                 const connected = connectedFile(workspace.locations, file);
-                if (connected) nav.drag(event, connected);
+                if (connected) nav.drops.start(event, connected);
               }}
               onClick={() => nav.open(file)}
             >
@@ -3059,6 +3144,7 @@ export function Sidebar({
         className="md-locations"
         aria-label="Locations"
         data-docs={workspace.docs}
+        onKeyDown={nav.drops?.onKeyDown}
       >
         <div className="md-sidebar-scroll">
           {pick && empty && (
@@ -3080,6 +3166,16 @@ export function Sidebar({
                   <SlidersHorizontal />
                 </button>
                 <PaletteMenu id="md-location-options">
+                  {!!Object.keys(workspace.sidebarOrder).length && (
+                    <button onClick={() => update({
+                      sidebarOrder: {},
+                      books: workspace.books.map((book) =>
+                        book.order === "manual" ? { ...book, order: "name" } : book,
+                      ),
+                    })}>
+                      Reset file and folder order
+                    </button>
+                  )}
                   {nav.team && nav.toggleChanges && (
                     <button
                       aria-label="Changed files only"

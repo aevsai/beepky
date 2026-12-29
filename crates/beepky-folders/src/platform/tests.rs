@@ -181,8 +181,9 @@ async fn moves_stay_inside_a_folder_grant_and_never_replace_a_file() -> io::Resu
     let id = display_path(&docs);
     store.register(&id)?;
     let loose = store.remember_file(docs.join("note.md")).await?;
-    let attempt =
-        |id: &str, folder: &str| store.move_folder_file(id.into(), "note.md".into(), folder.into());
+    let attempt = |id: &str, folder: &str| {
+        store.move_folder_entry(id.into(), "note.md".into(), folder.into(), false, None)
+    };
     assert!(attempt(loose["id"].as_str().unwrap(), "a").await.is_err());
     assert_eq!(
         attempt(&id, "a").await.unwrap_err().kind(),
@@ -200,9 +201,41 @@ async fn moves_stay_inside_a_folder_grant_and_never_replace_a_file() -> io::Resu
     attempt(&id, "a/b").await?;
     assert!(!docs.join("note.md").exists());
     store
-        .move_folder_file(id, "a/b/note.md".into(), String::new())
+        .move_folder_entry(id.clone(), "a/b/note.md".into(), String::new(), false, None)
         .await?;
     assert_eq!(fs::read_to_string(docs.join("note.md"))?, "original");
+    let move_dir = |path: &str, folder: &str| {
+        store.move_folder_entry(id.clone(), path.into(), folder.into(), true, None)
+    };
+    fs::create_dir_all(docs.join("archive/a"))?;
+    assert!(move_dir("a", "a/b").await.is_err());
+    assert!(move_dir("a", "archive").await.is_err());
+    assert!(move_dir("note.md", "archive").await.is_err());
+    assert!(move_dir("", "archive").await.is_err());
+    fs::remove_dir(docs.join("archive/a"))?;
+    move_dir("a", "archive").await?;
+    assert!(docs.join("archive/a/b").is_dir());
+    assert_eq!(
+        fs::read_to_string(docs.join("archive/a/note.md"))?,
+        "existing"
+    );
+    let transfer = |other: &str| {
+        store.move_folder_entry(
+            id.clone(),
+            "note.md".into(),
+            String::new(),
+            false,
+            Some(other.into()),
+        )
+    };
+    let other = base.join("other");
+    fs::create_dir(&other)?;
+    assert!(transfer(&display_path(&other)).await.is_err());
+    assert!(transfer(loose["id"].as_str().unwrap()).await.is_err());
+    store.register(&display_path(&other))?;
+    transfer(&display_path(&other)).await?;
+    assert!(!docs.join("note.md").exists());
+    assert_eq!(fs::read_to_string(other.join("note.md"))?, "original");
     fs::remove_dir_all(base)
 }
 

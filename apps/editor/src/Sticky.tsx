@@ -101,8 +101,11 @@ export function useNotes() {
   return notes;
 }
 export function attachNotes(temporary: string, path: string) {
-  for (const note of readNotes())
-    if (note.target === temporary) storeNote({ ...note, target: path }, note);
+  for (const note of readNotes()) {
+    const target = note.target;
+    if (typeof target === "string" && (target === temporary || target.startsWith(`${temporary}/`)))
+      storeNote({ ...note, target: path + target.slice(temporary.length) }, note);
+  }
 }
 function NoteFont({
   font,

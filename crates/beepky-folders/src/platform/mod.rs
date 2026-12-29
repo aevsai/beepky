@@ -1160,26 +1160,44 @@ impl FolderStore {
         })
         .await
     }
-    pub async fn move_folder_file(
+    pub async fn move_folder_entry(
         &self,
         id: String,
         path: String,
         folder: String,
+        directory: bool,
+        destination_id: Option<String>,
     ) -> io::Result<()> {
         let store = self.clone();
         run(move || {
-            // Pin one folder grant for both sides, never a loose-file grant.
+            // Never use a loose-file grant for either side of a move.
             let (_, root) = store.authorized(&id, None)?;
-            #[cfg(unix)]
-            let destination = root.try_clone()?;
-            #[cfg(windows)]
-            let destination = root.clone();
+            let destination = if let Some(other) = destination_id {
+                if directory {
+                    return Err(io::Error::other("Move folders within one location"));
+                }
+                store.authorized(&other, None)?.1
+            } else {
+                #[cfg(unix)]
+                let same = root.try_clone()?;
+                #[cfg(windows)]
+                let same = root.clone();
+                same
+            };
             let (from, name) = Folder::open(root)?.parent(&path)?;
             let to = Folder::open(destination)?.resolve(&folder)?;
-            if !crate::is_editor_file(name) || !to.allowed(name, false) {
+            if directory {
+                if Path::new(&folder).starts_with(&path)
+                    || !from.allowed(name, true)
+                    || !to.allowed(name, true)
+                    || to.path.components().count() >= 24
+                {
+                    return Err(io::Error::other("Invalid or ignored folder destination"));
+                }
+            } else if !crate::is_editor_file(name) || !to.allowed(name, false) {
                 return Err(io::Error::other("Invalid or ignored document"));
             }
-            child(&from.dir, name, false)?;
+            child(&from.dir, name, directory)?;
             #[cfg(unix)]
             let result = rustix::fs::renameat_with(
                 &from.dir,

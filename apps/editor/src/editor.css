@@ -652,13 +652,17 @@ textarea,
   background: var(--selected);
 }
 .md-app .md-locations .md-location-card:has([data-drop]),
-.md-app .md-locations .md-branch .md-folder[data-drop] {
+.md-app .md-locations .md-branch .md-folder[data-drop],
+.md-app .md-docs [data-drop] {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
   background: var(--sidebar-item-selected);
   color: var(--sidebar-item-selected-foreground);
 }
-.md-folder[data-drop]::after {
+.md-docs [data-drop] {
+  position: relative;
+}
+[data-folder][data-drop]::after {
   content: attr(data-drop);
   position: absolute;
   right: 4px;
@@ -671,13 +675,17 @@ textarea,
   white-space: nowrap;
   font-size: var(--type-meta-size);
 }
-.md-app [data-location-id] .md-location-card [data-nav-item] {
+.md-app [data-location-id] .md-location-card [data-nav-item],
+.md-app [data-entry] button[data-nav-item],
+.md-app button[data-entry] {
   cursor: grab;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
 }
-.md-tree-node[data-insert] {
+:is(.md-locations, .md-docs) [data-insert] {
   position: relative;
 }
-.md-tree-node[data-insert]::after {
+:is(.md-locations, .md-docs) [data-insert]::before {
   content: "";
   position: absolute;
   inset-inline: 0;
@@ -687,7 +695,10 @@ textarea,
   pointer-events: none;
   background: var(--ring);
 }
-.md-tree-node[data-insert="after"]::after {
+.md-locations [data-entry][data-insert]::before {
+  inset-inline-start: var(--indent);
+}
+:is(.md-locations, .md-docs) [data-insert="after"]::before {
   top: 100%;
 }
 .md-file-drag {

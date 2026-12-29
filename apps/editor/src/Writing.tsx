@@ -135,12 +135,18 @@ export function WritingOptions({
   );
 }
 
-export function movePhotoFrames(before: string, after: string) {
+export function movePhotoFrames(before: string, after: string, directory = false) {
   try {
-    const frames = localStorage.getItem(`beepky.frames.${before}`);
-    if (frames === null) return;
-    localStorage.setItem(`beepky.frames.${after}`, frames);
-    localStorage.removeItem(`beepky.frames.${before}`);
+    const prefix = `beepky.frames.${before}`;
+    const keys = directory
+      ? Object.keys(localStorage).filter((key) => key.startsWith(`${prefix}/`))
+      : [prefix];
+    for (const key of keys) {
+      const frames = localStorage.getItem(key);
+      if (frames === null) continue;
+      localStorage.setItem(`beepky.frames.${after}${key.slice(prefix.length)}`, frames);
+      localStorage.removeItem(key);
+    }
   } catch {
     window.alert("Could not move photo frames. Check local storage.");
   }

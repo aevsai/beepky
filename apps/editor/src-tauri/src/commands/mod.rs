@@ -620,9 +620,11 @@ pub async fn move_folder_file(
     id: String,
     path: String,
     folder: String,
+    directory: Option<bool>,
+    destination_id: Option<String>,
 ) -> Result<(), String> {
     store
-        .move_folder_file(id, path, folder)
+        .move_folder_entry(id, path, folder, directory.unwrap_or(false), destination_id)
         .await
         .map_err(|e| e.to_string())
 }
