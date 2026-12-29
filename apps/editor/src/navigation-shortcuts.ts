@@ -34,7 +34,7 @@ export function useEditorActions(
   }, [workspace, setError]);
 }
 
-// Use the rendered order: pinned items, tree, recents, folder pages, outline.
+// Use the rendered order of the sidebar, folder pages and outline.
 // A shortcut clicks the actual control so it keeps the same draft and grant checks.
 function navigationRows(workspace: HTMLElement) {
   const rows: HTMLButtonElement[] = [];

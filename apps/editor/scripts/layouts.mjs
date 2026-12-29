@@ -51,6 +51,8 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       location.hostname === "darwin.test"
         ? JSON.stringify({
             locations: [root, { id: "other", path: "/other" }],
+            pins: [{ root, path: "Pinned.md" }],
+            recent: [{ root, path: "Yesterday.md" }],
             sidebar: false,
           })
         : "{}",
@@ -183,6 +185,25 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await page.getByRole("heading", { name: "First" }).waitFor();
     } else {
       assert.equal(await button("Open file").count(), 0);
+      await button("Checklist").waitFor();
+      await page.evaluate(() => {
+        localStorage.setItem("beepky.note.board", JSON.stringify({
+          id: "board", scope: "Inbox", text: "A long sticky ".repeat(80),
+        }));
+        window.dispatchEvent(new Event("notes-changed"));
+      });
+      await menu("Sticky board…");
+      const board = page.getByRole("dialog", { name: "Sticky board" });
+      assert.ok(await board.getByRole("searchbox").evaluate((el) => el === document.activeElement));
+      for (const width of [400, 1110]) {
+        await page.setViewportSize({ width, height: 780 });
+        assert.ok(await board.locator(".sticky-sheet").evaluate((el) =>
+          el.offsetWidth === el.offsetHeight && el.scrollWidth <= el.clientWidth &&
+          el.querySelector("small").getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom,
+        ), "Long sticky previews keep the attachment label inside the card");
+      }
+      await page.keyboard.press("Escape");
+      await board.waitFor({ state: "hidden" });
       const tip = page.getByRole("tooltip");
       const actions = button("File actions");
       await actions.hover();
@@ -269,7 +290,8 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         return el === el.parentElement.firstElementChild && divider.width === "1px";
       }));
       // Leave space for the document navigation and locations at the same time.
-      await page.setViewportSize({ width: 1740, height: 380 });
+      const wide = 1744;
+      await page.setViewportSize({ width: wide, height: 380 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await button("Hide locations").click();
       await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -292,6 +314,13 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       const list = page.locator(".md-locations > .md-sidebar-scroll");
       const other = list.getByTitle("/other/Intro.md", { exact: true });
       await other.waitFor();
+      assert.equal(await other.evaluate((el) => getComputedStyle(el).fontSize), "15px");
+      assert.deepEqual(await list.locator("details").first().evaluate((section) => {
+        const row = section.querySelector("[data-nav-item]");
+        return [getComputedStyle(section.querySelector("summary")).fontSize,
+          row.offsetHeight, getComputedStyle(row).gap, row.querySelector("svg").getBoundingClientRect().width];
+      }), ["13px", 36, "10px", 18]);
+      assert.equal(await page.getByLabel("Document text").evaluate((el) => getComputedStyle(el).fontSize), "17px");
       assert.ok(await toggle.evaluate((button) => {
         const style = getComputedStyle(button);
         const selected = document.createElement("span");
@@ -319,6 +348,24 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       for (let depth = 2; depth <= 8; depth++)
         await button(`Expand Section ${depth}`).click();
       await list.locator('[title$="/Section 8/Intro.md"]').waitFor();
+      assert.deepEqual(await list.evaluate((panel) => {
+        panel.scrollTop = 0;
+        const top = panel.getBoundingClientRect().top;
+        return [...panel.querySelectorAll("summary, .md-group")].map((heading) => {
+          panel.scrollTop += heading.getBoundingClientRect().top - top + 16;
+          return heading.getBoundingClientRect().top - top;
+        });
+      }), [0, 0, 0], "Pinned, Recent and Locations each stick below the toolbar");
+      await page.setViewportSize({ width: wide, height: 580 });
+      assert.ok(await list.evaluate((panel) => {
+        const card = panel.querySelectorAll(".md-location-card")[1];
+        panel.scrollTop = 0;
+        panel.scrollTop = card.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+        const heading = panel.querySelector(".md-group").getBoundingClientRect();
+        return heading.top === panel.getBoundingClientRect().top &&
+          card.getBoundingClientRect().top === heading.bottom;
+      }), "Sticky locations sit below the section heading");
+      await page.setViewportSize({ width: wide, height: 380 });
       assert.ok(
         await list.evaluate((el, width) => {
           el.scrollTop = el.scrollHeight;
@@ -332,7 +379,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         "Scrolling doesn't narrow the location list",
       );
       assert.equal(await list.getByRole("button", { name: /^Git for / }).count(), 0);
-      assert.equal(await list.locator(".md-location-card").first().evaluate((el) => el.offsetHeight), 32);
+      assert.equal(await list.locator(".md-location-card").first().evaluate((el) => el.offsetHeight), 36);
       const divider = page.getByLabel("Resize sidebar");
       for (const size of ["default", "minimum"]) {
         if (size === "minimum") await divider.press("Home");
@@ -571,6 +618,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       assert.equal(await field.inputValue(), draft, label);
       assert.ok(await button("File actions").isVisible(), label);
       if (!mobile) {
+        assert.equal(layout.font, 14, label);
         assert.equal(await button("Publish").count(), 0);
         assert.ok(await page.getByLabel("Unsaved changes").evaluate((dot) => {
           const box = dot.getBoundingClientRect();
@@ -1207,7 +1255,14 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       const reopen = async () => {
         await button("File actions").click();
         await button("Hide stickies").click();
+        const surface = page.locator(".md-body > textarea, .md-body .rich-editor-surface").first();
+        const before = await surface.boundingBox();
+        await button("Peek at stickies").hover();
+        const preview = page.getByLabel("Margin preview");
+        await preview.waitFor();
+        assert.deepEqual(await surface.boundingBox(), before, "Peeking leaves the writing column in place");
         await button("File actions").click();
+        await preview.waitFor({ state: "hidden" });
         await button("Show stickies").click();
       };
       await field.evaluate((source) => {

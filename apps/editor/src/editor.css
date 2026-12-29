@@ -54,6 +54,13 @@ textarea,
   --menu-row: 36px;
   accent-color: var(--link-accent, var(--primary));
 }
+.md-app[data-desktop] {
+  --type-meta-size: 12px;
+  --type-ui-size: 14px;
+  --type-body-size: 16px;
+  --type-body-line: 28px;
+  --writing-default: 17px;
+}
 .md-app[data-accent] {
   /* The page icon palette uses pastel fills in both light and dark themes. */
   --task-check: #1c1c1c;
@@ -601,6 +608,73 @@ textarea,
 }
 .md-locations > .md-sidebar-scroll {
   flex: 1;
+  scroll-padding-block-start: calc(var(--section-height, 0px) + var(--tree-offset, 0px));
+}
+[data-desktop] .md-locations {
+  padding-inline: 8px;
+  font-size: 15px;
+}
+.md-app[data-desktop] .md-locations > .md-sidebar-scroll {
+  --section-height: 36px;
+
+  :is(summary, .md-group) {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    height: var(--section-height);
+    padding-inline-start: 10px;
+    font-size: 13px;
+    border-radius: 0;
+    background: var(--sidebar);
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 100% 0 auto;
+      height: 12px;
+      background: linear-gradient(var(--sidebar), transparent);
+      pointer-events: none;
+    }
+  }
+  summary:hover {
+    background: linear-gradient(var(--hover) 0 0), var(--sidebar);
+  }
+  > button,
+  > details button {
+    min-height: var(--section-height);
+    padding-inline: 10px;
+    gap: 10px;
+    border-radius: 9px;
+  }
+  .md-location-card {
+    border-radius: 9px;
+  }
+  .md-location-card .md-folder {
+    padding-inline-start: 6px;
+  }
+  .md-location-card [data-nav-item] {
+    height: var(--section-height);
+  }
+  :is([data-nav-item], .md-disclosure, .md-recent-more) > svg {
+    width: 18px;
+    height: 18px;
+  }
+  :is(details, .md-branch) [data-nav-item] > span {
+    font-weight: 400;
+  }
+}
+@media (prefers-contrast: no-preference) {
+  :root:not(.theme-high-contrast) [data-desktop] .md-locations {
+    --hover: color-mix(in srgb, var(--foreground) 3.5%, transparent);
+    --sidebar-item-selected: color-mix(in srgb, var(--foreground) 8%, transparent);
+  }
+}
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  :root:not(.theme-high-contrast) [data-desktop] .md-sidebar-scroll :is(summary, .md-group) {
+    background-color: color-mix(in srgb, var(--sidebar) 94%, transparent);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
 }
 .md-recent {
   flex: none;
@@ -608,6 +682,9 @@ textarea,
 .md-recent .md-sidebar-scroll {
   max-height: min(136px, 30cqh);
   scrollbar-width: thin;
+}
+.md-app .md-locations .md-recent-more {
+  color: var(--muted-foreground);
 }
 .md-app .md-locations :is(button, summary),
 .md-group {
@@ -813,24 +890,24 @@ textarea,
     width: 26px;
   }
 }
-/* Only the location and the innermost scrolling folder remain above the tree. */
+/* Stack the location and innermost folder below the section heading. */
 @container (height >= 480px) and (width >= 200px) {
   .md-locations > .md-sidebar-scroll {
     /* The location name and sync line, followed by one folder row. */
-    --location-height: calc(32px + 26px);
-    scroll-padding-block-start: calc(var(--location-height) + 34px);
+    --location-height: calc(var(--section-height, 32px) + 26px);
+    --tree-offset: calc(var(--location-height) + 34px);
   }
   .md-locations .md-tree-node:has(> .md-location-card > .md-folder:only-child) {
-    --location-height: 32px;
+    --location-height: var(--section-height, 32px);
   }
   .md-locations .md-tree-node > .md-location-card {
     position: sticky;
-    top: 0;
+    top: var(--section-height, 0px);
     z-index: 3;
   }
   .md-locations .md-tree-node > .md-folder:where(:has(> [aria-label][aria-expanded="true"])) {
     position: sticky;
-    top: var(--location-height);
+    top: calc(var(--section-height, 0px) + var(--location-height));
     z-index: 1;
     /* Sticky rows must mask scrolling text, but keep the ancestor guides. */
     --sticky-base: repeating-linear-gradient(to right,
@@ -872,7 +949,7 @@ textarea,
   background: var(--sidebar-item-selected);
   color: var(--sidebar-item-selected-foreground);
 }
-.md-app .md-locations summary {
+.md-app .md-locations summary:has(> svg) {
   gap: 8px;
   padding-inline-start: 5px;
 }
@@ -1202,6 +1279,7 @@ textarea,
   grid-column: 2;
 }
 .md-app .md-drives button[aria-selected="true"],
+.md-sticky-board .md-search-modes [aria-pressed="true"],
 .md-search-dialog :is([aria-selected="true"], [aria-pressed="true"]) {
   background: var(--selected);
   color: var(--selected-foreground);
@@ -1246,6 +1324,13 @@ textarea,
   background: var(--popover);
   box-shadow: var(--shadow-md);
   font-size: var(--type-body-size);
+}
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  [data-desktop] .md-workspace :is(.md-find, .md-toast[role="alert"]) {
+    background: color-mix(in srgb, var(--popover) 88%, transparent);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+  }
 }
 .md-workspace .md-find:focus-within {
   border-color: color-mix(in srgb, var(--border) 80%, var(--muted-foreground));
@@ -2269,6 +2354,32 @@ textarea,
   );
   --outline-space: clamp(184px, var(--gutter) - var(--page-margin), 232px);
   --inset: var(--gutter);
+}
+.md-blank-actions {
+  position: absolute;
+  font-size: 13px;
+  inset: auto 16px 32px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+.md-app .md-blank-actions button {
+  height: 32px;
+  padding-inline: 10px;
+  gap: 6px;
+  border-radius: 8px;
+  pointer-events: auto;
+}
+.md-blank-actions button:is(:hover, :focus-visible) {
+  color: var(--foreground);
+}
+.md-blank-actions span {
+  max-width: min(20cqw, 160px);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .md-app .md-proposal {
   overflow: auto;

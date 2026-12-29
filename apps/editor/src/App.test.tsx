@@ -3858,7 +3858,18 @@ test("sticky grips move independently and remember positions without editing the
   expect(card.style.marginLeft).toBe("300px");
   expect(card.style.marginTop).toBe("148px");
   expect(second.closest<HTMLElement>(".note-item")!.style.cssText).toBe(other);
+  fireEvent.change(screen.getAllByLabelText("Sticky text")[0], { target: { value: "Margin idea" } });
   fireEvent.click(screen.getByText("Hide stickies"));
+  const peek = screen.getByLabelText("Peek at stickies");
+  fireEvent.mouseEnter(peek);
+  expect(within(screen.getByLabelText("Margin preview")).getByText("Margin idea")).toBeTruthy();
+  expect(sheet.querySelector(".note-margin")).toBeNull();
+  fireEvent.mouseLeave(peek);
+  expect(screen.queryByLabelText("Margin preview")).toBeNull();
+  fireEvent.keyDown(window, { code: "Period", metaKey: true, shiftKey: true });
+  expect(screen.getByLabelText("Margin preview")).toBeTruthy();
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByLabelText("Margin preview")).toBeNull();
   fireEvent.click(screen.getByText("Show stickies"));
   const restored = screen.getAllByLabelText("Move sticky")[0];
   const paper = restored.closest<HTMLElement>(".note-item")!;
@@ -6169,7 +6180,7 @@ test("MCP setup installs one connection for all folders, keeping Untitled privat
 test("MCP streams in the open document without overwriting the draft or saving", async () => {
   const root = { id: "film", path: "/Film" };
   const path = "scene.md";
-  localStorage.setItem("workspace", JSON.stringify({ locations: [root] }));
+  localStorage.setItem("workspace", JSON.stringify({ locations: [{ ...root, autosave: true }] }));
   let receive!: (request: import("./SharedDraft").DraftRequest) => void;
   let reply!: {
     revision: string;
@@ -6364,6 +6375,16 @@ test("MCP streams in the open document without overwriting the draft or saving",
     content: "# Final\r\n",
     pendingReview: false,
   });
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(screen.getByText("Source"));
+    const source = screen.getByLabelText("Markdown source");
+    fireEvent.change(source, { target: { value: "# Edited after acceptance\n" } });
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    fireEvent.change(source, { target: { value: "# Final\n" } });
+  } finally {
+    vi.useRealTimers();
+  }
   expect(invoke).not.toHaveBeenCalledWith(
     "save_folder_file",
     expect.anything(),
@@ -6857,7 +6878,105 @@ test("first launch opens an editable welcome note without creating a file", asyn
   expect(screen.queryByText("Unsaved")).toBeNull();
   view.unmount();
   render(<App />);
-  expect(screen.getByText("Untitled")).toBeTruthy();
+  await screen.findByText("Recovered Welcome to Beepky.md");
+  fireEvent.click(screen.getByText("Source"));
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Markdown source").value).toContain("- [x] Pick a coffee");
+});
+
+test("desktop capture shortcuts reuse search, floating stickies and the previous draft", async () => {
+  vi.mocked(invoke).mockImplementation(async (cmd) => cmd === "incoming_files" ? [] : undefined);
+  const send = async (payload: string) => act(async () => menu({ payload }));
+  render(<App />);
+  await send("source");
+  fireEvent.change(screen.getByLabelText("Markdown source"), { target: { value: "Trip plans" } });
+  await send("new");
+  const shortcuts = within(await screen.findByLabelText("Capture shortcuts"));
+  fireEvent.click(shortcuts.getByText("Sticky"));
+  expect(invoke).toHaveBeenCalledWith("open_note", { id: null, fresh: true });
+  fireEvent.click(shortcuts.getByText("Search"));
+  expect(screen.getByRole("searchbox", { name: "Find files" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "Trip plans.md" })).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
+  fireEvent.click(shortcuts.getByLabelText("Resume Trip plans.md"));
+  await screen.findByDisplayValue("Trip plans");
+  await send("new");
+  fireEvent.click(screen.getByText("Checklist"));
+  await screen.findByRole("checkbox");
+  expect(screen.queryByLabelText("Capture shortcuts")).toBeNull();
+});
+
+test("desktop sticky board filters private notes and searches quoted and continued text", async () => {
+  const root = { id: "local", path: "/Notes" };
+  localStorage.workspace = JSON.stringify({ locations: [root] });
+  for (const note of [
+    { id: "one", scope: "Document", target: "/Notes/A.md", text: "First", quote: "Selected words" },
+    { id: "two", scope: "Workspace", target: "/Notes", text: "Second" },
+    { id: "three", scope: "Inbox", text: "Third", more: ["Continued here"] },
+  ]) localStorage.setItem(`beepky.note.${note.id}`, JSON.stringify(note));
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [{ root, path: "A.md" }];
+    if (cmd === "folder_files") return (args as { read: boolean }).read
+      ? { content: "Original", version: "1" } : { entries: [] };
+    if (cmd === "git_repositories") return [];
+  });
+  render(<App />);
+  await screen.findByText("Original");
+  fireEvent.click(screen.getByText("Sticky board…"));
+  const board = within(screen.getByRole("dialog", { name: "Sticky board" }));
+  fireEvent.click(board.getByText("Document"));
+  expect(board.getByText("First")).toBeTruthy();
+  expect(board.queryByText("Second")).toBeNull();
+  fireEvent.click(board.getByText("Location"));
+  expect(board.getByText("Second")).toBeTruthy();
+  expect(board.queryByText(/Third/)).toBeNull();
+  fireEvent.click(board.getByText("All"));
+  const search = board.getByRole("searchbox");
+  fireEvent.change(search, { target: { value: "selected" } });
+  expect(board.getByText("First")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "continued" } });
+  expect(board.queryByText("First")).toBeNull();
+  await act(async () => fireEvent.click(board.getByText(/Third/)));
+  expect(invoke).toHaveBeenCalledWith("open_note", { id: "three" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByText("Unsaved")).toBeNull();
+});
+
+test("desktop recovery keeps the last good copy on storage failure and never overwrites a file", async () => {
+  const root = { id: "loose", path: "/Notes" };
+  let first = true;
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files") return first ? [{ root, path: "A.md" }] : [];
+    if (cmd === "folder_files") return { content: first ? "Original" : "External", version: "1" };
+    if (cmd === "save_destination") return { root, path: "Copy.md" };
+    if (cmd === "save_folder_file") return { version: "2" };
+  });
+  const send = async (payload: string) => act(async () => menu({ payload }));
+  const view = render(<App />);
+  await screen.findByText("Original");
+  await send("source");
+  const area = screen.getByLabelText("Markdown source");
+  fireEvent.change(area, { target: { value: "My draft" } });
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw Error("Full"); });
+  try {
+    fireEvent.change(area, { target: { value: "More typing" } });
+    expect(screen.getByRole("alert").textContent).toMatch(/recovery is incomplete/i);
+  } finally {
+    write.mockRestore();
+  }
+  view.unmount();
+  first = false;
+  render(<App />);
+  await screen.findByText("My draft");
+  await waitFor(() => expect(screen.getByRole("main").getAttribute("aria-busy")).toBe("false"));
+  expect(screen.getByText("Recovered A.md")).toBeTruthy();
+  expect(invoke).not.toHaveBeenCalledWith("save_folder_file", expect.anything());
+  await send("save");
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: root.id, path: "Copy.md", version: null, content: "My draft",
+  });
+  expect(JSON.stringify(localStorage)).not.toContain("My draft");
+  await send("next-document");
+  await screen.findByText("External");
 });
 
 test("later launches focus a blank editor; first save creates a loose file without adding its parent", async () => {
@@ -7342,6 +7461,11 @@ test("Recent switches documents without duplicate tabs and protects inactive edi
   await screen.findByText("Reading A.md");
   expect(screen.queryByLabelText("Open documents")).toBeNull();
   await send("close-tab");
+  await screen.findByText("Private edit");
+  expect(screen.getByText("Recovered A.md")).toBeTruthy();
+  vi.mocked(confirm).mockResolvedValueOnce(true);
+  await send("close-tab");
+  expect(JSON.stringify(localStorage)).not.toContain("Private edit");
   restored.unmount();
   await act(async () => {
     render(<App />);
@@ -7350,7 +7474,7 @@ test("Recent switches documents without duplicate tabs and protects inactive edi
   expect(JSON.parse(localStorage.workspace).openDocuments).toEqual([]);
 });
 
-test("Recent keeps open files beyond history and distinguishes temporary drafts", async () => {
+test("Recent shows three entries or ten expanded, including temporary drafts", async () => {
   const root = { id: "loose", path: "/Notes" };
   const files = Array.from({ length: 12 }, (_, i) => ({
     root,
@@ -7368,8 +7492,16 @@ test("Recent keeps open files beyond history and distinguishes temporary drafts"
   await screen.findByText("Reading 0.md");
   const send = async (payload: string) => act(async () => menu({ payload }));
   await send("sidebar");
-  fireEvent.click(recentDocuments().getByTitle("/Notes/11.md"));
-  await screen.findByText("Reading 11.md");
+  const recentFiles = () => recentDocuments().getAllByTitle(/^\/Notes\//).map((el) => el.title);
+  expect(recentFiles()).toEqual([1, 2, 3].map((n) => `/Notes/${n}.md`));
+  fireEvent.click(recentDocuments().getByText("Show 10"));
+  expect(recentFiles()).toHaveLength(10);
+  expect(recentDocuments().queryByTitle("/Notes/11.md")).toBeNull();
+  fireEvent.click(recentDocuments().getByText("Show less"));
+  expect(recentFiles()).toHaveLength(3);
+  fireEvent.click(recentDocuments().getByText("Show 10"));
+  fireEvent.click(recentDocuments().getByTitle("/Notes/10.md"));
+  await screen.findByText("Reading 10.md");
   await send("new");
   await send("source");
   fireEvent.change(screen.getByLabelText("Markdown source"), {
@@ -7378,6 +7510,7 @@ test("Recent keeps open files beyond history and distinguishes temporary drafts"
   await send("new");
   fireEvent.click(recentDocuments().getByTitle("/Notes/0.md"));
   await screen.findByText("Reading 0.md");
+  expect(recentFiles()).toHaveLength(8);
   expect(recentDocuments().getByText("Draft 2")).toBeTruthy();
   fireEvent.click(recentDocuments().getByText("Draft 1"));
   await screen.findByDisplayValue("not for history");
@@ -7542,7 +7675,8 @@ test("search scopes, text snippets, result shortcuts and file paths use separate
     (await screen.findByTitle("/Beta/b.md")).querySelector("mark")?.textContent,
   ).toBe("red fox");
   expect(
-    screen.getAllByRole("group").map((item) => item.getAttribute("aria-label")),
+    within(screen.getByRole("listbox", { name: "Search results" }))
+      .getAllByRole("group").map((item) => item.getAttribute("aria-label")),
   ).toEqual(["/Alpha", "/Beta"]);
   fireEvent.keyDown(search, { key: "ArrowDown" });
   expect(document.activeElement).toBe(search);
@@ -7831,6 +7965,8 @@ test("locations coexist, search independently and survive restart without replac
   expect(localStorage.workspace).not.toContain("keep me");
   view.unmount();
   render(<App />);
+  await screen.findByText("keep me");
+  fireEvent.click(await recentDocuments().findByTitle("/project2/match2.md"));
   await screen.findByText("File 2");
   fireEvent.click(await screen.findByTitle("/project1/README.md"));
   await screen.findByText("File 1");
@@ -8441,6 +8577,9 @@ test("sidebar disclosures survive navigation, hiding, parent collapse and restar
   const view = render(<App />);
   const tree = () => within(screen.getByLabelText("Locations"));
   await tree().findByTitle("/two/guides");
+  expect(tree().getAllByText(/^(Pinned|Recent|Locations)$/).map((el) => el.textContent))
+    .toEqual(["Pinned", "Recent", "Locations"]);
+  expect(tree().queryByText("Show all")).toBeNull();
   fireEvent.click(tree().getByLabelText("Collapse two"));
   const guides = await tree().findByTitle("/one/guides");
   const row = within(guides.parentElement!);
@@ -8516,6 +8655,11 @@ test("shrinking to one pane keeps the draft visible and preserves the wide sideb
   expect(screen.getByLabelText("Locations")).toBeTruthy();
   resize(760);
   expect(screen.getByLabelText("Locations")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Hide locations"));
+  resize(1100);
+  expect(screen.getByLabelText("Locations")).toBeTruthy();
+  resize(900);
+  expect(screen.queryByLabelText("Locations")).toBeNull();
   resize(480);
   expect(screen.queryByLabelText("Locations")).toBeNull();
   resize(1024);
@@ -8551,14 +8695,14 @@ test("the sidebar remembers its width and filters empty folders by default", asy
   await screen.findByText("assets");
   const divider = screen.getByRole("separator", { name: "Resize sidebar" });
   fireEvent.keyDown(divider, { key: "ArrowRight" });
-  expect(divider.getAttribute("aria-valuenow")).toBe("282");
+  expect(divider.getAttribute("aria-valuenow")).toBe("298");
   view.unmount();
   render(<App />);
   await screen.findByText("assets");
   const restored = screen.getByLabelText("Resize sidebar");
-  expect(restored.getAttribute("aria-valuenow")).toBe("282");
+  expect(restored.getAttribute("aria-valuenow")).toBe("298");
   fireEvent.doubleClick(restored);
-  expect(restored.getAttribute("aria-valuenow")).toBe("272");
+  expect(restored.getAttribute("aria-valuenow")).toBe("288");
   fireEvent.click(
     screen.getByTitle("Hide folders without Markdown, MDX or CSV files"),
   );
@@ -9287,6 +9431,98 @@ test("typing during save stays dirty and the next save uses the new version", as
     version: "v2",
   });
   expect(screen.getByText("Saved")).toBeTruthy();
+});
+
+test("desktop autosave is opt-in per location, serializes writes and stops on a conflict", async () => {
+  const root = { id: "notes", path: "/Notes" };
+  const other = { id: "other", path: "/Other" };
+  localStorage.workspace = JSON.stringify({ locations: [root, other], sidebar: true });
+  const writes: unknown[] = [];
+  let finish!: (value: { version: string }) => void;
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [{ root, path: "A.md" }, { root: other, path: "B.md" }];
+    if (cmd === "git_repositories") return [];
+    if (cmd === "folder_files") return (args as { read: boolean }).read
+      ? { content: "Original", version: "one" } : { entries: [] };
+    if (cmd === "save_folder_file") {
+      writes.push(args);
+      if (writes.length === 1) return new Promise((resolve) => { finish = resolve; });
+      if (writes.length === 2) throw Error("Changed on disk");
+      return { version: "three" };
+    }
+  });
+  render(<App />);
+  await screen.findByText("Original");
+  fireEvent.click(screen.getByLabelText("Location settings for Notes"));
+  const toggle = screen.getByLabelText<HTMLInputElement>("Autosave edits in this location");
+  expect(toggle.checked).toBe(false);
+  fireEvent.click(toggle);
+  expect(toggle.checked).toBe(true);
+  fireEvent.click(screen.getByLabelText("Close location settings"));
+  const send = async (payload: string) => act(async () => menu({ payload }));
+  const type = (value: string) => fireEvent.change(screen.getByLabelText("Markdown source"), { target: { value } });
+  const pause = async (ms: number) => act(async () => { vi.advanceTimersByTime(ms); });
+  await send("source");
+  vi.useFakeTimers();
+  try {
+    type("First");
+    await pause(500);
+    type("Second");
+    await pause(749);
+    expect(writes).toEqual([]);
+    await pause(1);
+    type("Third");
+    await pause(900);
+    expect(writes).toEqual([{ id: "notes", path: "A.md", content: "Second", version: "one" }]);
+    await act(async () => finish({ version: "two" }));
+    await pause(1);
+    expect(writes[1]).toEqual({ id: "notes", path: "A.md", content: "Third", version: "two" });
+    expect(screen.getByRole("alert").textContent).toContain("Changed on disk");
+    type("Fourth");
+    await pause(2000);
+    expect(writes).toHaveLength(2);
+    await send("save");
+    expect(writes[2]).toMatchObject({ content: "Fourth", version: "two" });
+    type("Before switching");
+    await send("next-document");
+    await send("source");
+    type("Manual only");
+    await pause(1000);
+    expect(writes).toHaveLength(4);
+    expect(writes[3]).toMatchObject({ path: "A.md", content: "Before switching", version: "three" });
+    expect(screen.getByDisplayValue("Manual only")).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("Save a copy exports the draft without retargeting the original or replacing existing files", async () => {
+  const root = { id: "file", path: "/notes" };
+  const file = { root, path: "Plan.md" };
+  let destination = { ...file, version: "original" } as typeof file & { version?: string };
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files") return [file];
+    if (cmd === "folder_files") return { content: "Original", version: "original" };
+    if (cmd === "save_destination") return destination;
+    if (cmd === "save_folder_file") return { version: "saved" };
+  });
+  render(<App />);
+  await screen.findByText("Original");
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), { target: { value: "Edited" } });
+  await act(async () => menu({ payload: "save-copy" }));
+  expect(screen.getByRole("alert").textContent).toContain("new filename");
+  expect(invoke).not.toHaveBeenCalledWith("save_folder_file", expect.anything());
+  destination = { root, path: "Plan copy.md" };
+  await act(async () => fireEvent.click(screen.getByText("Save a copy…")));
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: root.id, path: destination.path, content: "Edited", version: null,
+  });
+  expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
+  await act(async () => menu({ payload: "save" }));
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: root.id, path: file.path, content: "Edited", version: "original",
+  });
 });
 
 test("menu save uses the read version, retains a rejected draft, and reload requires consent", async () => {

@@ -1,6 +1,7 @@
 import {
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -15,6 +16,10 @@ import { ArrowDownCircle, Note, PanelLeft, SquarePen, Table } from "@beepky/ui/i
 import {
   CircleAlert,
   GitBranch,
+  History,
+  ListChecks,
+  Search,
+  StickyNote,
   Plug,
   MessageSquare,
   PictureInPicture2,
@@ -28,6 +33,7 @@ import { isCsv } from "@beepky/ui/csv";
 import { SelectField } from "@beepky/ui/select";
 import { AskAgent } from "./AskAgent";
 import { attachNotes } from "./Sticky";
+import { StickyBoard } from "./StickyBoard";
 import { DocumentLink } from "./DocumentNote";
 import { LocationDialog } from "./LocationDialog";
 import { dateKey, useStickies } from "./Notes";
@@ -121,6 +127,10 @@ type Tab = {
   draft: string;
   floating?: boolean;
   noteRevision?: number;
+  recovered?: string;
+  manual?: boolean;
+  autosaveAt?: number;
+  autosaveError?: string;
   placeholder?: boolean;
 };
 function newTab(file?: Document, template?: Tab["template"]): Tab {
@@ -133,16 +143,81 @@ function newTab(file?: Document, template?: Tab["template"]): Tab {
   };
 }
 const draftId = (tab: Tab) => tab.temporary.slice("draft:".length);
-const tabName = ({ file, origin, template, draft }: Tab) =>
+const tabName = ({ file, origin, template, draft, recovered }: Tab) =>
   file
     ? basename(file.path)
-    : (origin?.name ?? template?.name ?? draftName(draft));
-const edited = ({ file, origin, template, draft }: Tab) =>
-  !!origin?.name || (file?.content ?? template?.content ?? "") !== draft;
+    : (recovered ?? origin?.name ?? template?.name ?? draftName(draft));
+const edited = ({ file, origin, template, draft, recovered }: Tab) =>
+  !!recovered || !!origin?.name || (file?.content ?? template?.content ?? "") !== draft;
+
+const recoveryPrefix = "beepky.desktop.draft:";
+const activeBackup = "beepky.desktop.active";
+
+function recoverTabs(): Tab[] {
+  const tabs: Tab[] = [];
+  // A backup is text, never a file grant, save destination or sharing session.
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith(recoveryPrefix)) continue;
+    const id = key.slice(recoveryPrefix.length);
+    if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) continue;
+    try {
+      const { name, draft } = JSON.parse(localStorage.getItem(key)!);
+      if (typeof draft !== "string" || typeof name !== "string" ||
+          !name || /[\\/\p{Cc}]/u.test(name)) continue;
+      tabs.push({ ...newTab(), temporary: `draft:${id}`, recovered: name, draft });
+    } catch {
+      // A damaged record must not prevent recovery of other documents.
+    }
+  }
+  return tabs;
+}
+
+function useDraftBackups(tabs: Tab[], active: Tab) {
+  const [backups] = useState(() => new Map(
+    tabs.filter((tab) => tab.recovered).map((tab) => [recoveryPrefix + draftId(tab), tab]),
+  ));
+  const [failed, setFailed] = useState(false);
+  useLayoutEffect(() => {
+    const keep = new Set<string>();
+    let failed = false;
+    for (const tab of tabs) {
+      if (!edited(tab)) continue;
+      const key = recoveryPrefix + draftId(tab);
+      keep.add(key);
+      if (backups.get(key) === tab) continue;
+      try {
+        const name = tab.recovered ?? `Recovered ${tabName(tab).replace(/[\\/\p{Cc}]/gu, "-")}`;
+        localStorage.setItem(key, JSON.stringify({ name, draft: tab.draft }));
+        backups.set(key, tab);
+      } catch {
+        // Keep the last successful snapshot when storage is full.
+        failed = true;
+      }
+    }
+    try {
+      for (const key of backups.keys()) {
+        if (keep.has(key)) continue;
+        localStorage.removeItem(key);
+        backups.delete(key);
+      }
+      const id = edited(active) ? active.temporary : null;
+      if (id !== localStorage.getItem(activeBackup)) {
+        if (id) localStorage.setItem(activeBackup, id);
+        else localStorage.removeItem(activeBackup);
+      }
+    } catch {
+      failed = true;
+    }
+    setFailed(failed);
+  }, [tabs, active, backups]);
+  return failed;
+}
 
 function readFile({ root, path }: Target) {
   return invoke<FileData>("folder_files", { id: root.id, path, read: true });
 }
+
+const defaultSidebarWidth = 288;
 
 export function App() {
   const {
@@ -155,7 +230,7 @@ export function App() {
     readingPosition,
     isPinned,
     togglePin,
-  } = useWorkspace();
+  } = useWorkspace(fullPath, { sidebarWidth: defaultSidebarWidth });
   const workspaceElement = useRef<HTMLDivElement>(null);
   const { locations, recent, rememberedAgent } = workspace;
   const [agentPicker, setAgentPicker] = useState<{
@@ -165,6 +240,7 @@ export function App() {
   const [agent, setAgent] = useState<string>();
   const [compactSidebar, setCompactSidebar] = useState(false);
   const { viewport, overlay, setOverlay } = useWorkspaceViewport();
+  const sidebarPreference = viewport < 1000 ? "compactLocations" : "sidebar";
   const [browsing, setBrowsing] = useState(false);
   function showSidebar(visible: boolean) {
     if (window.innerWidth < 760) {
@@ -174,7 +250,7 @@ export function App() {
     if (agent) setCompactSidebar(visible);
     else {
       setBrowsing(visible);
-      update({ sidebar: visible });
+      update({ [sidebarPreference]: visible });
     }
   }
   function agentChosen(name: string, bundleId?: string | null) {
@@ -290,6 +366,8 @@ export function App() {
   const [selectedFolder, selectFolder] = useState<Target>();
   const [jump, setJump] = useState<{ anchor: string }>();
   const [search, setSearch] = useState<SearchMode>();
+  const [board, setBoard] = useState(false);
+  const [previous, setPrevious] = useState<string>();
   const [findRequest, setFindRequest] = useState<{ query?: string }>();
   const [revision, setRevision] = useState(0);
   const [repositories, setRepositories] = useState(new Map<string, boolean>());
@@ -313,12 +391,21 @@ export function App() {
   const [editingIcon, setEditingIcon] = useState(false);
   const [justSaved, setJustSaved] = useState<string>();
   const welcome = useWelcomeNote("desktop");
-  const [tabs, setTabs] = useState<Tab[]>(() => [
-    { ...newTab(undefined, welcome), placeholder: true },
-  ]);
-  const [index, setIndex] = useState(0);
+  const [tabs, setTabs] = useState<Tab[]>(() => {
+    const recovered = recoverTabs();
+    return recovered.length ? recovered : [{ ...newTab(undefined, welcome), placeholder: true }];
+  });
+  useEffect(() => {
+    const count = tabs.filter((item) => item.recovered).length;
+    if (count) setShared(count === 1 ? "Recovered 1 draft" : `Recovered ${count} drafts`);
+  }, []);
+  const [resumeBackup] = useState(() => localStorage.getItem(activeBackup));
+  const [index, setIndex] = useState(() =>
+    Math.max(0, tabs.findIndex((tab) => tab.temporary === resumeBackup)),
+  );
   const [session, setSession] = useState(0);
   const tab = tabs[index];
+  const backupFailed = useDraftBackups(tabs, tab);
   const { temporary, draft } = tab;
   const { file, origin, folder } = home ? {} : tab;
   function patchTab(patch: Partial<Tab>, target = temporary) {
@@ -330,7 +417,7 @@ export function App() {
   }
   const [actionError, setError] = useState("");
   const [diskNotice, setDiskNotice] = useState("");
-  const error = actionError || diskNotice;
+  const error = actionError || diskNotice || (!home && tab.autosaveError);
   function clearErrors() {
     setError("");
     setDiskNotice("");
@@ -369,7 +456,7 @@ export function App() {
   const name = tabName(tab);
   const newCsv = !file && !origin?.name && isCsv(name);
   const current = file && fullPath(file);
-  // Persist grants and paths only, never editor buffers, versions or proposals.
+  // Keep the workspace path-only, separate from private recovery copies.
   useEffect(() => {
     if (!session && !file) return;
     const files = tabs.flatMap(({ file }) => (file ? [file] : []));
@@ -513,6 +600,7 @@ export function App() {
         `Couldn’t check for changes on disk. ${String(cause)}`,
       );
     if (data.version === file.version) return setDiskNotice("");
+    if (dirty) patchTab({ manual: true });
     if (!diskCheck.reload || dirty || reviewing || git)
       return setDiskNotice(
         "This file changed on disk. Reload to see the changes or use Save as to keep your draft.",
@@ -779,16 +867,18 @@ export function App() {
       ? !git && overlay
       : agent
         ? compactSidebar
-        : workspace.sidebar && (!book || both || browsing);
+        : workspace[sidebarPreference] && (!book || both || browsing);
 
   // Native menu events can arrive before a disabled button has re-rendered.
-  async function run(action: () => Promise<unknown>, writing = false) {
+  async function run(action: () => Promise<unknown>, writing: boolean | "auto" = false) {
     if (pending.current) return;
     pending.current = true;
-    setFindRequest(undefined);
+    if (writing !== "auto") {
+      setFindRequest(undefined);
+      clearErrors();
+    }
     setBusy(!writing);
-    setSaving(writing);
-    clearErrors();
+    setSaving(!!writing);
     try {
       await action();
     } catch (cause) {
@@ -801,8 +891,19 @@ export function App() {
     }
   }
 
-  async function canLeave(closing: Tab[] = [tab], proposal = reviewing) {
+  async function canLeave(closing: Tab[] = [tab], proposal = reviewing, quitting = false) {
     const changes = closing.filter(edited).map(tabName).join(", ");
+    if (quitting && changes) {
+      const message = backupFailed
+        ? `Recovery is incomplete. Quitting may lose changes to ${changes}.`
+        : `Unsaved changes to ${changes} will reopen as separate drafts on this device. Original files won’t change.`;
+      return confirm(message + (proposal ? " The assistant proposal will be discarded." : ""), {
+        title: "Unsaved changes",
+        kind: "warning",
+        okLabel: backupFailed ? "Quit anyway" : "Quit and keep drafts",
+        cancelLabel: "Keep editing",
+      });
+    }
     return (
       (!changes && !proposal) ||
       confirm(
@@ -849,6 +950,7 @@ export function App() {
     if (window.innerWidth < 760) showSidebar(false);
     if (selected.file) remember(selected.file);
     if (!home && selected.temporary === temporary) return;
+    if (tab.file || tab.draft || tab.recovered) setPrevious(temporary);
     sharing.switched();
     setReveal(undefined);
     setJump(undefined);
@@ -939,6 +1041,11 @@ export function App() {
       }
     }
     if (errors.length) setError(errors.join(" "));
+    if (!targets.length && restored.length && temporary === resumeBackup) {
+      setTabs(all);
+      setSession((value) => value + 1);
+      return true;
+    }
     const available = (item: Target) => existing.has(fullPath(item));
     const requested = targets.filter(available);
     const target =
@@ -1055,15 +1162,45 @@ export function App() {
     update(withoutLocation(workspace, root.id));
   }
 
-  async function save(action: "save" | "save-as" | "git" = "save") {
-    if (home && action !== "git") return;
-    const file = tab.file;
-    const as = action === "save-as";
+  function autosaves(item: Tab) {
+    const target = connectedFile(locations, item.file);
+    return target && locations.some((root) => root.id === target.root.id && root.autosave === true);
+  }
+  function userEdit(item: Tab, draft: string): Partial<Tab> {
+    return {
+      draft,
+      placeholder: false,
+      manual: item.manual && draft !== item.file?.content,
+      autosaveError: draft === item.file?.content ? undefined : item.autosaveError,
+      autosaveAt: autosaves(item) ? Date.now() + 750 : undefined,
+    };
+  }
+  // Keep the deadline with the draft so switching tabs doesn't lose or delay a write.
+  useLayoutEffect(() => {
+    if (busy || saving || git || gitBlocked || reviewing || diskCheck) return;
+    const next = tabs
+      .filter((item) => item.autosaveAt && !item.manual && edited(item) && autosaves(item))
+      .sort((a, b) => a.autosaveAt! - b.autosaveAt!)[0];
+    if (!next) return;
+    const timer = window.setTimeout(
+      () => void run(() => save("auto", next), "auto"),
+      Math.max(0, next.autosaveAt! - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [tabs, locations, busy, saving, git, gitBlocked, reviewing, diskCheck]);
+
+  async function save(action: "save" | "save-as" | "copy" | "git" | "auto" = "save", item = tab) {
+    const { file, draft, temporary } = item;
+    const automatic = action === "auto";
+    const copy = action === "copy";
+    const as = action === "save-as" || copy;
+    if (automatic && !file) return;
+    if (home && !automatic && action !== "git") return;
     if (reviewing)
       throw Error("Accept or discard the assistant changes before saving.");
-    if (file && !as && !edited(tab)) return;
+    if (file && !as && !edited(item)) return;
     let target: (Target & { version?: string }) | null = file ?? null;
-    if (draftFolder && draftTarget && !as) {
+    if (!file && draftFolder && draftTarget && !as) {
       const { root, path } = draftFolder;
       const { entries } = await desktopLibrary.list(root.id, path, false, false);
       const taken = new Set(
@@ -1080,14 +1217,16 @@ export function App() {
       target = await invoke<(Target & { version?: string }) | null>(
         "save_destination",
         {
-          name: saveName,
+          name: copy ? saveName.replace(/(\.[^.]+)$/, " copy$1") : saveName,
           location: hint?.root.id ?? destination?.root.id ?? null,
           beside: hint?.path,
         },
       );
       if (!target) return;
-      if (isCsv(target.path) !== isCsv(name))
+      if (isCsv(target.path) !== isCsv(name) || (copy && isMdx(target.path) !== isMdx(name)))
         throw Error("Save using the original file format.");
+      if (copy && (target.version != null || fullPath(target) === current))
+        throw Error("Choose a new filename for the copy. Existing files won’t be replaced.");
       if (!file && target.version)
         throw Error(
           "Choose a new filename. Existing documents won’t be replaced.",
@@ -1116,12 +1255,33 @@ export function App() {
     }
     if (!target) return;
     const { root, path } = target;
-    const { version } = await invoke<{ version: string }>("save_folder_file", {
-      id: root.id,
-      path,
-      content: draft,
-      version: target.version ?? null,
-    });
+    let version: string;
+    try {
+      const saved = await invoke<{ version: string }>("save_folder_file", {
+        id: root.id,
+        path,
+        content: draft,
+        version: target.version ?? null,
+      });
+      if (!saved?.version) throw Error("Missing file version. Check the saved file before retrying.");
+      version = saved.version;
+    } catch (cause) {
+      if (automatic) {
+        const autosaveError = `Couldn’t autosave ${path}. Save manually to retry. ${String(cause)}`;
+        patchTab({ manual: true, autosaveError }, temporary);
+        if (item !== tab || home) setShared(`Couldn’t autosave ${path}`);
+        return;
+      }
+      if (!as && file) patchTab({ manual: true, autosaveError: undefined }, temporary);
+      throw cause;
+    }
+    remember(target, Date.now());
+    if (!file || as || workspace.docs || book)
+      setRevision((value) => value + 1);
+    if (copy) {
+      setShared(`Saved a copy as ${basename(path)}`);
+      return;
+    }
     if (!file) attachNotes(temporary, fullPath(target));
     // Commit the snapshot, never reset text typed while the save was in flight.
     patchTab({
@@ -1133,19 +1293,19 @@ export function App() {
         bookPath: target === file ? file.bookPath : undefined,
       },
       placeholder: false,
+      recovered: undefined,
+      manual: false,
+      autosaveError: undefined,
       folder: undefined,
       origin: undefined,
       template: undefined,
-    });
+    }, temporary);
     if (!file || as) {
       selectFolder(undefined);
       if (fullPath(target) !== current) sharing.switched();
       setReveal(undefined);
     }
-    remember(target, Date.now());
-    if (!file || as || workspace.docs || book)
-      setRevision((value) => value + 1);
-    setJustSaved(fullPath(target));
+    if (item === tab) setJustSaved(fullPath(target));
     if (action === "git") return version;
     for (const item of teams) {
       const location = locations.find((root) => root.id === item.id);
@@ -1160,6 +1320,10 @@ export function App() {
     patchTab({
       file: document,
       draft,
+      // Assistant acceptance and version restores never authorize disk writes.
+      manual: !!document && document.content !== draft,
+      autosaveAt: undefined,
+      autosaveError: undefined,
       placeholder: false,
       view: { current: {} },
     });
@@ -1202,6 +1366,35 @@ export function App() {
   const noteRoot =
     location ?? (!file ? (connected?.root ?? destination?.root) : undefined);
   const stickies = useStickies(location?.path, noteRoot?.path);
+  function openSticky(id?: string) {
+    return invoke<void>("open_note", id ? { id } : { id: null, fresh: true });
+  }
+  function capture(checklist: () => void) {
+    const last = tabs.find((item) => item.temporary === previous && item !== tab);
+    const resume = last ? tabName(last) : recent[0] && basename(recent[0].path);
+    return (
+      <div role="group" className="md-blank-actions" aria-label="Capture shortcuts">
+        {resume && (
+          <button
+            aria-label={`Resume ${resume}`}
+            title={`Resume ${resume}`}
+            onClick={() => last ? selectTab(tabs.indexOf(last)) : void run(() => open(recent[0]))}
+          >
+            <History /> Resume <span>{documentLabel(resume)}</span>
+          </button>
+        )}
+        <button onClick={() => setSearch("files")} aria-haspopup="dialog">
+          <Search /> Search
+        </button>
+        <button onMouseDown={(event) => event.preventDefault()} onClick={checklist}>
+          <ListChecks /> Checklist
+        </button>
+        <button onClick={() => void openSticky().catch((cause) => setError(String(cause)))}>
+          <StickyNote /> Sticky
+        </button>
+      </div>
+    );
+  }
   async function createDocument(target: Target, content: string) {
     if (!(await canLeave([]))) return;
     if (
@@ -1405,7 +1598,7 @@ export function App() {
     const resume =
       launch &&
       !file &&
-      !dirty &&
+      (!dirty || !!tab.recovered) &&
       !reviewing &&
       !session &&
       !document.querySelector("dialog[open]");
@@ -1643,7 +1836,7 @@ export function App() {
         return;
       }
       if (gitBlocked && action !== "incoming") return;
-      if ((creating || adding) && action !== "incoming" && action !== "quit")
+      if ((creating || adding || board) && action !== "incoming" && action !== "quit")
         return;
       if (action.startsWith("sidebar:")) return sidebarAction(action.slice("sidebar:".length));
       const command = commands.get(action);
@@ -1695,6 +1888,7 @@ export function App() {
       if (action === "sidebar") showSidebar(!sidebar);
       if (action === "standard") update({ size: "Standard" });
       if (action === "mcp") setMcp(true);
+      if (action === "sticky-board" && !document.querySelector("dialog[open]")) setBoard(true);
       if (action === "capture")
         void invoke("open_note", { id: null }).catch((cause) =>
           setError(String(cause)),
@@ -1716,7 +1910,7 @@ export function App() {
       if (action === "search" || action === "files") setSearch(action);
       if (action === "quit")
         void run(async () => {
-          if (await canLeave(tabs)) await invoke("quit");
+          if (await canLeave(tabs, reviewing, true)) await invoke("quit");
         });
     },
     setError,
@@ -1874,7 +2068,7 @@ export function App() {
               </button>
             )}
           </section>
-          <section aria-label="Changes" className="md-activity">
+          {(trusted || saves.length > 0) && <section aria-label="Changes" className="md-activity">
             <div className="md-changes-heading">
               <h2>Changes</h2>
               {newActivity && <small role="status">New since last view</small>}
@@ -1900,15 +2094,13 @@ export function App() {
                   }
                 />
               )
-            ) : saves.length ? (
+            ) : (
               saves
                 .sort((a, b) => b.at - a.at)
                 .slice(0, 5)
                 .map(({ target, at }) => fileRow(target, at))
-            ) : (
-              <p>No recent saves in Beepky.</p>
             )}
-          </section>
+          </section>}
           {newLocations.includes(root.id) && (
             <section>
               <h2>Writing space</h2>
@@ -1924,6 +2116,34 @@ export function App() {
           )}
         </div>
       </section>
+    );
+  }
+  function autosaveSetting(id: string) {
+    return (
+      <>
+        <h3>Saving</h3>
+        <div className="md-options">
+          <label>
+            Autosave edits in this location
+            <input
+              type="checkbox"
+              checked={locations.find((root) => root.id === id)?.autosave === true}
+              onChange={(event) => {
+                const autosave = event.target.checked;
+                if (!autosave) {
+                  setTabs((all) => all.map((item) =>
+                    item.autosaveAt && connectedFile(locations, item.file)?.root.id === id
+                      ? { ...item, autosaveAt: undefined }
+                      : item,
+                  ));
+                }
+                update({ locations: locations.map((root) => root.id === id ? { ...root, autosave } : root) });
+              }}
+            />
+          </label>
+          <p>Save after a pause. Assistant edits and restored versions still need Save. Nothing is published.</p>
+        </div>
+      </>
     );
   }
   const toggle = sidebar ? "Hide locations" : "Show locations";
@@ -2016,6 +2236,7 @@ export function App() {
           <SidebarDivider
             width={rail}
             max={maxRail}
+            reset={defaultSidebarWidth}
             resize={(sidebarWidth) => {
               setBrowsing(true);
               update({ sidebarWidth });
@@ -2024,6 +2245,7 @@ export function App() {
         )}
         {sidebar && (
           <Sidebar
+            autosave={autosaveSetting}
             locationProps={drops.locationProps}
             recentDrafts={drafts
               .flatMap((item, i) => {
@@ -2127,9 +2349,8 @@ export function App() {
                   if (item === tab) sharing.edited();
                   patchTab(
                     {
-                      draft: sourceEdit(item.draft, text),
+                      ...userEdit(item, sourceEdit(item.draft, text)),
                       noteRevision: (item.noteRevision ?? 0) + 1,
-                      placeholder: false,
                     },
                     item.temporary,
                   );
@@ -2154,6 +2375,7 @@ export function App() {
               }}
               name={name}
               newCsv={newCsv}
+              capture={!file && !draft && !tab.template && !dirty ? capture : undefined}
               breadcrumbs={
                 !file && !draftTarget && !dirty && !newCsv ? (
                   <strong data-tauri-drag-region>
@@ -2215,7 +2437,7 @@ export function App() {
               value={draft}
               onChange={(next) => {
                 sharing.edited();
-                patchTab({ draft: next, placeholder: false });
+                patchTab(userEdit(tab, next));
               }}
               review={
                 live && reviewing
@@ -2278,6 +2500,7 @@ export function App() {
               actions={{
                 newCsv: () => newDocument(true),
                 saveAs: () => void run(() => save("save-as"), true),
+                saveCopy: () => void run(() => save("copy")),
                 settings: () => setSettings("Editor"),
                 focus: workspace.writingFocus,
                 toggleFocus: () =>
@@ -2305,6 +2528,9 @@ export function App() {
               }}
               fileActions={
                 <>
+                  <button aria-haspopup="dialog" onClick={() => setBoard(true)}>
+                    <StickyNote /> Sticky board…
+                  </button>
                   {narrow && agentAction}
                   <button onClick={closeTab} title="Close document (⌘W)">
                     <X /> Close document
@@ -2336,6 +2562,12 @@ export function App() {
             />}
           </FileImageLoader.Provider>
         </DesktopMenu>
+        {backupFailed && !error && !sharing.unavailable && (
+          <div className="md-toast" role="alert">
+            <CircleAlert aria-hidden="true" />
+            <div>Draft recovery is incomplete. Save your changes before quitting.</div>
+          </div>
+        )}
         {!creating && (error || sharing.unavailable) && (
           <div className="md-toast" role="alert">
             <CircleAlert aria-hidden="true" />
@@ -2350,6 +2582,7 @@ export function App() {
               onClick={() => {
                 if (actionError) setError("");
                 else if (diskNotice) setDiskNotice("");
+                else if (!home && tab.autosaveError) patchTab({ autosaveError: undefined });
                 else sharing.dismiss();
               }}
             >
@@ -2358,10 +2591,21 @@ export function App() {
           </div>
         )}
       </div>
+      {board && (
+        <StickyBoard
+          notes={stickies.all}
+          document={home ? undefined : current ?? temporary}
+          location={noteRoot?.path}
+          drafts={new Map(drafts.map((item) => [item.temporary, tabName(item)]))}
+          open={openSticky}
+          close={() => setBoard(false)}
+        />
+      )}
       {editingIcon && home && (
         <LocationSettings
           name="Location icon"
           location={home}
+          autosave={autosaveSetting(home.id)}
           mcpEnabled={false}
           close={() => setEditingIcon(false)}
           save={(icon) => {
@@ -2479,6 +2723,11 @@ export function App() {
         <SearchDialog
           locations={locations}
           recent={recent}
+          local={tabs.flatMap((item, id) =>
+            !item.file && edited(item) && (home || item !== tab)
+              ? [{ id, name: tabName(item), content: item.draft, open: () => selectTab(id) }]
+              : [],
+          )}
           current={location?.id}
           mode={search}
           wikiFrom={projectFile?.path}

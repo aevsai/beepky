@@ -35,6 +35,7 @@ import {
   Ellipsis,
   Eye,
   EyeOff,
+  Copy,
   FileDown,
   FilePenLine,
   FileSliders,
@@ -371,6 +372,7 @@ type DocumentActions = {
   newCsv?: () => void;
   edit?: ReactNode;
   saveAs: () => void;
+  saveCopy?: () => void;
   exportPdf?: () => Promise<void>;
   saveAsDefault?: boolean;
   settings: () => void;
@@ -740,6 +742,7 @@ function DocumentSession({
   const stickyLabel = workspaceSticky ? "Add workspace sticky" : "Add sticky";
   useMenuCommands({
     "export-pdf": !review && !exporting && exportPdf,
+    "save-copy": !review && actions?.saveCopy,
     source: !mdx && [source ? "Return to Editor" : "Show Source", toggleSource],
     outline: canToggleOutline && [
       visible ? "Hide Outline" : "Show Outline",
@@ -1039,6 +1042,11 @@ function DocumentSession({
                         <Save />
                         Save as…
                       </button>
+                      {actions.saveCopy && (
+                        <button onClick={actions.saveCopy}>
+                          <Copy /> Save a copy…
+                        </button>
+                      )}
                       <button disabled={exporting} onClick={exportPdf}>
                         <FileDown /> Export to PDF…
                       </button>

@@ -74,6 +74,7 @@ pub fn install(app: &App, bundled: bool) -> tauri::Result<()> {
         .separator()
         .item(&action("save", "Save", "CmdOrCtrl+S")?)
         .item(&action("save-as", "Save As…", "CmdOrCtrl+Shift+S")?)
+        .item(&control("save-copy", "Save a Copy…", None)?)
         .item(&control("export-pdf", "Export to PDF…", None)?)
         .item(&control("reload", "Reload from Disk…", None)?)
         .separator()
@@ -214,6 +215,7 @@ pub fn install(app: &App, bundled: bool) -> tauri::Result<()> {
             .item(&control("sticky", "Add Sticky", None)?)
             .item(&control("margin-note", "Add Margin Note", None)?)
             .text("editor:capture", "Quick Capture…")
+            .text("editor:sticky-board", "Sticky Board…")
             .separator()
             .item(&control("stickies", "Toggle Stickies", None)?)
             .item(&control(

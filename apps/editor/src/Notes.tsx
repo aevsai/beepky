@@ -20,11 +20,13 @@ import {
   Pin,
   PinOff,
   Save,
+  StickyNote,
   Trash2,
 } from "lucide-react";
 import type { RichEditorInstance as Editor } from "@beepky/ui/rich-editor";
 import { selectionMarkdown } from "@beepky/ui/editor-selection-menu";
 import { useMenuCommands } from "./desktop-menu";
+import { writingTypeface } from "./Writing";
 import {
   newNote,
   noteText,
@@ -454,6 +456,62 @@ export function SelectionFiles({
   );
 }
 
+// A read-only overlay keeps both the source textarea and rich text at their current width.
+function MarginPeek({ notes }: { notes: Note[] }) {
+  const [peek, setPeek] = useState<"hover" | "open">();
+  function toggle() {
+    setPeek((state) => state === "open" ? undefined : "open");
+  }
+  useEffect(() => {
+    function key(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.repeat ||
+          document.querySelector('dialog[open], [role="dialog"], :popover-open, .md-workspace[inert]')) return;
+      if (event.key === "Escape" && peek) {
+        event.preventDefault();
+        setPeek(undefined);
+      } else if ((event.metaKey || event.ctrlKey) && event.shiftKey &&
+          !event.altKey && event.code === "Period") {
+        event.preventDefault();
+        toggle();
+      }
+    }
+    const close = () => setPeek(undefined);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("blur", close);
+    };
+  }, [peek]);
+  return (
+    <div
+      className="md-margin-peek"
+      onMouseEnter={() => setPeek((state) => state ?? "hover")}
+      onMouseLeave={() => setPeek((state) => state === "hover" ? undefined : state)}
+    >
+      <button
+        aria-label="Peek at stickies"
+        title="Peek at stickies (⇧⌘.)"
+        aria-keyshortcuts="Shift+Meta+. Shift+Control+."
+        aria-expanded={!!peek}
+        onClick={toggle}
+      >
+        <StickyNote /> {notes.length}
+      </button>
+      {peek && (
+        <aside aria-label="Margin preview" tabIndex={0}>
+          {notes.map((note) => (
+            <article key={note.id} className="sticky-sheet" data-typeface={writingTypeface(note.typeface)}>
+              {note.quote && <blockquote>{note.quote}</blockquote>}
+              {noteText(note) || (!note.quote && "Empty sticky")}
+            </article>
+          ))}
+        </aside>
+      )}
+    </div>
+  );
+}
+
 export function Stickies({
   ref,
   tools,
@@ -473,7 +531,8 @@ export function Stickies({
       ? n.pinnedLocation === location
       : n.scope === scope && n.target === target,
   );
-  const anchors = all.filter((n) => n.quote && n.target === tools.document);
+  const attached = all.filter((n) => n.target === tools.document);
+  const anchors = attached.filter((n) => n.quote);
   function toggleLocationPin(note: Note) {
     if (note.pinnedLocation) {
       if (storeNote({ ...note, pinnedLocation: undefined }, note))
@@ -622,6 +681,7 @@ export function Stickies({
   );
   return (
     <>
+      {!tools.browser && !scope && !!attached.length && <MarginPeek notes={attached} />}
       {editor && !!anchors.length && (
         <Margins
           editor={editor}

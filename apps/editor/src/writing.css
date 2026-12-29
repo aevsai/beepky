@@ -3,7 +3,7 @@
 [data-typeface] {
   --page-accent: initial;
   --writing-font: var(--font-body);
-  --writing-size: 16px;
+  --writing-size: var(--writing-default, 16px);
 }
 [data-typeface="Source Serif 4"] {
   --writing-font: "Source Serif 4", serif;

@@ -159,13 +159,14 @@ export const inCloudStorage = (path: string) =>
   path.includes(`${drivePath}/`) ||
   path.includes("/Library/CloudStorage/");
 export const defaultWorkspace = {
-  locations: [] as (Location & { icon?: string })[],
+  locations: [] as (Location & { icon?: string; autosave?: boolean })[],
   pins: [] as Target[],
   recent: [] as (Target & { scrollTop?: number; savedAt?: number })[],
   openDocuments: [] as (Target & { bookPath?: string })[],
   activeDocument: "",
   books: [] as Bookmark[],
   sidebar: false,
+  compactLocations: false,
   mobileSidebar: { medium: false, large: true },
   expanded: {} as Record<string, boolean>,
   sidebarOrder: {} as Record<string, string[]>,
@@ -303,6 +304,7 @@ export function useWorkspace(
             )
           : [],
         sidebar: !!stored.sidebar,
+        compactLocations: !!(stored.compactLocations ?? stored.sidebar),
       };
     } catch {
       return { ...defaultWorkspace, ...defaults };
@@ -2668,6 +2670,7 @@ export function LocationSettings({
   name = basename(location.path),
   icon,
   writing,
+  autosave,
   mcpEnabled,
   stopTrust,
   gitTools,
@@ -2682,6 +2685,7 @@ export function LocationSettings({
   name?: string;
   icon?: ReactNode;
   writing?: ReactNode;
+  autosave?: ReactNode;
   mcpEnabled: boolean;
   stopTrust?: () => void;
   gitTools?: () => void;
@@ -2722,6 +2726,7 @@ export function LocationSettings({
         )}
         <IconOptions icon={location.icon} save={save} autoFocus={mcpEnabled} />
         <LocationImages id={location.id} source={source} save={save} />
+        {autosave}
         {writing && (
           <>
             <h3>Writing space</h3>
@@ -2954,6 +2959,7 @@ export function transitionLocations(change: () => void) {
 export function Sidebar({
   locationProps,
   recentDrafts,
+  autosave,
   builtIn,
   locationStyleKey,
   styleButton,
@@ -2975,6 +2981,7 @@ export function Sidebar({
 }: {
   locationProps: (root: Location, index: number) => LocationDragProps | undefined;
   recentDrafts?: ReactNode[];
+  autosave?: (id: string) => ReactNode;
   builtIn?: { id: string; icon: ReactNode };
   locationStyleKey?: (location: Location) => string;
   styleButton?: (location: Location) => ReactNode;
@@ -2995,6 +3002,7 @@ export function Sidebar({
   actions?: ReactNode;
 }) {
   const [editing, setEditing] = useState<Workspace["locations"][number]>();
+  const [allRecent, setAllRecent] = useState(false);
   function revision(id: string) {
     return nav.revision + (locationRevisions?.get(id) ?? 0);
   }
@@ -3003,6 +3011,7 @@ export function Sidebar({
     !workspace.pins.length &&
     !workspace.recent.length;
   const source = nav.source ?? desktopLibrary;
+  const desktop = source === desktopLibrary;
   function icon(root: Workspace["locations"][number]) {
     return builtIn?.id === root.id && !root.icon
       ? builtIn.icon
@@ -3040,26 +3049,30 @@ export function Sidebar({
   }
   function group(label: "Pinned" | "Recent", files: Target[]) {
     const recent = label === "Recent";
-    if (!files.length && !(recent && recentDrafts?.length)) return null;
+    const drafts = recent ? recentDrafts ?? [] : [];
+    const count = drafts.length + files.length;
+    if (!count) return null;
+    const expandable = desktop && recent && count > 3;
+    const limit = expandable ? (allRecent ? 10 : 3) : count;
     const open = workspace.expanded[label] ?? true;
     return (
-      <details open={open} className={recent ? "md-recent" : undefined}>
+      <details open={open} className={recent && !desktop ? "md-recent" : undefined}>
         <summary
           onClick={(event) => {
             event.preventDefault();
             nav.disclosure.setExpanded(label, !open);
           }}
         >
-          {recent ? <History /> : <Pin />}
+          {!desktop && (recent ? <History /> : <Pin />)}
           {label}
         </summary>
         <div
           role="group"
           aria-label={label}
-          className={recent ? "md-sidebar-scroll" : undefined}
+          className={recent && !desktop ? "md-sidebar-scroll" : undefined}
         >
-          {recent && recentDrafts}
-          {files.map((file) => (
+          {drafts.slice(0, limit)}
+          {files.slice(0, Math.max(0, limit - drafts.length)).map((file) => (
             <button
               key={source.key(file)}
               data-nav-item=""
@@ -3099,6 +3112,16 @@ export function Sidebar({
               )}
             </button>
           ))}
+          {expandable && (
+            <button
+              className="md-recent-more"
+              aria-expanded={allRecent}
+              onClick={() => setAllRecent(!allRecent)}
+            >
+              <Ellipsis />
+              {allRecent ? "Show less" : count > 10 ? "Show 10" : "Show all"}
+            </button>
+          )}
         </div>
       </details>
     );
@@ -3111,6 +3134,7 @@ export function Sidebar({
     recent.set(source.key(file), file);
   for (const file of workspace.pins) recent.delete(source.key(file));
   if (nav.current) recent.delete(nav.current);
+  const recents = group("Recent", [...recent.values()]);
   return (
     <>
       {editing && (
@@ -3119,6 +3143,7 @@ export function Sidebar({
           source={source}
           name={rootName(editing)}
           icon={icon(editing)}
+          autosave={autosave?.(editing.id)}
           writing={
             (nav.overview || locationStyleKey) && (
               <WritingSettings
@@ -3180,6 +3205,7 @@ export function Sidebar({
             </button>
           )}
           {group("Pinned", workspace.pins)}
+          {desktop && recents}
           <div className="md-row md-group">
             <span>Locations</span>
             {!empty && (
@@ -3256,7 +3282,7 @@ export function Sidebar({
           )}
           {workspace.locations.map(location)}
         </div>
-        {group("Recent", [...recent.values()])}
+        {!desktop && recents}
         {appUpdate}
       </nav>
     </>

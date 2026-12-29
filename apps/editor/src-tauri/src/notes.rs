@@ -8,8 +8,7 @@ pub fn open_shortcut(app: &AppHandle, floating: bool) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let result = if floating {
-            let label = format!("sticky-{}", uuid::Uuid::new_v4());
-            open(&app, &label, WebviewUrl::App("index.html?new".into()))
+            new_sticky(&app)
         } else {
             open(&app, "capture", WebviewUrl::default())
         };
@@ -48,9 +47,19 @@ fn open(app: &AppHandle, label: &str, url: WebviewUrl) -> tauri::Result<()> {
     Ok(())
 }
 
+fn new_sticky(app: &AppHandle) -> tauri::Result<()> {
+    let label = format!("sticky-{}", uuid::Uuid::new_v4());
+    open(app, &label, WebviewUrl::App("index.html?new".into()))
+}
+
 #[tauri::command]
-pub async fn open_note(app: AppHandle, id: Option<String>) -> Result<(), String> {
+pub async fn open_note(
+    app: AppHandle,
+    id: Option<String>,
+    fresh: Option<bool>,
+) -> Result<(), String> {
     let label = match id {
+        None if fresh == Some(true) => return new_sticky(&app).map_err(|e| e.to_string()),
         Some(id) => format!(
             "sticky-{}",
             uuid::Uuid::parse_str(&id).map_err(|e| e.to_string())?
