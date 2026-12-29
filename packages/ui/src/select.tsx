@@ -1,9 +1,10 @@
 import { Select } from "@base-ui/react/select";
 import { Check, ChevronDown } from "lucide-react";
-import { useRef } from "react";
+import { useId, useRef } from "react";
 
 export function SelectField({
   label,
+  description,
   value,
   options,
   onChange,
@@ -12,6 +13,7 @@ export function SelectField({
   hideLabel,
 }: {
   label: string;
+  description?: string;
   value: string;
   options: Record<string, string>;
   onChange: (value: string) => void;
@@ -21,6 +23,7 @@ export function SelectField({
 }) {
   // A body portal would sit behind a modal <dialog> and be inert.
   const dialog = useRef<HTMLDialogElement>(null);
+  const descriptionId = useId();
   return (
     <Select.Root
       items={options}
@@ -29,10 +32,21 @@ export function SelectField({
       onValueChange={(next) => next !== null && onChange(next)}
     >
       <label>
-        {!hideLabel && label}
+        {!hideLabel &&
+          (description ? (
+            <span>
+              {label}
+              <small id={descriptionId}>{description}</small>
+            </span>
+          ) : (
+            label
+          ))}
         <Select.Trigger
           className="md-select"
           aria-label={label}
+          aria-describedby={
+            description && !hideLabel ? descriptionId : undefined
+          }
           ref={(node) => {
             dialog.current = node?.closest("dialog") ?? null;
           }}

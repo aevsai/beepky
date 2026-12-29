@@ -19,7 +19,8 @@ import { IconOptions, PageIcon } from "./PageIcon";
 import { PaletteMenu } from "./PaletteMenu";
 import { DriveLogo } from "./DriveLogo";
 import { readPageIcon } from "./Metadata";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { confirm } from "@tauri-apps/plugin-dialog";
 import type { useUpdater } from "./useUpdater";
 import type { useSidebarDrops } from "./file-drag";
 import { isCsv } from "@beepky/ui/csv";
@@ -67,8 +68,17 @@ import {
   CalendarArrowDown,
   CalendarArrowUp,
   Check,
+  FolderSearch,
   ImageIcon,
+  MessageSquare,
+  Palette,
+  PanelTop,
+  PenLine,
   Pin,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  StickyNote,
   SlidersHorizontal,
   ListOrdered,
   Plug,
@@ -158,6 +168,21 @@ export const inCloudStorage = (path: string) =>
   path.endsWith(drivePath) ||
   path.includes(`${drivePath}/`) ||
   path.includes("/Library/CloudStorage/");
+const editorDefaults = {
+  ...defaultTheme,
+  ...defaultWriting,
+  writingFocus: "",
+  size: "Standard",
+  width: "Standard",
+};
+const systemDefaults = {
+  rememberedAgent: null as { name: string; bundleId: string } | null,
+  captureShortcut: false,
+  floatingShortcut: false,
+  dailyLocation: "",
+  updates: "Check automatically",
+  stream: "Stable",
+};
 export const defaultWorkspace = {
   locations: [] as (Location & { icon?: string; autosave?: boolean })[],
   pins: [] as Target[],
@@ -173,9 +198,8 @@ export const defaultWorkspace = {
   sidebarWidth: 272,
   docs: false,
   hideEmpty: true,
-  rememberedAgent: null as { name: string; bundleId: string } | null,
-  ...defaultTheme,
-  ...defaultWriting,
+  ...editorDefaults,
+  ...systemDefaults,
   locationStyles: {} as Record<string, Partial<Writing>>,
   locationViews: {} as Record<string, {
     at: number;
@@ -185,15 +209,7 @@ export const defaultWorkspace = {
     changes?: number;
   }>,
   pageStyles: {} as Record<string, Partial<Writing>>,
-  writingFocus: "",
-  captureShortcut: false,
-  floatingShortcut: false,
-  dailyLocation: "",
   cloudLocation: "",
-  size: "Standard",
-  width: "Standard",
-  updates: "Check automatically",
-  stream: "Stable",
 };
 export type Workspace = typeof defaultWorkspace;
 type Update = (values: Partial<Workspace>) => void;
@@ -598,8 +614,7 @@ function SavedStickies() {
 }
 
 export function Settings({
-  section = "Editor",
-  onSection,
+  openTo,
   chooseAgent,
   documentPath,
   locationPath,
@@ -613,8 +628,7 @@ export function Settings({
   update,
   close,
 }: {
-  section?: "Editor" | "System";
-  onSection?: (section: "Editor" | "System") => void;
+  openTo?: { section: "App theme" | "Updates" };
   chooseAgent?: () => void;
   documentPath?: string;
   locationPath?: string;
@@ -629,7 +643,31 @@ export function Settings({
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<string>(
+    openTo?.section ?? "App theme",
+  );
   const finder = mac && !!updater;
+  function show(name: string) {
+    setQuery("");
+    setCategory(name);
+  }
+  // Native menu commands can target an already open dialog.
+  useLayoutEffect(() => {
+    if (openTo) show(openTo.section);
+  }, [openTo]);
+  async function restore() {
+    const message =
+      "Restore Beepky’s default settings on this device? Files, connected locations and their custom writing styles won’t change.";
+    const agreed = isTauri()
+      ? await confirm(message, {
+          title: "Restore device defaults",
+          okLabel: "Restore",
+        })
+      : window.confirm(message);
+    if (agreed) update({ ...editorDefaults, ...(updater && systemDefaults) });
+  }
   const [isDefault, setIsDefault] = useState<boolean>();
   const [defaultError, setDefaultError] = useState("");
   async function markdownDefault(set: boolean) {
@@ -643,7 +681,9 @@ export function Settings({
     }
   }
   useEffect(() => {
-    dialog.current?.showModal();
+    const panel = dialog.current!;
+    panel.autofocus = true;
+    panel.showModal();
     if (finder) void markdownDefault(false);
   }, [finder]);
   function select(
@@ -657,10 +697,12 @@ export function Settings({
       | "floatingColor",
     label: string,
     options: string[],
+    description?: string,
   ) {
     return (
       <SelectField
         label={label}
+        description={description}
         disabled={(key === "updates" || key === "stream") && updater?.busy}
         value={workspace[key]}
         onChange={(value) => update({ [key]: value })}
@@ -674,35 +716,378 @@ export function Settings({
       />
     );
   }
+  const groups = [
+    {
+      section: "System",
+      name: "Updates",
+      Icon: RefreshCw,
+      keywords:
+        "beepky version app updates release stream stable production preview automatically manual download install restart check",
+      controls: updater && (
+        <>
+          <div className="md-default-app">
+            <span>
+              Beepky {version}
+              <small role="status">
+                {updater.enabled
+                  ? updater.status
+                  : "Open the installed app to check for updates."}
+              </small>
+            </span>
+            {updater.ready ? (
+              <button
+                disabled={updater.busy || installLocked}
+                onClick={install}
+              >
+                Install and restart
+              </button>
+            ) : updater.offer ? (
+              <button
+                disabled={updater.busy}
+                onClick={() => updater.perform("download")}
+              >
+                Download update
+              </button>
+            ) : (
+              <button
+                disabled={!updater.enabled || updater.busy}
+                onClick={() => updater.perform("check")}
+              >
+                Check for updates
+              </button>
+            )}
+          </div>
+          {updater.ready && installLocked && (
+            <p>
+              Finish reviewing proposals and save your changes before
+              restarting.
+            </p>
+          )}
+          {select(
+            "updates",
+            "App updates",
+            ["Manual", "Check automatically", "Download automatically"],
+            workspace.updates === "Manual"
+              ? "Check for new versions yourself."
+              : "Checks at launch and hourly. You choose when to install.",
+          )}
+          {!updater.preview &&
+            select(
+              "stream",
+              "Release stream",
+              ["Stable", "Production preview"],
+              workspace.stream === "Production preview"
+                ? "Includes early builds. Switching back to Stable won’t downgrade Beepky."
+                : "Choose public releases or preview builds.",
+            )}
+        </>
+      ),
+    },
+    {
+      section: "Editor",
+      name: "App theme",
+      Icon: Palette,
+      keywords:
+        "appearance mode auto light dark palette sepia nord dimmed dracula tokyo night catppuccin latte mocha",
+      controls: (
+        <>
+          <div className="md-mode">
+            <span>
+              Appearance
+              <small>Auto follows your system’s light or dark mode.</small>
+            </span>
+            <div className="md-schemes" role="group" aria-label="Mode">
+              {["Auto", "Light", "Dark"].map((scheme) => (
+                <button
+                  key={scheme}
+                  aria-pressed={workspace.scheme === scheme}
+                  onClick={() => update({ scheme })}
+                >
+                  <span aria-hidden="true">
+                    {scheme !== "Dark" && (
+                      <i className={`theme-${workspace.light}`} />
+                    )}
+                    {scheme !== "Light" && (
+                      <i className={`theme-${workspace.dark}`} />
+                    )}
+                  </span>
+                  {scheme}
+                </button>
+              ))}
+            </div>
+          </div>
+          {select(
+            "light",
+            "Light palette",
+            ["light", "sepia", "catppuccin-latte"],
+            "Colors to use in light mode.",
+          )}
+          {select(
+            "dark",
+            "Dark palette",
+            [
+              "dark",
+              "dimmed",
+              "nord",
+              "dracula",
+              "tokyo-night",
+              "catppuccin-mocha",
+            ],
+            "Colors to use in dark mode.",
+          )}
+        </>
+      ),
+    },
+    {
+      section: "Editor",
+      name: "Page layout",
+      Icon: PanelTop,
+      keywords:
+        "text size font small standard large page width narrow wide writing focus dim others hide previous",
+      controls: (
+        <>
+          {select(
+            "size",
+            "Text size",
+            ["Small", "Standard", "Large"],
+            "Adjust the size of text in the editor.",
+          )}
+          {select(
+            "width",
+            "Page width",
+            ["Narrow", "Standard", "Wide"],
+            "Set the maximum width of the writing area.",
+          )}
+          {writingEnabled && (
+            <SelectField
+              label="Writing focus"
+              description="Keep the current block centered as you type."
+              value={workspace.writingFocus}
+              options={{
+                "": "Off",
+                "Dim others": "Dim others",
+                "Hide previous": "Hide previous",
+              }}
+              onChange={(writingFocus) => update({ writingFocus })}
+            />
+          )}
+        </>
+      ),
+    },
+    {
+      section: "Editor",
+      name: "Writing space",
+      Icon: PenLine,
+      keywords:
+        "edit for location document app defaults space theme blueprint writing style typeface font spacing accent color links editorial technical handwritten",
+      controls: writingEnabled && (
+        <WritingSettings
+          workspace={workspace}
+          update={update}
+          documentPath={documentPath}
+          locationPath={documentPath ? locationPath : undefined}
+        />
+      ),
+    },
+    {
+      section: "System",
+      name: "Ask agent",
+      Icon: MessageSquare,
+      keywords: "change chat app ask every time assistant",
+      controls: chooseAgent && (
+        <div className="md-default-app">
+          <span>
+            {workspace.rememberedAgent?.name ?? "Ask every time"}
+            <small>Choose which chat app opens beside Beepky.</small>
+          </span>
+          <button aria-haspopup="dialog" onClick={chooseAgent}>
+            Change chat app…
+          </button>
+        </div>
+      ),
+    },
+    {
+      section: "System",
+      name: "Stickies & daily files",
+      Icon: StickyNote,
+      keywords:
+        "open saved sticky new floating note from any app color yellow quick capture keyboard shortcut daily file at launch",
+      controls: updater && (
+        <>
+          <SavedStickies />
+          {select(
+            "floatingColor",
+            "Floating note color",
+            ["App theme", "Yellow"],
+            "Match the app or use yellow paper.",
+          )}
+          <label>
+            <span>
+              New floating note from any app
+              <small>
+                Use {mac ? "⌥⌘N" : "Ctrl+Alt+N"} while Beepky is running.
+              </small>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={workspace.floatingShortcut}
+              onChange={(event) =>
+                update({ floatingShortcut: event.target.checked })
+              }
+            />
+          </label>
+          <label>
+            <span>
+              Quick capture
+              <small>
+                Use {mac ? "⌘⌥⇧N" : "Ctrl+Alt+Shift+N"} to save an idea to your
+                inbox.
+              </small>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={workspace.captureShortcut}
+              onChange={(event) =>
+                update({ captureShortcut: event.target.checked })
+              }
+            />
+          </label>
+          {workspace.locations.length > 0 && (
+            <SelectField
+              label="Daily file at launch"
+              description="Open or create today’s file in this location."
+              value={workspace.dailyLocation}
+              options={{
+                "": "Off",
+                ...Object.fromEntries(
+                  workspace.locations.map((root) => [root.id, root.path]),
+                ),
+              }}
+              onChange={(dailyLocation) => update({ dailyLocation })}
+            />
+          )}
+        </>
+      ),
+    },
+    {
+      section: "System",
+      name: "Finder",
+      Icon: FolderSearch,
+      keywords: "markdown files .md default app quick look extensions preview",
+      controls: finder && (
+        <>
+          <div className="md-default-app" aria-live="polite">
+            <span>
+              Markdown files (.md)
+              <small>
+                Press Space to preview Markdown. To choose Beepky, open Quick
+                Look extensions in System Settings.
+              </small>
+            </span>
+            <button
+              disabled={isDefault !== false}
+              onClick={() => markdownDefault(true)}
+            >
+              {isDefault ? "Default app" : "Set as default"}
+            </button>
+          </div>
+          {defaultError && <p role="alert">{defaultError}</p>}
+        </>
+      ),
+    },
+  ].filter((group) => group.controls);
+  const term = query.trim().toLowerCase();
+  const words = term.split(/\s+/);
+  const visible = groups.filter(({ section, name, keywords }) => {
+    if (!term) return category === name;
+    const text = `${section} ${name} ${keywords}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  const title = term ? "Search results" : category;
   return (
     <dialog
       ref={dialog}
       onClose={close}
-      className="md-settings md-preferences"
-      aria-labelledby="md-settings-title"
+      className="md-settings md-settings-panel"
+      aria-label="Settings"
+      onKeyDown={(event) => {
+        if (
+          event.key === "/" &&
+          !event.metaKey &&
+          !event.ctrlKey &&
+          !event.altKey &&
+          event.target !== search.current &&
+          !event.currentTarget.querySelector('[role="listbox"]')
+        ) {
+          event.preventDefault();
+          search.current?.focus();
+        }
+        if (
+          event.key === "Escape" &&
+          event.target === search.current &&
+          query
+        ) {
+          event.preventDefault();
+          setQuery("");
+        }
+      }}
     >
+      <nav aria-label="Settings section">
+        <div className="md-settings-search">
+          <Search />
+          <input
+            ref={search}
+            type="search"
+            placeholder="Search"
+            aria-label="Search settings"
+            aria-keyshortcuts="/"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {!query && <kbd>/</kbd>}
+        </div>
+        {(["Editor", "System"] as const).map((section) => {
+          const links = groups.filter((group) => group.section === section);
+          if (!links.length) return null;
+          return (
+            <div
+              key={section}
+              className="md-settings-links"
+              role="group"
+              aria-label={section}
+            >
+              <span>{section}</span>
+              {links.map(({ name, Icon }) => (
+                <button
+                  key={name}
+                  aria-pressed={title === name}
+                  onClick={() => show(name)}
+                >
+                  <Icon />
+                  {name}
+                </button>
+              ))}
+            </div>
+          );
+        })}
+        <img src={icon} width="26" height="26" alt="" />
+      </nav>
       <header>
-        <h2 id="md-settings-title" className="md-brand">
-          <img src={icon} width="28" height="28" alt="" />
-          Settings
+        <h2>
+          <span>Settings</span> <span>/</span> {title}
         </h2>
-        {onSection && (
-          <div
-            className="md-segments"
-            role="group"
-            aria-label="Settings section"
-          >
-            {(["Editor", "System"] as const).map((name) => (
-              <button
-                key={name}
-                aria-pressed={section === name}
-                onClick={() => onSection(name)}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
-        )}
+        <button
+          className="md-restore"
+          aria-label="Restore device defaults"
+          title="Restore device defaults"
+          disabled={updater?.busy}
+          onClick={restore}
+        >
+          <RotateCcw />
+          <span>Restore device defaults</span>
+        </button>
         <button
           aria-label="Close settings"
           title="Close settings"
@@ -711,220 +1096,14 @@ export function Settings({
           <X />
         </button>
       </header>
-      <div key={section} className="md-preference-body">
-        {section === "System" && version && updater && (
-          <div>
-            <h3>Updates</h3>
-            <div className="md-options">
-              <div className="md-default-app">
-                <span>Beepky {version}</span>
-                {updater.ready ? (
-                  <button
-                    disabled={updater.busy || installLocked}
-                    onClick={install}
-                  >
-                    Install and restart
-                  </button>
-                ) : updater.offer ? (
-                  <button
-                    disabled={updater.busy}
-                    onClick={() => updater.perform("download")}
-                  >
-                    Download update
-                  </button>
-                ) : (
-                  <button
-                    disabled={!updater.enabled || updater.busy}
-                    onClick={() => updater.perform("check")}
-                  >
-                    Check for updates
-                  </button>
-                )}
-              </div>
-              <p role="status">
-                {!updater.enabled
-                  ? "Open the installed app to check for updates."
-                  : updater.status}
-              </p>
-              {updater.ready && installLocked && (
-                <p>
-                  Finish reviewing proposals and save your changes before
-                  restarting.
-                </p>
-              )}
-              {select("updates", "App updates", [
-                "Manual",
-                "Check automatically",
-                "Download automatically",
-              ])}
-              {!updater.preview &&
-                select("stream", "Release stream", [
-                  "Stable",
-                  "Production preview",
-                ])}
-              {workspace.updates !== "Manual" && (
-                <p>Checks at launch and hourly. You choose when to install.</p>
-              )}
-              {!updater.preview &&
-                workspace.stream === "Production preview" && (
-                  <p>
-                    Includes builds before public release. Switching back to
-                    Stable won’t downgrade Beepky.
-                  </p>
-                )}
-            </div>
-          </div>
-        )}
-        {section === "Editor" && (
-          <>
-            <div>
-              <h3>App theme</h3>
-              <div className="md-schemes" role="group" aria-label="Mode">
-                {["Auto", "Light", "Dark"].map((scheme) => (
-                  <button
-                    key={scheme}
-                    aria-pressed={workspace.scheme === scheme}
-                    onClick={() => update({ scheme })}
-                  >
-                    <span aria-hidden="true">
-                      {scheme !== "Dark" && (
-                        <i className={`theme-${workspace.light}`} />
-                      )}
-                      {scheme !== "Light" && (
-                        <i className={`theme-${workspace.dark}`} />
-                      )}
-                    </span>
-                    {scheme}
-                  </button>
-                ))}
-              </div>
-              <div className="md-options">
-                {select("light", "Light palette", [
-                  "light",
-                  "sepia",
-                  "catppuccin-latte",
-                ])}
-                {select("dark", "Dark palette", [
-                  "dark",
-                  "dimmed",
-                  "nord",
-                  "dracula",
-                  "tokyo-night",
-                  "catppuccin-mocha",
-                ])}
-              </div>
-              <h3>Page layout</h3>
-              <div className="md-options">
-                {select("size", "Text size", ["Small", "Standard", "Large"])}
-                {select("width", "Page width", ["Narrow", "Standard", "Wide"])}
-                {writingEnabled && (
-                  <SelectField
-                    label="Writing focus"
-                    value={workspace.writingFocus}
-                    options={{
-                      "": "Off",
-                      "Dim others": "Dim others",
-                      "Hide previous": "Hide previous",
-                    }}
-                    onChange={(writingFocus) => update({ writingFocus })}
-                  />
-                )}
-              </div>
-            </div>
-            {writingEnabled && (
-              <div>
-                <h3>Writing space</h3>
-                <div className="md-options">
-                  <WritingSettings
-                    workspace={workspace}
-                    update={update}
-                    documentPath={documentPath}
-                    locationPath={documentPath ? locationPath : undefined}
-                  />
-                </div>
-              </div>
-            )}
-          </>
-        )}
-        {section === "System" && (
-          <div>
-            {chooseAgent && (
-              <>
-                <h3>Ask agent</h3>
-                <div className="md-options">
-                  <div className="md-default-app">
-                    <span>{workspace.rememberedAgent?.name ?? "Ask every time"}</span>
-                    <button aria-haspopup="dialog" onClick={chooseAgent}>
-                      Change chat app…
-                    </button>
-                  </div>
-                </div>
-              </>
-            )}
-            <h3>Stickies & daily files</h3>
-            <div className="md-options">
-              <SavedStickies />
-              {select("floatingColor", "Floating note color", [
-                "App theme",
-                "Yellow",
-              ])}
-              <label>
-                New floating note from any app ({mac ? "⌥⌘N" : "Ctrl+Alt+N"})
-                <input
-                  type="checkbox"
-                  checked={workspace.floatingShortcut}
-                  onChange={(event) =>
-                    update({ floatingShortcut: event.target.checked })
-                  }
-                />
-              </label>
-              <label>
-                Quick capture ({mac ? "⌘⌥⇧N" : "Ctrl+Alt+Shift+N"})
-                <input
-                  type="checkbox"
-                  checked={workspace.captureShortcut}
-                  onChange={(event) =>
-                    update({ captureShortcut: event.target.checked })
-                  }
-                />
-              </label>
-              {workspace.locations.length > 0 && (
-                <SelectField
-                  label="Daily file at launch"
-                  value={workspace.dailyLocation}
-                  options={{
-                    "": "Off",
-                    ...Object.fromEntries(
-                      workspace.locations.map((root) => [root.id, root.path]),
-                    ),
-                  }}
-                  onChange={(dailyLocation) => update({ dailyLocation })}
-                />
-              )}
-            </div>
-            {finder && (
-              <>
-                <h3>Finder</h3>
-                <div className="md-options">
-                  <div className="md-default-app" aria-live="polite">
-                    Markdown files (.md)
-                    <button
-                      disabled={isDefault !== false}
-                      onClick={() => markdownDefault(true)}
-                    >
-                      {isDefault ? "Default app" : "Set as default"}
-                    </button>
-                  </div>
-                  {defaultError && <p role="alert">{defaultError}</p>}
-                  <p>
-                    Press Space to preview Markdown. To choose Beepky, open
-                    Quick Look extensions in System Settings.
-                  </p>
-                </div>
-              </>
-            )}
-          </div>
-        )}
+      <div className="md-preference-body" key={title}>
+        {visible.map(({ name, controls }) => (
+          <section key={name}>
+            {term && <h3>{name}</h3>}
+            <div className="md-options">{controls}</div>
+          </section>
+        ))}
+        {!visible.length && <p role="status">No matching settings.</p>}
       </div>
     </dialog>
   );
@@ -2964,7 +3143,7 @@ export function Sidebar({
   locationStyleKey,
   styleButton,
   activeLocation,
-  appUpdate,
+  footer,
   locationRevisions,
   teams = [],
   gitTools,
@@ -2986,7 +3165,7 @@ export function Sidebar({
   locationStyleKey?: (location: Location) => string;
   styleButton?: (location: Location) => ReactNode;
   activeLocation?: string;
-  appUpdate?: ReactNode;
+  footer?: ReactNode;
   locationRevisions?: Map<string, number>;
   teams?: Team[];
   gitTools?: (root: Location) => void;
@@ -3283,7 +3462,7 @@ export function Sidebar({
           {workspace.locations.map(location)}
         </div>
         {!desktop && recents}
-        {appUpdate}
+        {footer}
       </nav>
     </>
   );

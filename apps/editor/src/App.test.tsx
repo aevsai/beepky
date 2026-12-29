@@ -822,10 +822,12 @@ test("mobile reuses location icons, writing settings and Markdown actions withou
   expect(screen.queryByText("Finder")).toBeNull();
   expect(screen.queryByText("Updates")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Dark" }));
+  fireEvent.click(screen.getByRole("button", { name: "Page layout" }));
   choose("Page width", "Wide");
   choose("Text size", "Large");
-  choose("Writing style", "Handwritten");
   choose("Writing focus", "Dim others");
+  fireEvent.click(screen.getByRole("button", { name: "Writing space" }));
+  choose("Writing style", "Handwritten");
   fireEvent.click(screen.getByLabelText("Close settings"));
   expect(screen.getByRole("main").dataset.typeface).toBe("Shantell Sans");
   fireEvent.click(screen.getByText("Exit focus"));
@@ -3674,6 +3676,7 @@ test("writing styles and private stickies follow their own scopes, never the sav
   expect(screen.getByRole("main").dataset.typeface).toBe("Source Serif 4");
   expect(screen.getByRole("main").dataset.paper).toBeUndefined();
   fireEvent.click(screen.getByLabelText("Settings"));
+  fireEvent.click(screen.getByRole("button", { name: "Writing space" }));
   choose("Writing style", "Handwritten");
   expect(screen.getByRole("main").dataset.typeface).toBe("Shantell Sans");
   expect(screen.queryByLabelText("Paper")).toBeNull();
@@ -3754,6 +3757,7 @@ test("files inherit their location’s writing style unless they have an overrid
   const style = () => screen.getByRole("main").dataset.typeface;
   expect(style()).toBe("Source Serif 4");
   fireEvent.click(screen.getByLabelText("Settings"));
+  fireEvent.click(screen.getByRole("button", { name: "Writing space" }));
   choose("Edit for", "This document");
   expect(screen.getByText("Using location settings")).toBeTruthy();
   expect(JSON.parse(localStorage.workspace).pageStyles).toEqual({});
@@ -3779,6 +3783,7 @@ test("files inherit their location’s writing style unless they have an overrid
   expect(screen.getByRole("main").dataset.blueprint).toBeUndefined();
   expect(style()).toBe("Source Serif 4");
   fireEvent.click(screen.getByLabelText("Settings"));
+  fireEvent.click(screen.getByRole("button", { name: "Writing space" }));
   choose("Edit for", "App defaults");
   choose("Spacing", "Compact");
   expect(screen.getByRole("main").dataset.spacing).toBe("Spacious");
@@ -4057,7 +4062,7 @@ test("floating notes follow the app palette and update when paper color changes"
   fireEvent.click(screen.getByLabelText("Settings"));
   fireEvent.click(screen.getByRole("button", { name: "Dark" }));
   choose("Dark palette", "Nord");
-  fireEvent.click(screen.getByText("System"));
+  fireEvent.click(screen.getByRole("button", { name: "Stickies & daily files" }));
   const themed = localStorage.getItem("workspace")!;
   choose("Floating note color", "Yellow");
   app.unmount();
@@ -4077,7 +4082,7 @@ test("floating notes follow the app palette and update when paper color changes"
 test("the floating note shortcut is independently opt-in outside Beepky", () => {
   render(<App />);
   fireEvent.click(screen.getByLabelText("Settings"));
-  fireEvent.click(screen.getByText("System"));
+  fireEvent.click(screen.getByRole("button", { name: "Stickies & daily files" }));
   const toggle = screen.getByLabelText(/New floating note from any app/);
   expect(invoke).not.toHaveBeenCalledWith("note_shortcut", expect.anything());
   for (const enabled of [true, false]) {
@@ -4099,7 +4104,7 @@ test("quick capture creates independent inbox items and floating edits stay priv
   capture.unmount();
   render(<App />);
   fireEvent.click(screen.getByLabelText("Settings"));
-  fireEvent.click(screen.getByText("System"));
+  fireEvent.click(screen.getByRole("button", { name: "Stickies & daily files" }));
   choose("Open saved sticky", "Inbox · First idea");
   const args = vi
     .mocked(invoke)
@@ -4160,7 +4165,7 @@ test("daily launch creates a new file without overwrite and can be turned off in
     expect.objectContaining({ id: root.id, version: null }),
   );
   fireEvent.click(screen.getByLabelText("Settings"));
-  fireEvent.click(screen.getByText("System"));
+  fireEvent.click(screen.getByRole("button", { name: "Stickies & daily files" }));
   choose("Daily file at launch", "Off");
   expect(JSON.parse(localStorage.workspace).dailyLocation).toBe("");
   expect(
@@ -4427,11 +4432,10 @@ test.each(shells)(
       screen.queryByText(/Review and push|Commit and push|Version history/),
     ).toBeNull();
     fireEvent.click(menu.getByLabelText("Settings"));
+    fireEvent.click(screen.getByRole("button", { name: "Page layout" }));
     expect(screen.getByRole("combobox", { name: "Page width" })).toBeTruthy();
-    if (desktop)
-      fireEvent.click(screen.getByRole("button", { name: "System" }));
-    expect(!!screen.queryByText("Finder")).toBe(desktop);
-    expect(!!screen.queryByText("Updates")).toBe(desktop);
+    expect(!!screen.queryByRole("button", { name: "Finder" })).toBe(desktop);
+    expect(!!screen.queryByRole("button", { name: "Updates" })).toBe(desktop);
     expect(getVersion).toHaveBeenCalledTimes(desktop ? 1 : 0);
     fireEvent.click(screen.getByLabelText("Close settings"));
     fireEvent.click(menu.getByText("Metadata…"));
@@ -6053,8 +6057,9 @@ test("Ask agent uses the remembered app, falls back to the picker and can forget
   available = true;
   expect(screen.queryByLabelText("Choose another agent")).toBeNull();
   fireEvent.click(screen.getByLabelText("Settings"));
-  fireEvent.click(screen.getByText("System"));
-  fireEvent.click(screen.getByText("Change chat app…"));
+  const settings = within(screen.getByRole("dialog", { name: "Settings" }));
+  fireEvent.click(settings.getByRole("button", { name: "Ask agent" }));
+  fireEvent.click(settings.getByText("Change chat app…"));
   await screen.findByRole("radio", { name: "Terminal", checked: true });
   fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
   fireEvent.click(screen.getByText("Save choice"));
@@ -6795,8 +6800,13 @@ test("Preview checks its own stream, downloads on request and restarts only afte
   vi.mocked(invoke).mockImplementation(async (cmd) =>
     cmd === "incoming_files" ? [] : true,
   );
+  localStorage.workspace = JSON.stringify({ sidebar: true });
   render(<App />);
-  fireEvent.click(await screen.findByLabelText("Update available"));
+  const sidebar = within(screen.getByLabelText("Locations"));
+  expect(sidebar.queryByRole("button", { name: /update/i })).toBeNull();
+  await sidebar.findByLabelText("Update available");
+  fireEvent.click(screen.getByLabelText("Hide locations"));
+  fireEvent.click(screen.getByLabelText("Update available"));
   expect(check).toHaveBeenCalledWith(
     expect.objectContaining({
       headers: { "X-Beepky-Update-Stream": "preview" },
@@ -6814,6 +6824,50 @@ test("Preview checks its own stream, downloads on request and restarts only afte
   expect(release.install).toHaveBeenCalledOnce();
 });
 
+test("Settings searches across sections and restores only device preferences", async () => {
+  const pageStyles = { "/notes/Trip.md": { spacing: "Compact" } };
+  const pins = [{ root: { id: "notes", path: "/notes" }, path: "Trip.md" }];
+  localStorage.workspace = JSON.stringify({
+    pageStyles,
+    pins,
+    size: "Large",
+    floatingColor: "Yellow",
+  });
+  render(<App />);
+  act(() => menu({ payload: "settings" }));
+  const settings = within(screen.getByRole("dialog", { name: "Settings" }));
+  expect(settings.queryByRole("button", { name: "Editor" })).toBeNull();
+  expect(settings.queryByRole("button", { name: "System" })).toBeNull();
+  expect(settings.queryByLabelText("Text size")).toBeNull();
+  const layout = settings.getByRole("button", { name: "Page layout" });
+  fireEvent.click(layout);
+  expect(settings.queryByLabelText("Light palette")).toBeNull();
+  fireEvent.keyDown(layout, { key: "/" });
+  const search = settings.getByRole("searchbox");
+  expect(document.activeElement).toBe(search);
+  fireEvent.change(search, { target: { value: "Floating note color" } });
+  expect(settings.getByLabelText("Floating note color").textContent).toBe(
+    "Yellow",
+  );
+  fireEvent.change(search, { target: { value: "xyzzy" } });
+  expect(settings.getByText("No matching settings.")).toBeTruthy();
+  fireEvent.keyDown(search, { key: "Escape" });
+  expect(settings.getByLabelText("Text size").textContent).toBe("Large");
+  const restore = settings.getByRole("button", {
+    name: "Restore device defaults",
+  });
+  vi.mocked(confirm).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await act(async () => fireEvent.click(restore));
+  expect(JSON.parse(localStorage.workspace).size).toBe("Large");
+  await act(async () => fireEvent.click(restore));
+  expect(JSON.parse(localStorage.workspace)).toMatchObject({
+    pageStyles,
+    pins,
+    size: "Standard",
+    floatingColor: "App theme",
+  });
+});
+
 test("Settings checks the Markdown default without changing it until requested", async () => {
   let requests = 0;
   vi.mocked(invoke).mockImplementation(async (command, args) => {
@@ -6827,7 +6881,7 @@ test("Settings checks the Markdown default without changing it until requested",
   });
   render(<App />);
   act(() => menu({ payload: "settings" }));
-  fireEvent.click(screen.getByRole("button", { name: "System" }));
+  fireEvent.click(screen.getByRole("button", { name: "Finder" }));
   const button = screen.getByRole("button", { name: "Set as default" });
   await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
   expect(requests).toBe(0);
@@ -6905,7 +6959,30 @@ test("desktop capture shortcuts reuse search, floating stickies and the previous
   expect(screen.queryByLabelText("Capture shortcuts")).toBeNull();
 });
 
-test("desktop sticky board filters private notes and searches quoted and continued text", async () => {
+test("Sticky board keeps the active draft reachable from the sidebar and search", async () => {
+  localStorage.workspace = JSON.stringify({ sidebar: true });
+  render(<App />);
+  const send = async (payload: string) => act(async () => menu({ payload }));
+  await send("source");
+  const field = screen.getByLabelText("Markdown source");
+  fireEvent.change(field, { target: { value: "Board draft" } });
+  await send("sticky-board");
+  const board = () => screen.queryByRole("region", { name: "Sticky board" });
+  expect(board()).toBeTruthy();
+  expect(screen.queryByRole("textbox", { name: "Markdown source" })).toBeNull();
+  await act(async () => fireEvent.click(recentDocuments().getByTitle("Switch to Board draft.md")));
+  expect(board()).toBeNull();
+  expect(screen.getByDisplayValue("Board draft")).toBe(field);
+  await send("sticky-board");
+  await send("files");
+  await act(async () => fireEvent.click(screen.getByRole("option", { name: "Board draft.md" })));
+  expect(board()).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByDisplayValue("Board draft")).toBe(field);
+  expect(confirm).not.toHaveBeenCalled();
+});
+
+test("desktop sticky board shows source attribution and filters private notes", async () => {
   const root = { id: "local", path: "/Notes" };
   localStorage.workspace = JSON.stringify({ locations: [root] });
   for (const note of [
@@ -6921,23 +6998,29 @@ test("desktop sticky board filters private notes and searches quoted and continu
   });
   render(<App />);
   await screen.findByText("Original");
-  fireEvent.click(screen.getByText("Sticky board…"));
-  const board = within(screen.getByRole("dialog", { name: "Sticky board" }));
+  fireEvent.click(screen.getByText("Sticky board", { selector: "button" }));
+  const board = within(screen.getByRole("region", { name: "Sticky board" }));
+  const path = within(board.getByRole("group", { name: "Sticky board path" }));
+  expect(path.getByText("A.md")).toBeTruthy();
+  expect(path.getByText("Sticky board").getAttribute("aria-current")).toBe("page");
+  expect(board.queryByRole("searchbox")).toBeNull();
   fireEvent.click(board.getByText("Document"));
+  expect(board.getByTitle("/Notes/A.md").textContent).toBe("A.md");
   expect(board.getByText("First")).toBeTruthy();
   expect(board.queryByText("Second")).toBeNull();
   fireEvent.click(board.getByText("Location"));
   expect(board.getByText("Second")).toBeTruthy();
   expect(board.queryByText(/Third/)).toBeNull();
   fireEvent.click(board.getByText("All"));
-  const search = board.getByRole("searchbox");
-  fireEvent.change(search, { target: { value: "selected" } });
-  expect(board.getByText("First")).toBeTruthy();
-  fireEvent.change(search, { target: { value: "continued" } });
-  expect(board.queryByText("First")).toBeNull();
-  await act(async () => fireEvent.click(board.getByText(/Third/)));
+  expect(board.getByTitle("/Notes").textContent).toBe("Notes");
+  expect(board.getByText("Inbox")).toBeTruthy();
+  await act(async () => fireEvent.click(board.getByText(/Continued here/)));
   expect(invoke).toHaveBeenCalledWith("open_note", { id: "three" });
+  expect(board.getByText("First")).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
+  act(() => menu({ payload: "close-tab" }));
+  expect(screen.queryByRole("region", { name: "Sticky board" })).toBeNull();
+  expect(screen.getByText("Original")).toBeTruthy();
   expect(screen.queryByText("Unsaved")).toBeNull();
 });
 
@@ -7004,10 +7087,11 @@ test("later launches focus a blank editor; first save creates a loose file witho
   expect(screen.queryByAltText("Beepky")).toBeNull();
   fireEvent.click(screen.getByLabelText("Settings"));
   const settings = within(screen.getByRole("dialog", { name: "Settings" }));
-  fireEvent.click(settings.getByRole("button", { name: "System" }));
+  fireEvent.click(settings.getByRole("button", { name: "Updates" }));
   expect(settings.getByText("Beepky 1.0.0-preview")).toBeTruthy();
-  fireEvent.click(settings.getByRole("button", { name: "Editor" }));
+  fireEvent.click(settings.getByRole("button", { name: "App theme" }));
   fireEvent.click(screen.getByRole("button", { name: "Dark" }));
+  fireEvent.click(settings.getByRole("button", { name: "Page layout" }));
   choose("Page width", "Wide");
   fireEvent.click(screen.getByLabelText("Close settings"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

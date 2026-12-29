@@ -192,12 +192,15 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         }));
         window.dispatchEvent(new Event("notes-changed"));
       });
-      await menu("Sticky board…");
-      const board = page.getByRole("dialog", { name: "Sticky board" });
-      assert.ok(await board.getByRole("searchbox").evaluate((el) => el === document.activeElement));
+      await menu("Sticky board");
+      const board = page.getByRole("region", { name: "Sticky board" });
+      assert.equal(await page.getByRole("dialog").count(), 0);
+      assert.equal(await board.getByRole("searchbox").count(), 0);
+      assert.equal(await board.locator('.md-path [aria-current="page"]').innerText(), "Sticky board");
       for (const width of [400, 1110]) {
         await page.setViewportSize({ width, height: 780 });
         assert.ok(await board.locator(".sticky-sheet").evaluate((el) =>
+          Math.abs(parseFloat(getComputedStyle(el).rotate)) > 0 &&
           el.offsetWidth === el.offsetHeight && el.scrollWidth <= el.clientWidth &&
           el.querySelector("small").getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom,
         ), "Long sticky previews keep the attachment label inside the card");
@@ -378,6 +381,17 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         }, width),
         "Scrolling doesn't narrow the location list",
       );
+      const footer = page.locator(".md-sidebar-footer");
+      assert.ok(await footer.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return box.top === el.previousElementSibling.getBoundingClientRect().bottom &&
+          box.bottom === innerHeight - 8 && el.scrollWidth <= el.clientWidth;
+      }), "Sidebar actions stay below the scrolled file list");
+      await footer.getByRole("button", { name: "Sticky board 1" }).click();
+      assert.equal((await board.boundingBox()).x, (await page.locator(".md-locations").boundingBox()).width);
+      await button("Back from sticky board").click();
+      await button("Open settings").click();
+      await button("Close settings").click();
       assert.equal(await list.getByRole("button", { name: /^Git for / }).count(), 0);
       assert.equal(await list.locator(".md-location-card").first().evaluate((el) => el.offsetHeight), 36);
       const divider = page.getByLabel("Resize sidebar");
@@ -393,6 +407,13 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
             style.borderRightWidth === "0px" && header.top === sidebar.top &&
             header.right === sidebar.right && header.bottom === list.getBoundingClientRect().top;
         }), `The sidebar extends behind the transparent toolbar (${size})`);
+        const icons = page.locator(":is(.md-tools, .md-actions, .md-sidebar-footer > div) > button[aria-label]:visible");
+        const side = size === "minimum" ? 28 : 34;
+        assert.ok(await icons.evaluateAll((buttons, side) => buttons.every((button) => {
+          const icon = button.querySelector("svg").getBoundingClientRect();
+          return button.offsetWidth === side && button.offsetHeight === side &&
+            icon.width === 17 && icon.height === 17;
+        }), side), `Top and bottom icon buttons match (${size})`);
         for (const docs of [false, true]) {
           if (docs) {
             await button("View options").click();
@@ -484,6 +505,10 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       }
       await page.setViewportSize({ width: 1110, height: 780 });
       await menu("Settings");
+      const panel = page.getByRole("dialog", { name: "Settings" });
+      assert.equal(await panel.evaluate((el) => getComputedStyle(el).outlineStyle), "none");
+      assert.match(await page.locator(".md-workspace").evaluate((el) => getComputedStyle(el).filter), /blur/);
+      await button("Writing space").click();
       const choose = async (label, name) => {
         await page.getByRole("combobox", { name: label }).click();
         await page.getByRole("option", { name, exact: true }).click();
@@ -496,7 +521,9 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await choose("Space theme", "Blueprint");
       await choose("Writing style", "Technical");
       for (const scheme of ["Light", "Dark"]) {
+        await button("App theme").click();
         await button(scheme).click();
+        await button("Writing space").click();
         const dark = scheme === "Dark";
         const paper = dark ? "rgb(0, 0, 0)" : "rgb(16, 69, 128)";
         const title = await page
@@ -528,7 +555,9 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           );
         }
       }
+      await button("App theme").click();
       await button("Auto").click();
+      await button("Writing space").click();
       await page.emulateMedia({ colorScheme: "light" });
       await page.locator("html:not(.dark)").waitFor();
       assert.equal(await background(".md-page"), "rgb(16, 69, 128)");
@@ -1240,8 +1269,8 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         return row.offsetWidth === next.offsetWidth && row.offsetHeight === next.offsetHeight;
       }), "Add sticky uses a full-width, single-line menu row");
       await button("Settings").click();
-      await button("System").click();
-      await button("Editor").and(page.locator("dialog button")).click();
+      await button("Updates").click();
+      await button("App theme").click();
       await button("Close settings").click();
       await page.setViewportSize({ width: 1110, height: 780 });
       await button("Show locations").click();

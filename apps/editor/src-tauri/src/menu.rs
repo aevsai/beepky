@@ -215,7 +215,7 @@ pub fn install(app: &App, bundled: bool) -> tauri::Result<()> {
             .item(&control("sticky", "Add Sticky", None)?)
             .item(&control("margin-note", "Add Margin Note", None)?)
             .text("editor:capture", "Quick Capture…")
-            .text("editor:sticky-board", "Sticky Board…")
+            .text("editor:sticky-board", "Sticky Board")
             .separator()
             .item(&control("stickies", "Toggle Stickies", None)?)
             .item(&control(

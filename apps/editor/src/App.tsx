@@ -1,4 +1,5 @@
 import {
+  Activity,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -14,11 +15,14 @@ import previewIcon from "../src-tauri/icons/preview/icon.png";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import { ArrowDownCircle, Note, PanelLeft, SquarePen, Table } from "@beepky/ui/icons";
 import {
+  ChevronRight,
   CircleAlert,
+  CircleArrowUp,
   GitBranch,
   History,
   ListChecks,
   Search,
+  Settings as SettingsIcon,
   StickyNote,
   Plug,
   MessageSquare,
@@ -278,7 +282,7 @@ export function App() {
     await invoke("restore_windows");
     setAgent(undefined);
   }
-  const [settings, setSettings] = useState<"Editor" | "System">();
+  const [settings, setSettings] = useState<{ section: "App theme" | "Updates" }>();
   const [version, setVersion] = useState("");
   const updater = useUpdater(version, workspace.updates, workspace.stream);
   const icon = updater.preview ? previewIcon : mainIcon;
@@ -920,7 +924,15 @@ export function App() {
     );
   }
 
+  function showBoard() {
+    if (pending.current || document.querySelector("dialog[open]")) return;
+    if (window.innerWidth < 760) showSidebar(false);
+    setGit(undefined);
+    setBoard(true);
+  }
+
   function changeOverview(next?: string) {
+    setBoard(false);
     if (home) setNewLocations((ids) => ids.filter((id) => id !== home.id));
     setEditingIcon(false);
     setOverview(next ? { id: next, previous: workspace.locationViews[next] } : undefined);
@@ -949,13 +961,13 @@ export function App() {
     setBrowsing(false);
     if (window.innerWidth < 760) showSidebar(false);
     if (selected.file) remember(selected.file);
+    setSearch(undefined);
     if (!home && selected.temporary === temporary) return;
     if (tab.file || tab.draft || tab.recovered) setPrevious(temporary);
     sharing.switched();
     setReveal(undefined);
     setJump(undefined);
     setFindRequest(undefined);
-    setSearch(undefined);
     setJustSaved(undefined);
     setDiskCheck(
       recheck && selected.file
@@ -998,13 +1010,14 @@ export function App() {
   }
 
   function selectTab(next: number) {
-    if (next === index && !home) return;
+    if (next === index && !home && !board) return;
     void run(async () => {
       if (await canLeave([])) activate(tabs, next, true);
     });
   }
 
   function closeTab() {
+    if (board) return setBoard(false);
     if (home) return selectTab(index);
     void run(async () => {
       if (await canLeave()) removeTabs(tabs.filter((item) => item !== tab));
@@ -1677,13 +1690,13 @@ export function App() {
       "previous-document":
         tabs.length > 1 &&
         (() => selectTab((index + tabs.length - 1) % tabs.length)),
-      pin: pin &&
+      pin: !board && pin &&
         !reviewing && [pinned ? "Unpin Document" : "Pin Document", pin],
-      reload: !reviewing && reload,
-      history: repository && !reviewing && (() => history()),
-      publish: canPublish && projectFile && (() => sync(projectFile.root)),
+      reload: !board && !reviewing && reload,
+      history: !board && repository && !reviewing && (() => history()),
+      publish: !board && canPublish && projectFile && (() => sync(projectFile.root)),
       agent: mac && [agent ? "Restore Windows" : "Ask Agent…", arrange],
-      "share-draft": shareable &&
+      "share-draft": !board && shareable &&
         !reviewing && [
           live
             ? "Pause MCP for This Draft"
@@ -1836,8 +1849,9 @@ export function App() {
         return;
       }
       if (gitBlocked && action !== "incoming") return;
-      if ((creating || adding || board) && action !== "incoming" && action !== "quit")
+      if ((creating || adding) && action !== "incoming" && action !== "quit")
         return;
+      if (board && ["save", "save-as", "small-window", "find"].includes(action)) return;
       if (action.startsWith("sidebar:")) return sidebarAction(action.slice("sidebar:".length));
       const command = commands.get(action);
       if (command) {
@@ -1883,12 +1897,12 @@ export function App() {
         closeTab();
       if (action === "add-location") addLocation();
       if (action === "settings" || action === "check-updates")
-        setSettings(action === "check-updates" ? "System" : "Editor");
+        setSettings({ section: action === "check-updates" ? "Updates" : "App theme" });
       if (action === "check-updates") void updater.perform("check");
       if (action === "sidebar") showSidebar(!sidebar);
       if (action === "standard") update({ size: "Standard" });
       if (action === "mcp") setMcp(true);
-      if (action === "sticky-board" && !document.querySelector("dialog[open]")) setBoard(true);
+      if (action === "sticky-board") showBoard();
       if (action === "capture")
         void invoke("open_note", { id: null }).catch((cause) =>
           setError(String(cause)),
@@ -2149,13 +2163,14 @@ export function App() {
   const toggle = sidebar ? "Hide locations" : "Show locations";
   const updateButton = updater.offer && (
     <button
+      className="md-app-update"
       aria-label={updateLabel}
       title={`${updateLabel} · Beepky ${updater.offer.version}`}
       aria-haspopup="dialog"
-      onClick={() => setSettings("System")}
+      onClick={() => setSettings({ section: "Updates" })}
     >
-      <ArrowDownCircle />{" "}
-      {(sidebar || viewport < 760) && <span>{updateLabel}</span>}
+      {sidebar ? <CircleArrowUp /> : <ArrowDownCircle />}
+      {!sidebar && viewport < 760 && <span>{updateLabel}</span>}
     </button>
   );
   const documentName = (
@@ -2249,7 +2264,7 @@ export function App() {
             locationProps={drops.locationProps}
             recentDrafts={drafts
               .flatMap((item, i) => {
-                if (home ? item.placeholder && !edited(item) : item === tab)
+                if (home || board ? item.placeholder && !edited(item) : item === tab)
                   return [];
                 const label = tabName(item);
                 return (
@@ -2275,7 +2290,49 @@ export function App() {
               })
               .reverse()}
             activeLocation={location?.id}
-            appUpdate={updateButton}
+            footer={
+              <footer className="md-sidebar-footer">
+                <button aria-current={board ? "page" : undefined} onClick={showBoard}>
+                  <span>Sticky board</span>
+                  {stickies.all.length}
+                  <ChevronRight />
+                </button>
+                <div>
+                  <button
+                    aria-label="Open settings"
+                    title="Settings (⌘,)"
+                    aria-haspopup="dialog"
+                    onClick={() => setSettings({ section: "App theme" })}
+                  >
+                    <SettingsIcon />
+                  </button>
+                  <button
+                    aria-label="Git tools"
+                    title={noteRoot ? `Git tools for ${rootName(noteRoot)}` : "Select a location to use Git tools"}
+                    disabled={!noteRoot || reviewing}
+                    onClick={() => noteRoot && sync(noteRoot, true)}
+                  >
+                    <GitBranch />
+                  </button>
+                  <button
+                    aria-label="New floating note"
+                    title="New floating note"
+                    onClick={() => void openSticky().catch((cause) => setError(String(cause)))}
+                  >
+                    <StickyNote />
+                  </button>
+                  <button
+                    aria-label="Install MCP"
+                    title="Install MCP"
+                    aria-haspopup="dialog"
+                    onClick={() => setMcp(true)}
+                  >
+                    <Plug />
+                  </button>
+                  {updateButton}
+                </div>
+              </footer>
+            }
             locationRevisions={locationRevisions}
             teams={teams}
             gitTools={(root) => sync(root, true)}
@@ -2297,7 +2354,7 @@ export function App() {
             nav={{
               contextMenu: sidebarMenu,
               disclosure,
-              current,
+              current: board ? undefined : current,
               unsaved,
               currentIcon: pageIcon,
               reveal,
@@ -2306,9 +2363,10 @@ export function App() {
               drops,
               selectedFolder,
               selectFolder,
-              overviewId,
+              overviewId: board ? undefined : overviewId,
               overview: (root) => {
                 if (root.id === overviewId) {
+                  setBoard(false);
                   if (viewport < 760) showSidebar(false);
                   return;
                 }
@@ -2359,8 +2417,19 @@ export function App() {
               />
             ),
         )}
+        {board && (
+          <StickyBoard
+            notes={stickies.all}
+            document={home ? undefined : current ?? temporary}
+            location={noteRoot?.path}
+            drafts={new Map(drafts.map((item) => [item.temporary, tabName(item)]))}
+            open={openSticky}
+            close={closeTab}
+          />
+        )}
         <DesktopMenu value={reviewing ? null : commands}>
           <FileImageLoader.Provider value={loadImage}>
+            <Activity mode={board ? "hidden" : "visible"}>
             {home ? locationHome(home) : <DocumentEditor
               session={session}
               noteRevision={tab.noteRevision}
@@ -2501,7 +2570,7 @@ export function App() {
                 newCsv: () => newDocument(true),
                 saveAs: () => void run(() => save("save-as"), true),
                 saveCopy: () => void run(() => save("copy")),
-                settings: () => setSettings("Editor"),
+                settings: () => setSettings({ section: "App theme" }),
                 focus: workspace.writingFocus,
                 toggleFocus: () =>
                   update({
@@ -2528,8 +2597,8 @@ export function App() {
               }}
               fileActions={
                 <>
-                  <button aria-haspopup="dialog" onClick={() => setBoard(true)}>
-                    <StickyNote /> Sticky board…
+                  <button onClick={showBoard}>
+                    <StickyNote /> Sticky board
                   </button>
                   {narrow && agentAction}
                   <button onClick={closeTab} title="Close document (⌘W)">
@@ -2560,6 +2629,7 @@ export function App() {
                 </>
               }
             />}
+            </Activity>
           </FileImageLoader.Provider>
         </DesktopMenu>
         {backupFailed && !error && !sharing.unavailable && (
@@ -2591,16 +2661,6 @@ export function App() {
           </div>
         )}
       </div>
-      {board && (
-        <StickyBoard
-          notes={stickies.all}
-          document={home ? undefined : current ?? temporary}
-          location={noteRoot?.path}
-          drafts={new Map(drafts.map((item) => [item.temporary, tabName(item)]))}
-          open={openSticky}
-          close={() => setBoard(false)}
-        />
-      )}
       {editingIcon && home && (
         <LocationSettings
           name="Location icon"
@@ -2724,7 +2784,7 @@ export function App() {
           locations={locations}
           recent={recent}
           local={tabs.flatMap((item, id) =>
-            !item.file && edited(item) && (home || item !== tab)
+            !item.file && edited(item) && (board || home || item !== tab)
               ? [{ id, name: tabName(item), content: item.draft, open: () => selectTab(id) }]
               : [],
           )}
@@ -2834,8 +2894,7 @@ export function App() {
       )}
       {settings && (
         <Settings
-          section={settings}
-          onSection={setSettings}
+          openTo={settings}
           chooseAgent={
             mac ? () => setAgentPicker({ preferenceOnly: true }) : undefined
           }

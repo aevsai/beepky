@@ -511,12 +511,14 @@ test('web editor uses shared location preferences, search, pins and private note
   await button('Reset icon').click();
   await button('File actions').click();
   await button('Settings').click();
+  await button('Writing space').click();
   await choose('Edit for', 'This document');
   await page.getByText('Using location settings').waitFor();
   await choose('Accent color', 'None');
   assert.equal(await underline(), await page.locator('.rich-editor-surface a').first().evaluate(a => getComputedStyle(a).color));
   await choose('Accent color', 'Purple');
   await choose('Spacing', 'Compact');
+  await button('Page layout').click();
   await choose('Text size', 'Large');
   await button('Close settings').click();
   assert.equal(await editor.getAttribute('data-spacing'), 'Compact');

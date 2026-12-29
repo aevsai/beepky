@@ -683,7 +683,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
               hideEmpty: workspace.hideEmpty,
               open: navigate,
             }}
-            appUpdate={
+            footer={
               <button aria-haspopup="dialog" aria-controls="downloads">
                 <Download /> Download Beepky
               </button>
