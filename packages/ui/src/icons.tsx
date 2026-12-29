@@ -16,6 +16,7 @@ import {
   FolderIcon,
   FolderOpenIcon,
   FolderPlusIcon,
+  FolderSyncIcon,
   GitBranchIcon,
   GoogleSheetIcon,
   Heading01Icon,
@@ -75,6 +76,7 @@ export const Folder = icon(FolderIcon);
 export const FolderExpanded = icon(Folder03Icon);
 export const FolderOpen = icon(FolderOpenIcon);
 export const FolderPlus = icon(FolderPlusIcon);
+export const FolderSync = icon(FolderSyncIcon);
 export const GitBranch = icon(GitBranchIcon);
 export const Heading1 = icon(Heading01Icon);
 export const Heading2 = icon(Heading02Icon);

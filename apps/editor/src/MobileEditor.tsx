@@ -26,9 +26,10 @@ import {
   FileSpreadsheet,
   FileText,
   Folder,
-  FolderOpen,
   FolderPlus,
-  GitBranch,
+  FolderSync,
+  Note as NoteIcon,
+  Table,
   History,
   SquarePen,
 } from "@beepky/ui/icons";
@@ -38,9 +39,11 @@ import {
   StickyNote,
   Check,
   ChevronLeft,
-  ChevronUp,
-  Download,
-  Plus,
+  ArrowUp,
+  House,
+  ListChecks,
+  Search,
+  Settings as SettingsIcon,
   Ellipsis,
   GitCommitHorizontal,
   Save,
@@ -77,6 +80,7 @@ import {
   SavedPageTitle,
   Settings,
   fullPath,
+  FileIcon,
   useBook,
   useWorkspace,
   withoutLocation,
@@ -86,14 +90,15 @@ import {
   type OpenTarget,
   type Target,
 } from "./Workspace";
-import { usePageIcon } from "./Metadata";
+import { readPageIcon, usePageIcon } from "./Metadata";
+import { PageIcon } from "./PageIcon";
 import { writingAttributes } from "./Writing";
 import { dateKey } from "./Notes";
-import { MobileStickies } from "./MobileStickies";
+import { MobileMargins, MobileStickies } from "./MobileStickies";
 import { edited, openSession, useRecovery } from "./mobile-drafts";
 import { useWelcomeNote } from "./welcome";
+import { installGlassButtons } from "./mobile-glass";
 import { useEditorActions } from "./navigation-shortcuts";
-import { useNavigationSwipe } from "./navigation-swipe";
 import "./mobile.css";
 
 type Snapshot = { content: string; version: string };
@@ -134,6 +139,9 @@ type Page = {
   recovered?: boolean;
   copy?: boolean;
   stale?: string;
+  saveError?: string;
+  saving?: boolean;
+  manual?: boolean;
   reload?: number;
   pinned?: boolean;
   placeholder?: boolean;
@@ -169,9 +177,24 @@ async function readPage(
     file: { root, path, version, bookPath },
   };
 }
-const iconModes = ["Line icons", "Emoji", "No icons"] as const;
+const emptyCapture = (page: Page) =>
+  page.autoName && !page.draft.trim() && !page.pinned && !page.notes?.length;
+const canAutosave = (page: Page) =>
+  page.file &&
+  !page.file.root.branch &&
+  edited(page) &&
+  !page.stale &&
+  !page.saveError &&
+  !page.saving &&
+  !page.manual &&
+  !page.recovered;
+
+function focusCapture(node: HTMLElement | null) {
+  if (node) void invoke("focus_capture").catch(console.warn);
+}
 
 export function MobileEditor() {
+  useLayoutEffect(installGlassButtons, []);
   const welcome = useWelcomeNote("mobile");
   const {
     workspace,
@@ -184,7 +207,21 @@ export function MobileEditor() {
   } = useWorkspace(pageKey, { hideEmpty: false });
   const [settings, setSettings] = useState(false);
   const [styling, setStyling] = useState<LocationRef>();
-  const [search, setSearch] = useState<SearchMode | "go" | "go-text">();
+  const [search, setSearch] = useState<SearchMode>();
+  const [wide, setWide] = useState(
+    () => matchMedia("(min-width: 1000px)").matches,
+  );
+  const [home, setHome] = useState(wide);
+  const overview = home && !wide;
+  useEffect(() => {
+    const media = matchMedia("(min-width: 1000px)");
+    const resize = () => {
+      setWide(media.matches);
+      setHome(media.matches);
+    };
+    media.addEventListener("change", resize);
+    return () => media.removeEventListener("change", resize);
+  }, []);
   const [browsing, setBrowsing] = useState<
     Target & { top?: number; fresh?: boolean }
   >();
@@ -197,7 +234,12 @@ export function MobileEditor() {
   >();
   const folder = creating === "copy" ? undefined : creating;
   const [history, setHistory] = useState(false);
-  const [stickies, setStickies] = useState<{ quote?: string; add?: boolean }>();
+  const [stickies, setStickies] = useState<{
+    quote?: string;
+    add?: boolean;
+    all?: boolean;
+    noteId?: string;
+  }>();
   const [daily, setDaily] = useState(false);
   const [incoming, setIncoming] = useState<Incoming[]>([]);
   const [launchLocation, setLaunchLocation] = useState<string>();
@@ -207,7 +249,7 @@ export function MobileEditor() {
   }, [creating]);
   const [jump, setJump] = useState<{ anchor: string }>();
   const [review, setReview] = useState<"commit" | Snapshot>();
-  const [message, setMessage] = useState("");
+  const [commitText, setMessage] = useState<string>();
   const [staged, setStaged] = useState<number[]>([]);
   const [merge, setMerge] = useState<string>();
   const comparison = useRef<HTMLDialogElement>(null);
@@ -219,26 +261,26 @@ export function MobileEditor() {
   >(openSession);
   const restoring = !!session?.files.length;
   const [pages, setPages] = useState<Page[]>(() => {
-    if (session?.drafts.length) return session.drafts;
-    const id = Date.now();
-    return [
-      welcome
-        ? {
-            id,
-            name: welcome.name,
-            saved: welcome.content,
-            draft: welcome.content,
-          }
-        : { ...blank, id },
-    ];
+    const id =
+      Math.max(
+        Date.now(),
+        ...session!.drafts.map((p) => p.id),
+        ...session!.files.map((p) => p.id),
+      ) + 1;
+    const previous: Page[] = [...session!.drafts];
+    if (welcome)
+      previous.push({
+        id: id + 1,
+        name: welcome.name,
+        saved: welcome.content,
+        draft: welcome.content,
+        copy: true,
+      });
+    return [...previous, { ...blank, id }];
   });
-  const [index, setIndex] = useState(() =>
-    Math.max(
-      0,
-      pages.findIndex((page) => page.id === session?.active),
-    ),
-  );
-  const recoveryFailed = useRecovery(pages, pages[index].id, restoring);
+  const [index, setIndex] = useState(pages.length - 1);
+  const [recent, setRecent] = useState<number[]>(session?.recent ?? []);
+  const recoveryFailed = useRecovery(pages, pages[index].id, restoring, recent);
   const [roots, setRoots] = useState<Location[]>([]);
   const [revision, setRevision] = useState(0);
   const source = useMemo(() => mobileLibrary(roots), [roots, revision]);
@@ -253,11 +295,7 @@ export function MobileEditor() {
   const [working, setBusy] = useState(false);
   const busy = restoring || working;
   const [error, setError] = useState("");
-  const [icons, setIcons] = useState<(typeof iconModes)[number]>("Line icons");
-  const [recent, setRecent] = useState<number[]>([]);
   const frame = useRef<HTMLDivElement>(null);
-  const preview = useRef<HTMLSpanElement>(null);
-  const overview = search === "go" || search === "go-text";
   const current = pages[index];
   const { name, draft, saved, file } = current;
   const dirty = edited(current);
@@ -284,14 +322,18 @@ export function MobileEditor() {
   const github = file?.root.branch;
   const changes =
     github && review === "commit"
-      ? pages.filter(
-          (page) =>
-            page.id !== current.id &&
-            page.file?.root.id === file.root.id &&
-            edited(page),
+      ? [current, ...pages.filter((page) => page !== current)].filter(
+          (page) => page.file?.root.id === file.root.id && edited(page),
         )
       : [];
   const selected = changes.filter((page) => staged.includes(page.id));
+  const message =
+    commitText ??
+    (selected.length === 1
+      ? `Update ${selected[0].name}`
+      : selected.length
+        ? `Update ${selected.length} files`
+        : "");
   const { book, rememberListing, resumeBook } = useBook(
     linked && { ...linked, bookPath: file?.bookPath },
     workspace,
@@ -326,9 +368,23 @@ export function MobileEditor() {
   useEffect(() => {
     if (file && !singleFile(file.root.id)) remember(targetOf(file));
   }, [file, remember]);
-  const recentPages = recent
-    .map((id) => pages.findIndex((page) => page.id === id))
-    .filter((i) => i >= 0 && i !== index);
+  const capture = emptyCapture(current) && !current.folder;
+  useEffect(() => {
+    if (!emptyCapture(current))
+      setRecent((ids) =>
+        ids[0] === current.id
+          ? ids
+          : [current.id, ...ids.filter((id) => id !== current.id)].slice(
+              0,
+              100,
+            ),
+      );
+  }, [current.id, !!emptyCapture(current)]);
+  const byId = new Map(pages.map((page) => [page.id, page]));
+  const ordered = [...new Set([...recent, ...byId.keys()])].flatMap((id) => {
+    const page = byId.get(id);
+    return page && !emptyCapture(page) ? [page] : [];
+  });
 
   useLayoutEffect(() => {
     const viewport = window.visualViewport;
@@ -336,9 +392,18 @@ export function MobileEditor() {
     // WKWebView pans as well as resizes. Fixed controls already account for
     // document scroll; don't count it again or treat scaling as a keyboard.
     const root = document.documentElement;
+    let frame = 0;
     const fit = (event?: Event) => {
       if (viewport.scale !== 1) return;
-      const top = Math.max(0, Math.round(viewport.pageTop - window.scrollY));
+      // WebKit can finish panning a focused dialog after its resize event.
+      if (event) {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => fit());
+      }
+      const top = Math.max(
+        0,
+        Math.round(viewport.offsetTop ?? viewport.pageTop - window.scrollY),
+      );
       const hidden = Math.max(
         0,
         Math.round(window.innerHeight - viewport.height),
@@ -375,6 +440,7 @@ export function MobileEditor() {
     window.addEventListener("scroll", fit);
     window.addEventListener("resize", fit);
     return () => {
+      cancelAnimationFrame(frame);
       viewport.removeEventListener("resize", fit);
       viewport.removeEventListener("scroll", fit);
       window.removeEventListener("scroll", fit);
@@ -395,13 +461,15 @@ export function MobileEditor() {
         if (!mounted || !result?.entries) return;
         if (session?.files.length) {
           const opened: Page[] = [];
-          for (const { id, root, path, bookPath } of session.files) {
+          for (const { id, root, path, bookPath, pinned } of session.files) {
             const provider = singleFile(root)
               ? fileRoot(root)
               : result.entries.find((item) => item.id === root);
             if (!provider) continue;
             try {
-              opened.push(await readPage(id, provider, path, bookPath));
+              const page = await readPage(id, provider, path, bookPath);
+              if (singleFile(root) && pinned === true) page.pinned = true;
+              opened.push(page);
             } catch {
               // A missing file must not block other pages or recovered edits.
             }
@@ -410,14 +478,13 @@ export function MobileEditor() {
           if (opened.length !== session.files.length)
             setError("Some pages couldn’t be reopened. Check their locations.");
           if (opened.length) {
-            const all = [...session.drafts, ...opened].sort(session.sort);
-            setPages(all);
-            setIndex(
-              Math.max(
-                0,
-                all.findIndex((page) => page.id === session.active),
-              ),
-            );
+            const restored = session.restore(opened);
+            // Keep the live capture (including typing during provider reads).
+            setPages((all) => [
+              ...restored,
+              ...all.slice(session.drafts.length),
+            ]);
+            setIndex((i) => i + restored.length - session.drafts.length);
           }
         }
         setRoots(result.entries);
@@ -433,40 +500,61 @@ export function MobileEditor() {
     };
   }, []);
 
-  function alignPreview(editor: HTMLElement, card: HTMLElement) {
-    if (!card.offsetWidth || !editor.offsetWidth) return;
-    const rect = card.getBoundingClientRect();
-    editor.style.setProperty(
-      "--preview-transform",
-      `translate(${rect.left - editor.offsetLeft}px, ${rect.top - editor.offsetTop}px) scale(${rect.width / editor.offsetWidth})`,
-    );
-  }
-  // Keep the live editor under its card, including while the strip scrolls.
-  useLayoutEffect(() => {
-    if (!overview) return;
-    const editor = frame.current!;
-    const card = preview.current!;
-    const strip = card.closest(".md-go-pages")!;
-    const position = () => alignPreview(editor, card);
-    function scroll() {
-      editor.style.transition = "none";
-      position();
+  // Serialize writes per document. A later edit must keep its own draft and
+  // use the version returned for the preceding snapshot, even after navigation.
+  const writes = useRef(new Set<number>());
+  async function saveFile(page: Page) {
+    const { file, id, draft } = page;
+    if (!file || file.root.branch || !edited(page) || writes.current.has(id))
+      return;
+    const patch = (change: Partial<Page>, version?: string) =>
+      setPages((all) =>
+        all.map((item) => {
+          if (item.id !== id || !item.file) return item;
+          // Opening a book during a write can change the reading context.
+          return {
+            ...item,
+            ...change,
+            file: version ? { ...item.file, version } : item.file,
+          };
+        }),
+      );
+    writes.current.add(id);
+    patch({ saving: true, saveError: undefined });
+    try {
+      const { version } = await location<{ version: string }>({
+        action: "save",
+        id: file.root.id,
+        path: file.path,
+        version: file.version,
+        content: draft,
+      });
+      if (!version)
+        throw Error("Missing file version. Compare before retrying.");
+      patch(
+        {
+          saved: draft,
+          saving: false,
+          stale: undefined,
+          manual: false,
+        },
+        version,
+      );
+      if (!singleFile(file.root.id)) remember(targetOf(file), Date.now());
+      if (workspace.docs || book) setRevision((value) => value + 1);
+    } catch (cause) {
+      patch({ saving: false, saveError: String(cause) });
+    } finally {
+      writes.current.delete(id);
     }
-    position();
-    const observer = new ResizeObserver(position);
-    observer.observe(card);
-    observer.observe(editor);
-    strip.addEventListener("scroll", scroll);
-    return () => {
-      observer.disconnect();
-      strip.removeEventListener("scroll", scroll);
-      editor.style.transition = "";
-      editor.style.removeProperty("--preview-transform");
-    };
-  }, [overview]);
-
+  }
   function update(patch: Partial<Page>) {
+    if (patch.draft === saved && !current.saving) {
+      patch.manual = false;
+      patch.saveError = undefined;
+    }
     if (current.autoName && patch.draft !== undefined) {
+      patch.copy = !!patch.draft.trim();
       const name = draftName(patch.draft);
       patch.name = name === "Untitled" ? blank.name : name;
     }
@@ -479,7 +567,8 @@ export function MobileEditor() {
   const sharing = useMobileShare(
     current,
     busy ||
-      !!browsing ||
+      !!current.saving ||
+      overview ||
       !!review ||
       !!creating ||
       !!search ||
@@ -487,18 +576,46 @@ export function MobileEditor() {
       !!stickies ||
       daily,
     (text, newName) => {
-      if (!newName) return update({ draft: text, placeholder: false });
+      // Sharing grants draft access only, never provider write access.
+      if (!newName)
+        return update({
+          draft: text,
+          placeholder: false,
+          manual: !!file && !github,
+        });
       sharing.switched();
       setJump(undefined);
-      setPages([
-        ...pages,
-        { id: nextId.current++, name: newName, saved: "", draft: text },
-      ]);
+      const page = {
+        id: nextId.current++,
+        name: newName,
+        saved: "",
+        draft: text,
+      };
+      setPages((all) => [...all, page]);
       setIndex(pages.length);
     },
     (notes) => update({ notes, placeholder: false }),
     setError,
   );
+  const flushFiles = useEffectEvent(() => {
+    if (busy || review || sharing.review) return;
+    for (const page of pages) if (canAutosave(page)) void saveFile(page);
+  });
+  useEffect(() => {
+    if (!pages.some(canAutosave) || busy || review || sharing.review) return;
+    const timer = window.setTimeout(flushFiles, 750);
+    const background = () => {
+      if (document.hidden) flushFiles();
+    };
+    document.addEventListener("visibilitychange", background);
+    window.addEventListener("pagehide", flushFiles);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", background);
+      window.removeEventListener("pagehide", flushFiles);
+    };
+  }, [pages, busy, review, sharing.review]);
+
   function rememberView() {
     const view = browsing
       ? {
@@ -524,7 +641,7 @@ export function MobileEditor() {
     if (browsing && pageKey(browsing) === pageKey(target)) return;
     rememberView();
     setError("");
-    setSearch("go");
+    setHome(true);
     setBrowsing(target);
   }
   const previous = trail.findIndex((view) =>
@@ -553,22 +670,19 @@ export function MobileEditor() {
       );
     else {
       setError("");
-      setSearch("go");
+      setHome(true);
       setBrowsing(view);
     }
   }
   function select(next: number, anchor?: string, returning = false) {
     if (busy || sharing.review || review) return;
     setSearch(undefined);
+    if (!wide) setHome(false);
     if (!returning && (browsing || next !== index)) rememberView();
     setBrowsing(undefined);
     if (next !== index) sharing.switched();
     setJump(anchor ? { anchor } : undefined);
     setError("");
-    if (next !== index && !linked)
-      setRecent((ids) =>
-        [current.id, ...ids.filter((id) => id !== current.id)].slice(0, 4),
-      );
     setIndex(next);
   }
   async function run(
@@ -584,7 +698,6 @@ export function MobileEditor() {
       | "github"
       | "reload"
       | "commit"
-      | "save"
       | Browse,
   ) {
     if (busy || sharing.review || (review && action !== "commit")) return;
@@ -617,7 +730,7 @@ export function MobileEditor() {
         return;
       }
       if (action === "reload") {
-        if (!file) return;
+        if (!file || writes.current.has(current.id)) return;
         const latest = await location<Snapshot>({
           action: "read",
           id: file.root.id,
@@ -627,16 +740,19 @@ export function MobileEditor() {
         setReview(latest);
         return;
       }
-      if (action === "save" || action === "commit") {
-        if (!file || !dirty || !!github !== (action === "commit")) return;
+      if (action === "commit") {
         if (
-          github &&
-          (review !== "commit" || !file.root.account || !message.trim())
+          !file ||
+          !github ||
+          review !== "commit" ||
+          !file.root.account ||
+          !message.trim() ||
+          !selected.length
         )
           return;
-        const { root, path, version } = file;
-        if (action === "commit" && selected.length) {
-          const batch = [current, ...selected];
+        const { root } = file;
+        if (selected.length > 1) {
+          const batch = selected;
           if (batch.length > 32)
             throw Error("Publish up to 32 files at a time.");
           const { versions } = await location<{
@@ -669,22 +785,27 @@ export function MobileEditor() {
             }),
           );
         } else {
-          const result = await location<{ version: string }>({
+          const [page] = selected;
+          const target = page.file!;
+          const { version } = await location<{ version: string }>({
             action: "save",
-            ...(github && { message: message.trim() }),
+            message: message.trim(),
             id: root.id,
-            path,
-            version,
-            content: draft,
+            path: target.path,
+            version: target.version,
+            content: page.draft,
           });
-          update({
-            saved: draft,
-            stale: undefined,
-            file: { ...file, version: result.version },
-          });
+          if (!version)
+            throw Error("Missing commit result. Check GitHub before retrying.");
+          setPages((all) =>
+            all.map((item) =>
+              item.id === page.id
+                ? { ...item, saved: page.draft, file: { ...target, version } }
+                : item,
+            ),
+          );
         }
-        if (!github && linked) remember(linked, Date.now());
-        if (github || workspace.docs || book) setRevision((value) => value + 1);
+        setRevision((value) => value + 1);
         setReview(undefined);
         setMessage("");
         return;
@@ -822,6 +943,15 @@ export function MobileEditor() {
         }
         if (action.action === "remove") {
           if (
+            pages.some(
+              (page) =>
+                page.file?.root.id === id && writes.current.has(page.id),
+            )
+          )
+            throw Error(
+              "Wait for the file to finish saving before disconnecting.",
+            );
+          if (
             !(await confirm(
               `Remove ${label(root)} from Beepky? Open pages stay as copies. No files will be deleted.`,
               { okLabel: "Remove", cancelLabel: "Cancel" },
@@ -842,6 +972,9 @@ export function MobileEditor() {
                     ...page,
                     file: undefined,
                     folder: undefined,
+                    copy: true,
+                    manual: false,
+                    saveError: undefined,
                     stale: undefined,
                   }
                 : page,
@@ -904,13 +1037,19 @@ export function MobileEditor() {
         return;
       }
       if (action === "close") {
+        if (writes.current.has(current.id)) return;
         if (
-          dirty &&
-          !(await confirm(`Discard unsaved changes to ${name}?`, {
-            kind: "warning",
-            okLabel: "Discard",
-            cancelLabel: "Keep editing",
-          }))
+          (dirty || (current.autoName && draft.trim())) &&
+          !(await confirm(
+            current.autoName
+              ? `Discard the local note ${name}?`
+              : `Discard unsaved changes to ${name}?`,
+            {
+              kind: "warning",
+              okLabel: "Discard",
+              cancelLabel: "Keep editing",
+            },
+          ))
         )
           return;
         if (file && singleFile(file.root.id))
@@ -918,11 +1057,13 @@ export function MobileEditor() {
         sharing.switched();
         setJump(undefined);
         draftPositions.current.delete(current.id);
-        const remaining = pages.filter((page) => page.id !== current.id);
-        setPages(
-          remaining.length ? remaining : [{ ...blank, id: nextId.current++ }],
+        const fallback = { ...blank, id: nextId.current++ };
+        setPages((all) =>
+          all.length === 1
+            ? [fallback]
+            : all.filter((page) => page.id !== current.id),
         );
-        setIndex(Math.max(0, Math.min(index, remaining.length - 1)));
+        setIndex(Math.max(0, Math.min(index, pages.length - 2)));
         return;
       }
       if (action === "open")
@@ -985,14 +1126,7 @@ export function MobileEditor() {
       }
       if (busy || sharing.review || review) return;
       if (action === "open" || action === "add") return void run(action);
-      if (
-        overview &&
-        (action === "files" || action === "search" || action === "find")
-      ) {
-        setSearch(action === "search" ? "go-text" : "go");
-        preview.current?.closest("dialog")?.querySelector("input")?.focus();
-        return;
-      }
+      if (overview && action === "find") return setSearch("files");
       if (action === "find") {
         setSearch(undefined);
         sharing.setFind({});
@@ -1027,6 +1161,7 @@ export function MobileEditor() {
     !!review ||
     !!creating ||
     !!search ||
+    overview ||
     !!styling ||
     settings ||
     !!stickies ||
@@ -1054,6 +1189,7 @@ export function MobileEditor() {
         const original = page.file;
         if (
           !original ||
+          page.saving ||
           original.root.branch ||
           (only !== undefined && page.id !== only)
         )
@@ -1080,7 +1216,7 @@ export function MobileEditor() {
         const safe = canReload();
         setPages((all) =>
           all.map((item) => {
-            if (item.file !== original) return item;
+            if (item.file !== original || item.saving) return item;
             if (!safe || !latest || edited(item)) return { ...item, stale };
             return {
               ...item,
@@ -1139,17 +1275,11 @@ export function MobileEditor() {
   }, [incoming, blocked]);
 
   function openPages(opened: Page[], anchor?: string) {
-    const keep =
-      pages.length === 1 &&
-      current.placeholder &&
-      !dirty &&
-      !draft &&
-      !current.pinned
-        ? []
-        : pages;
-    if (!keep.length) sharing.switched();
-    setPages([...keep, ...opened]);
-    select(keep.length, anchor);
+    const keep = (page: Page) => !emptyCapture(page);
+    const next = pages.filter(keep).length;
+    if (next === index) sharing.switched();
+    setPages((all) => [...all.filter(keep), ...opened]);
+    select(next, anchor);
   }
   function replaceDraft(text: string, latest?: Snapshot) {
     if (!file) return;
@@ -1162,6 +1292,7 @@ export function MobileEditor() {
       // Restoring history must keep the original blob SHA for a later conditional push.
       saved: latest?.content ?? saved,
       file: latest ? { ...file, version: latest.version } : file,
+      manual: current.manual && text !== latest?.content,
     };
     const keep = dirty && draft !== text;
     const all = [...pages];
@@ -1169,7 +1300,13 @@ export function MobileEditor() {
       all.splice(
         index,
         1,
-        { ...current, file: undefined, stale: undefined },
+        {
+          ...current,
+          file: undefined,
+          stale: undefined,
+          manual: false,
+          saveError: undefined,
+        },
         next,
       );
     else all[index] = next;
@@ -1191,36 +1328,36 @@ export function MobileEditor() {
     </button>
   );
   function icon(file: string) {
-    if (icons === "No icons") return null;
-    if (icons === "Emoji") return isCsv(file) ? "📊" : "📝";
-    return isCsv(file) ? <FileSpreadsheet /> : <FileText />;
+    return isCsv(file) ? <Table /> : <NoteIcon />;
   }
-  function pageRow(page: Page, i: number) {
-    const file = page.file && !singleFile(page.file.root.id) ? page.file : undefined;
+  function pageRow(page: Page) {
+    const target =
+      page.file && !singleFile(page.file.root.id)
+        ? targetOf(page.file)
+        : undefined;
+    const custom = !isCsv(page.name) && readPageIcon(page.draft);
     return (
       <button
         key={page.id}
         data-nav-item=""
-        aria-current={index === i ? "page" : undefined}
-        onClick={() => select(i)}
+        aria-current={page === current ? "page" : undefined}
+        aria-label={page === current ? `Return to ${page.name}` : page.name}
+        title={target && fullPath(target)}
+        onClick={() => select(pages.indexOf(page))}
       >
-        {file ? rootIcon(file.root.id) : icon(page.name)}
+        {custom ? <PageIcon icon={custom} /> : icon(page.name)}
         <span>
-          {file && workspace.docs && !isCsv(page.name) ? (
-            <SavedPageTitle
-              file={targetOf(file)}
-              source={source}
-              revision={revision}
-            />
+          {target && workspace.docs && !isCsv(page.name) ? (
+            <SavedPageTitle file={target} source={source} revision={revision} />
           ) : (
             page.name
           )}
         </span>
-        {page.stale ? (
+        {page.stale || page.saveError ? (
           <small>Check file</small>
-        ) : (
-          edited(page) && <small>Edited</small>
-        )}
+        ) : page.file?.root.branch && edited(page) ? (
+          <i className="md-unpublished" aria-label="Unpublished changes" />
+        ) : null}
       </button>
     );
   }
@@ -1235,7 +1372,6 @@ export function MobileEditor() {
         ...blank,
         id: nextId.current++,
         placeholder: false,
-        copy: true,
         folder,
       },
     ]);
@@ -1256,7 +1392,7 @@ export function MobileEditor() {
         </span>
       </button>
       <button onClick={() => run("github")}>
-        <GitBranch />
+        <FolderSync />
         <span>
           GitHub repository…<small>Choose a repository and branch</small>
         </span>
@@ -1279,7 +1415,15 @@ export function MobileEditor() {
         data-nav-item=""
         onClick={() => openTarget(target)}
       >
-        {icon(target.path)}
+        <FileIcon
+          file={target}
+          nav={{
+            source,
+            current: documentPath,
+            currentIcon: pageIcon,
+            revision,
+          }}
+        />
         <span>
           {workspace.docs && !isCsv(target.path) ? (
             <SavedPageTitle file={target} source={source} revision={revision} />
@@ -1295,11 +1439,35 @@ export function MobileEditor() {
       </button>
     );
   }
-  function savedPages(label: string, files: Target[]) {
-    const items = files.filter(connected);
-    if (!items.length) return null;
+  const [allRecent, setAllRecent] = useState(false);
+  function collection(label: "Pinned" | "Recents") {
+    const pins = label === "Pinned";
+    const open = ordered.filter((page) => (pins ? page.pinned : !page.pinned));
+    const saved = (pins ? workspace.pins : workspace.recent).filter(
+      (target) => connected(target) && (pins || !isPinned(target)),
+    );
+    const rows = [
+      ...open
+        .filter(
+          (page) =>
+            !page.file ||
+            singleFile(page.file.root.id) ||
+            !isPinned(targetOf(page.file)),
+        )
+        .map(pageRow),
+      ...saved
+        .filter(
+          (target) =>
+            !open.some(
+              (p) => p.file && pageKey(targetOf(p.file)) === pageKey(target),
+            ),
+        )
+        .map((target) => savedPage(target, "")),
+    ];
+    if (!rows.length) return null;
     return (
       <details
+        className="md-home-group"
         open={workspace.expanded[label] ?? true}
         onToggle={(event) => {
           const expanded = event.currentTarget.open;
@@ -1308,11 +1476,19 @@ export function MobileEditor() {
         }}
       >
         <summary>{label}</summary>
-        {items.map((target) => savedPage(target))}
+        {pins || allRecent ? rows : rows.slice(0, 3)}
+        {!pins && rows.length > 3 && (
+          <button
+            className="md-recent-more"
+            onClick={() => setAllRecent(!allRecent)}
+          >
+            {allRecent ? "Show less" : `All ${rows.length} pages`}
+          </button>
+        )}
       </details>
     );
   }
-  function reviewPush(page: Page) {
+  function reviewPush(page: Page, fromHome = false) {
     if (
       !page.file?.root.account ||
       !edited(page) ||
@@ -1321,10 +1497,10 @@ export function MobileEditor() {
       review
     )
       return;
-    if (overview) select(pages.indexOf(page));
+    if (home || page !== current) select(pages.indexOf(page));
     setError("");
-    setStaged([]);
-    setMessage(`Update ${page.name}`);
+    setStaged(fromHome ? [] : [page.id]);
+    setMessage(undefined);
     setReview("commit");
   }
   function locationOverview(root: LocationRef) {
@@ -1388,7 +1564,10 @@ export function MobileEditor() {
             ))}
         </details>
         {publish && (
-          <button aria-haspopup="dialog" onClick={() => reviewPush(publish)}>
+          <button
+            aria-haspopup="dialog"
+            onClick={() => reviewPush(publish, true)}
+          >
             <GitCommitHorizontal /> Publish changes…
           </button>
         )}
@@ -1407,99 +1586,149 @@ export function MobileEditor() {
     ? (file.path.at(-2) ?? file.root.name)
     : current.folder &&
       (basename(current.folder.path) || current.folder.root.path);
-  const popovers = (
-    <>
-      <div
-        id="mobile-icons"
-        popover="auto"
-        onClick={(event) => event.currentTarget.hidePopover?.()}
-      >
-        {iconModes.map((mode) => (
-          <button key={mode} onClick={() => setIcons(mode)}>
-            {mode}
-            {mode === icons && <Check />}
-          </button>
-        ))}
-      </div>
-    </>
-  );
-  const openOverview = () => setSearch("go");
+  const openOverview = () => {
+    setHome(true);
+    resetFolder();
+  };
   function closeOverview() {
     resetFolder();
-    setSearch(undefined);
+    setHome(false);
   }
-  const swipeUp = useNavigationSwipe("up", openOverview);
-  const swipeDown = useNavigationSwipe("down", closeOverview);
   const refresh = () => setRevision((value) => value + 1);
   function save() {
-    if (!current.folder) return void run("save");
+    if (!current.folder) return void saveFile(current);
     setError("");
     setCreating({ ...current.folder, csv: false });
   }
   const canSaveInPlace = !!current.folder || (!!file && !github);
   function bar(menuId: string) {
+    const status =
+      recoveryFailed || current.saveError || current.stale
+        ? "Check file"
+        : current.manual
+          ? "Draft only"
+          : current.saving || (file && !github && dirty)
+            ? "Saving…"
+            : github && !dirty
+              ? "Published"
+              : file && !github
+                ? "Saved"
+                : draft
+                  ? "Draft saved"
+                  : "";
     return (
-      <nav
-        className="md-mobile-bar"
-        aria-label="Document navigation"
-        {...swipeUp}
-      >
+      <nav className="md-mobile-bar" aria-label="Document navigation">
         <button
           className="md-bubble"
-          aria-label="Back"
-          disabled={previous < 0}
-          onClick={back}
+          data-glass={capture ? "house" : "chevron.left"}
+          aria-label="Home"
+          title="Home"
+          aria-keyshortcuts="Meta+L Meta+E"
+          onClick={home ? closeOverview : openOverview}
         >
-          <ChevronLeft />
+          {capture ? <House /> : <ChevronLeft />}
         </button>
-        <div className="md-mobile-path md-bubble" {...locationLook}>
+        <div className="md-mobile-path" {...locationLook}>
           <button
             className="md-mobile-name"
             aria-label="Browse files"
-            aria-keyshortcuts="Meta+L Meta+E"
             aria-description={
               address
                 ? [address.root.path, address.path].filter(Boolean).join("/")
                 : name
             }
-            aria-haspopup="dialog"
             onClick={openOverview}
           >
             <span>
-              {parentName && <small>{parentName}</small>}
-              {name}
+              <small>
+                {github && file
+                  ? label(file.root)
+                  : (parentName ?? "On this device")}
+              </small>
+              {capture ? "New note" : name}
             </span>
-            <ChevronUp />
-          </button>
-          {(dirty || current.folder) && (
-            <button
-              className="md-mobile-save"
-              aria-label={canSaveInPlace ? "Save" : "Save as…"}
-              title={canSaveInPlace ? "Save" : "Save as…"}
-              aria-description={dirty ? "Unsaved changes" : undefined}
-              disabled={busy}
-              onClick={canSaveInPlace ? save : () => run("export")}
-            >
-              {dirty && <small aria-label="Unsaved changes">●</small>}
-              {canSaveInPlace ? <Save /> : <Download />}
-            </button>
-          )}
-          <button popoverTarget={menuId} aria-label="File actions">
-            <Ellipsis />
           </button>
         </div>
+        {current.folder ? (
+          <button
+            className="md-bubble"
+            data-glass="document.badge.plus"
+            aria-label="Create file in folder"
+            onClick={save}
+          >
+            <Save />
+          </button>
+        ) : (
+          status && (
+            <span
+              className="md-mobile-status"
+              role="status"
+              aria-label={dirty ? "Unsaved changes" : undefined}
+            >
+              {!current.saving &&
+                !current.stale &&
+                !current.saveError &&
+                !recoveryFailed &&
+                !current.manual &&
+                status !== "Saving…" && <Check />}
+              {status}
+            </span>
+          )
+        )}
         <button
           className="md-bubble"
-          aria-label="New document"
-          title={
-            destinationFolder
-              ? `New document in ${destinationFolder.path || destinationFolder.root.path}`
-              : "New note"
-          }
-          aria-keyshortcuts="Meta+N"
-          onClick={() => createHere()}
+          data-glass="ellipsis"
+          popoverTarget={menuId}
+          aria-label="File actions"
         >
-          <Plus />
+          <Ellipsis />
+        </button>
+      </nav>
+    );
+  }
+  function shortcuts(checklist: () => void) {
+    const previous = ordered[0];
+    return (
+      <nav
+        ref={focusCapture}
+        className="md-capture-actions"
+        aria-label="Capture shortcuts"
+      >
+        {previous && (
+          <button
+            className="md-bubble md-resume"
+            data-glass={isCsv(previous.name) ? "tablecells" : "doc.text"}
+            aria-label={`Resume ${previous.name}`}
+            onClick={() => select(pages.indexOf(previous))}
+          >
+            {icon(previous.name)}
+            <span>{previous.name.replace(/\.md$/i, "")}</span>
+          </button>
+        )}
+        <button
+          className="md-bubble"
+          data-glass="magnifyingglass"
+          aria-label="Search notes"
+          onClick={() => setSearch("files")}
+        >
+          <Search />
+        </button>
+        <button
+          className="md-bubble"
+          data-glass="checklist"
+          aria-label="Start checklist"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={checklist}
+        >
+          <ListChecks />
+        </button>
+        <button
+          className="md-bubble"
+          data-glass="note"
+          aria-label="Sticky note"
+          onClick={() => setStickies({ all: true, add: true })}
+        >
+          <StickyNote />
         </button>
       </nav>
     );
@@ -1542,9 +1771,12 @@ export function MobileEditor() {
           </button>
         </>
       )}
-      <button popoverTarget="mobile-icons">
-        <FileText /> File icons
-      </button>
+      {previous >= 0 && (
+        <button aria-label="Back" onClick={back}>
+          <ChevronLeft />
+          Back
+        </button>
+      )}
     </>
   );
   return (
@@ -1555,12 +1787,36 @@ export function MobileEditor() {
       data-size={workspace.size}
       data-width={workspace.width}
       {...writingAttributes(writing, pageIcon)}
-      inert={busy}
+      inert={working}
       aria-busy={busy}
     >
       {stickies && (
         <MobileStickies
           {...stickies}
+          source={(key) => {
+            const page = pages.find(
+              (p) =>
+                (p.file && !singleFile(p.file.root.id)
+                  ? pageKey(targetOf(p.file))
+                  : `draft:${p.id}`) === key,
+            );
+            const root = locations.find(
+              (r) => key === r.id || key.startsWith(r.id + "/"),
+            );
+            if (!page && !root) return;
+            const path = root ? key.slice(root.id.length + 1) : "";
+            return {
+              name: page?.name ?? (basename(path) || root!.path),
+              open: () => {
+                setStickies(undefined);
+                if (page) select(pages.indexOf(page));
+                else if (root) {
+                  if (path) openTarget({ root, path });
+                  else browse({ root, path });
+                }
+              },
+            };
+          }}
           target={documentKey}
           location={linked?.root.id}
           close={() => setStickies(undefined)}
@@ -1649,249 +1905,242 @@ export function MobileEditor() {
           close={() => setSettings(false)}
         />
       )}
+      {home && (
+        <aside
+          className="md-home"
+          aria-label="Home"
+          inert={restoring}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Escape" &&
+              !event.currentTarget.querySelector(":popover-open")
+            )
+              closeOverview();
+          }}
+        >
+          <header className="md-home-bar">
+            <button
+              className="md-home-logo"
+              aria-label="Close navigation"
+              aria-keyshortcuts="Meta+E Meta+L"
+              onClick={closeOverview}
+            >
+              <img src={appIcon} alt="" />
+            </button>
+            <h1>Home</h1>
+            <button
+              className="md-bubble"
+              data-glass="magnifyingglass"
+              aria-label="Search notes"
+              aria-keyshortcuts="Meta+P"
+              onClick={() => setSearch("files")}
+            >
+              <Search />
+            </button>
+            <button
+              className="md-bubble"
+              data-glass="note"
+              aria-label="Stickies"
+              onClick={() => setStickies({ all: true })}
+            >
+              <StickyNote />
+            </button>
+            <button
+              className="md-bubble"
+              data-glass="gearshape"
+              aria-label="Settings"
+              aria-keyshortcuts="Meta+,"
+              onClick={() => setSettings(true)}
+            >
+              <SettingsIcon />
+            </button>
+          </header>
+          <div
+            className="md-go-list"
+            ref={(node) => {
+              if (node && browsing?.top && !node.scrollTop)
+                node.scrollTop = browsing.top;
+            }}
+          >
+            {error && !creating && !review && (
+              <div role="alert">
+                {error}
+                <button onClick={() => setError("")}>Dismiss</button>
+              </div>
+            )}
+            {!browsing && collection("Recents")}
+            <LocationPicker
+              current={selectedFolder}
+              currentPage={documentPath}
+              currentIcon={pageIcon}
+              openPage={openTarget}
+              newPage={newDraft}
+              openFile={() => void run("open")}
+              pending={(root) => {
+                const changes = pages.filter(
+                  (page) =>
+                    page.file?.root.id === root.id &&
+                    page.file.root.account &&
+                    edited(page),
+                );
+                if (!changes.length) return null;
+                return (
+                  <button
+                    className="md-pending"
+                    data-glass="arrow.up"
+                    aria-label={`Review ${changes.length} unpublished changes in ${root.path}`}
+                    onClick={() => reviewPush(changes[0], true)}
+                  >
+                    <ArrowUp />
+                    {changes.length}
+                  </button>
+                );
+              }}
+              folder={browsing}
+              workspace={workspace}
+              update={preferences}
+              style={setStyling}
+              locations={locations}
+              icon={rootIcon}
+              browse={browse}
+              up={up}
+              source={source}
+              refresh={refresh}
+              remove={(id) => void run({ action: "remove", id })}
+              add={addLocations}
+            >
+              {browsing && (
+                <div className="md-browser" {...locationLook}>
+                  {!browsing.path && locationOverview(browsing.root)}
+                  <FolderContents
+                    key={pageKey(browsing)}
+                    folder={browsing}
+                    source={source}
+                    current={documentPath}
+                    currentIcon={pageIcon}
+                    docs={workspace.docs}
+                    hideEmpty={workspace.hideEmpty}
+                    revision={revision}
+                    icon={icon}
+                    browse={browse}
+                    open={openTarget}
+                    refresh={refresh}
+                  />
+                </div>
+              )}
+            </LocationPicker>
+            {!browsing && (
+              <>
+                {collection("Pinned")}
+                {book && (
+                  <details>
+                    <summary>Book pages</summary>
+                    <PageNavigation
+                      book={book}
+                      currentIcon={pageIcon}
+                      disclosure={disclosure}
+                      open={openTarget}
+                    />
+                  </details>
+                )}
+                {workspace.books.map((bookmark) => {
+                  if (
+                    bookmark.id === book?.root.id &&
+                    bookmark.path === book.path
+                  )
+                    return null;
+                  const root = locations.find((r) => r.id === bookmark.id);
+                  return (
+                    root && (
+                      <button
+                        data-nav-item=""
+                        key={pageKey({ root, path: bookmark.path })}
+                        title={fullPath({ root, path: bookmark.path })}
+                        onClick={() =>
+                          run({
+                            action: "read",
+                            target: { root, path: bookmark.page },
+                            bookmark,
+                          })
+                        }
+                      >
+                        <BookOpen />
+                        Resume {basename(bookmark.path) || root.path}
+                      </button>
+                    )
+                  );
+                })}
+              </>
+            )}
+          </div>
+          <footer className="md-home-compose">
+            <OverviewMenu label="New" trigger={<Ellipsis />}>
+              <strong>
+                {destinationFolder
+                  ? `Create in ${destinationFolder.path ? fullPath(destinationFolder) : destinationFolder.root.path}`
+                  : "Choose where to save later"}
+              </strong>
+              <button onClick={() => createHere()}>
+                <SquarePen />
+                New note
+              </button>
+              <button onClick={() => createHere(true)}>
+                <FileSpreadsheet />
+                New CSV
+              </button>
+              {destinationFolder && (
+                <button onClick={() => newDraft()}>
+                  <FileText /> Note without a folder
+                </button>
+              )}
+              {!!destinations.length && (
+                <button
+                  onClick={() => {
+                    closeOverview();
+                    setDaily(true);
+                  }}
+                >
+                  <CalendarDays />
+                  Daily file…
+                </button>
+              )}
+            </OverviewMenu>
+            <button
+              className="md-bubble md-primary"
+              data-glass="square.and.pencil"
+              aria-label="New note"
+              aria-keyshortcuts="Meta+N"
+              onClick={() =>
+                newDraft(
+                  browsing && !browsing.root.branch ? browsing : undefined,
+                )
+              }
+            >
+              <SquarePen />
+            </button>
+          </footer>
+        </aside>
+      )}
       {search && (
         <SearchDialog
           source={source}
           locations={locations}
-          recent={overview ? undefined : workspace.recent}
+          recent={workspace.recent}
           current={address?.root.id}
-          mode={
-            search === "go" ? "files" : search === "go-text" ? "search" : search
-          }
-          preview={
-            overview && (
-              <div
-                className="md-go-pages"
-                role="group"
-                aria-label="Open pages"
-                {...swipeDown}
-              >
-                {[
-                  index,
-                  ...pages.map((_, i) => i).filter((i) => i !== index),
-                ].map((i) => {
-                  const page = pages[i];
-                  const active = i === index;
-                  const status = page.stale
-                    ? "Check file"
-                    : edited(page)
-                      ? "Edited"
-                      : "";
-                  return (
-                    <button
-                      key={page.id}
-                      className="md-go-preview"
-                      data-nav-item=""
-                      aria-current={active ? "page" : undefined}
-                      aria-label={active ? `Return to ${page.name}` : page.name}
-                      aria-description={[
-                        page.file && fullPath(targetOf(page.file)),
-                        status,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                      onClick={(event) => {
-                        if (active) return closeOverview();
-                        // Start the return transition at the tapped card, not the old page.
-                        const editor = frame.current!;
-                        editor.style.transition = "none";
-                        alignPreview(
-                          editor,
-                          event.currentTarget.querySelector(
-                            ".md-go-thumbnail",
-                          )!,
-                        );
-                        editor.getBoundingClientRect();
-                        select(i);
-                      }}
-                    >
-                      <span
-                        className="md-go-thumbnail"
-                        ref={active ? preview : undefined}
-                      >
-                        <span>
-                          {page.draft.slice(0, 900).replace(/^#+ /gm, "") ||
-                            "Blank page"}
-                        </span>
-                      </span>
-                      <span className="md-go-caption">
-                        {icon(page.name)}
-                        <strong>{page.name}</strong>
-                        {status && <small title={status}>●</small>}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )
-          }
-          home={
-            overview && (
-              <>
-                {error && !creating && (
-                  <div role="alert">
-                    {error}
-                    <button onClick={() => setError("")}>Dismiss</button>
-                  </div>
-                )}
-                <nav className="md-go-actions" aria-label="Documents">
-                  <OverviewMenu label="New" trigger={<SquarePen />}>
-                    <strong>
-                      {destinationFolder
-                        ? `Create in ${destinationFolder.path ? fullPath(destinationFolder) : destinationFolder.root.path}`
-                        : "Choose where to save later"}
-                    </strong>
-                    <button
-                      aria-keyshortcuts="Meta+N"
-                      onClick={() => createHere()}
-                    >
-                      <SquarePen />
-                      New note
-                    </button>
-                    <button onClick={() => createHere(true)}>
-                      <FileSpreadsheet />
-                      New CSV
-                    </button>
-                    {destinationFolder && (
-                      <button onClick={() => newDraft()}>
-                        <FileText /> Note without a folder
-                      </button>
-                    )}
-                    {!!destinations.length && (
-                      <button
-                        onClick={() => {
-                          closeOverview();
-                          setDaily(true);
-                        }}
-                      >
-                        <CalendarDays />
-                        Daily file…
-                      </button>
-                    )}
-                  </OverviewMenu>
-                  <button
-                    aria-label="Open file"
-                    title="Open file"
-                    aria-keyshortcuts="Meta+O"
-                    onClick={() => run("open")}
-                  >
-                    <FolderOpen />
-                  </button>
-                  <button
-                    aria-label="Sticky note"
-                    title="Sticky note"
-                    onClick={() => {
-                      closeOverview();
-                      setStickies({ add: true });
-                    }}
-                  >
-                    <StickyNote />
-                  </button>
-                </nav>
-                <LocationPicker
-                  current={selectedFolder}
-                  folder={browsing}
-                  workspace={workspace}
-                  update={preferences}
-                  style={setStyling}
-                  locations={locations}
-                  icon={rootIcon}
-                  browse={browse}
-                  up={up}
-                  source={source}
-                  refresh={refresh}
-                  remove={(id) => void run({ action: "remove", id })}
-                  add={addLocations}
-                >
-                  {browsing && (
-                    <div className="md-browser" {...locationLook}>
-                      {!browsing.path && locationOverview(browsing.root)}
-                      <FolderContents
-                        key={pageKey(browsing)}
-                        folder={browsing}
-                        source={source}
-                        current={documentPath}
-                        currentIcon={pageIcon}
-                        docs={workspace.docs}
-                        hideEmpty={workspace.hideEmpty}
-                        revision={revision}
-                        icon={icon}
-                        browse={browse}
-                        open={openTarget}
-                        refresh={refresh}
-                      />
-                    </div>
-                  )}
-                </LocationPicker>
-                {!browsing && (
-                  <>
-                    {savedPages("Pinned", workspace.pins)}
-                    {savedPages("Recent", workspace.recent)}
-                    {book && (
-                      <details>
-                        <summary>Book pages</summary>
-                        <PageNavigation
-                          book={book}
-                          currentIcon={pageIcon}
-                          disclosure={disclosure}
-                          open={openTarget}
-                        />
-                      </details>
-                    )}
-                    {workspace.books.map((bookmark) => {
-                      if (
-                        bookmark.id === book?.root.id &&
-                        bookmark.path === book.path
-                      )
-                        return null;
-                      const root = locations.find((r) => r.id === bookmark.id);
-                      return (
-                        root && (
-                          <button
-                            data-nav-item=""
-                            key={pageKey({ root, path: bookmark.path })}
-                            title={fullPath({ root, path: bookmark.path })}
-                            onClick={() =>
-                              run({
-                                action: "read",
-                                target: { root, path: bookmark.page },
-                                bookmark,
-                              })
-                            }
-                          >
-                            <BookOpen />
-                            Resume {basename(bookmark.path) || root.path}
-                          </button>
-                        )
-                      );
-                    })}
-                    {pages.some((page) => page.pinned) && (
-                      <>
-                        <h3>Pinned pages</h3>
-                        {pages.map(
-                          (page, i) => page.pinned && pageRow(page, i),
-                        )}
-                      </>
-                    )}
-                    {!!recentPages.length && (
-                      <>
-                        <h3>Recent pages</h3>
-                        {recentPages.map((i) => pageRow(pages[i], i))}
-                      </>
-                    )}
-                  </>
-                )}
-              </>
-            )
-          }
+          mode={search}
+          local={ordered
+            .filter((p) => !p.file || singleFile(p.file.root.id))
+            .map((p) => ({
+              id: p.id,
+              name: p.name,
+              content: p.draft,
+              open: () => select(pages.indexOf(p)),
+            }))}
           wikiFrom={linked?.path}
           docs={workspace.docs}
-          setSearch={(mode) => {
-            if (!mode) return closeOverview();
-            setSearch(overview ? (mode === "search" ? "go-text" : "go") : mode);
-          }}
+          setSearch={setSearch}
           open={(target) => {
-            if (!overview) setSearch(undefined);
+            setSearch(undefined);
             if (typeof search === "object")
               void run({
                 action: "read",
@@ -1901,7 +2150,7 @@ export function MobileEditor() {
             else openTarget(target);
           }}
           add={() => {
-            closeOverview();
+            setSearch(undefined);
             void run("add");
           }}
         />
@@ -2044,33 +2293,27 @@ export function MobileEditor() {
             {review === "commit" ? "Review changes" : "Review latest version"}
           </h2>
           <p>
-            {label(file.root)} › {file.path.join(" › ")}
+            {label(file.root)}
+            {review !== "commit" && ` › ${file.path.join(" › ")}`}
           </p>
           {review === "commit" ? (
             <>
-              <Comparison before={saved} after={draft} />
-              {changes.length > 0 && (
-                <>
-                  <h3>Include other edits on this branch</h3>
-                  {changes.length < 32 ? (
-                    <button
-                      onClick={() =>
-                        setStaged(
-                          selected.length === changes.length
-                            ? []
-                            : changes.map((page) => page.id),
-                        )
-                      }
-                    >
-                      {selected.length === changes.length
-                        ? "Deselect others"
-                        : "Select all"}
-                    </button>
-                  ) : (
-                    <p>Publish up to 32 files at a time.</p>
-                  )}
-                </>
+              {changes.length > 1 && changes.length <= 32 && (
+                <button
+                  onClick={() =>
+                    setStaged(
+                      selected.length === changes.length
+                        ? []
+                        : changes.map((p) => p.id),
+                    )
+                  }
+                >
+                  {selected.length === changes.length
+                    ? "Deselect all"
+                    : "Select all"}
+                </button>
               )}
+              {changes.length > 32 && <p>Publish up to 32 files at a time.</p>}
               {changes.map((page) => (
                 <div key={page.id}>
                   <label>
@@ -2078,7 +2321,7 @@ export function MobileEditor() {
                       type="checkbox"
                       checked={staged.includes(page.id)}
                       disabled={
-                        selected.length >= 31 && !staged.includes(page.id)
+                        selected.length >= 32 && !staged.includes(page.id)
                       }
                       onChange={(event) =>
                         setStaged(
@@ -2105,7 +2348,9 @@ export function MobileEditor() {
               </label>
               <p>
                 Publish{" "}
-                {selected.length ? `${selected.length + 1} files` : "this file"}{" "}
+                {selected.length === 1
+                  ? "one file"
+                  : `${selected.length} files`}{" "}
                 directly to {github} as @{file.root.account}.
               </p>
             </>
@@ -2143,7 +2388,9 @@ export function MobileEditor() {
             </button>
             {review === "commit" ? (
               <button
-                disabled={busy || !message.trim()}
+                className="md-publish-confirm"
+                data-glass=""
+                disabled={busy || !selected.length || !message.trim()}
                 onClick={() => run("commit")}
               >
                 Commit and push
@@ -2158,7 +2405,11 @@ export function MobileEditor() {
           </footer>
         </dialog>
       )}
-      <div className="md-mobile-frame" ref={frame}>
+      <div
+        className="md-mobile-frame md-mobile-editor"
+        ref={frame}
+        inert={overview}
+      >
         <FileImageLoader.Provider value={loadImage}>
           <DocumentEditor
             key={`${current.id}:${sharing.generation}:${current.reload ?? 0}`}
@@ -2198,6 +2449,18 @@ export function MobileEditor() {
                     Recovered draft · Save a copy to keep it.
                   </div>
                 )}
+                {current.saveError && (
+                  <div role="alert">
+                    {current.saveError} <button onClick={save}>Retry</button>{" "}
+                    <button onClick={() => run("reload")}>Compare…</button>
+                  </div>
+                )}
+                {current.manual && !current.saveError && (
+                  <div className="md-sharing">
+                    Shared edits are draft only.{" "}
+                    <button onClick={save}>Save to original</button>
+                  </div>
+                )}
                 {current.stale && (
                   <div role="alert">
                     {current.stale}
@@ -2213,7 +2476,7 @@ export function MobileEditor() {
               </>
             }
             breadcrumbs={bar}
-            navigation={popovers}
+            capture={capture && !working ? shortcuts : undefined}
             searchAction={
               <>
                 {navigationActions}
@@ -2226,7 +2489,8 @@ export function MobileEditor() {
                   {canSaveInPlace && (
                     <button
                       aria-keyshortcuts="Meta+S"
-                      disabled={!!file && !dirty}
+                      aria-label="Save"
+                      disabled={!!file && (!dirty || current.saving)}
                       onClick={save}
                     >
                       <Save /> Save
@@ -2258,12 +2522,25 @@ export function MobileEditor() {
                   ? togglePin(linked)
                   : update({ pinned: !current.pinned }),
               pinned: linked ? isPinned(linked) : current.pinned,
-              reload: file ? () => run("reload") : undefined,
+              reload: file && !current.saving ? () => run("reload") : undefined,
               reloadLabel: github ? "Pull latest file…" : "Reload from Files…",
               extra: (
-                <button aria-keyshortcuts="Meta+W" onClick={() => run("close")}>
-                  <X /> Close page
-                </button>
+                <>
+                  <button
+                    aria-keyshortcuts="Meta+N"
+                    aria-label="New document"
+                    onClick={() => createHere()}
+                  >
+                    <SquarePen /> New note
+                  </button>
+                  <button
+                    disabled={current.saving}
+                    aria-keyshortcuts="Meta+W"
+                    onClick={() => run("close")}
+                  >
+                    <X /> Close page
+                  </button>
+                </>
               ),
             }}
             fileActions={
@@ -2291,6 +2568,25 @@ export function MobileEditor() {
             }
           />
         </FileImageLoader.Provider>
+        {!sharing.review && !isCsv(name) && !isMdx(name) && (
+          <MobileMargins
+            key={documentKey}
+            target={documentKey}
+            location={linked?.root.id}
+            open={(noteId) => setStickies({ noteId })}
+          />
+        )}
+        {github && file.root.account && dirty && !sharing.review && (
+          <button
+            className="md-bubble md-primary md-publish"
+            data-glass="arrow.up"
+            aria-label="Review and publish changes"
+            aria-haspopup="dialog"
+            onClick={() => reviewPush(current)}
+          >
+            <ArrowUp />
+          </button>
+        )}
       </div>
     </main>
   );

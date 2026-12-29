@@ -41,47 +41,37 @@ Beepky highlights the code without running it.
 
 ## 📝 Write your own note
 
-Tap **+** for a blank note. Its first nonblank line suggests the filename: `# Trip plans` becomes `Trip plans.md`.
+Beepky opens a blank note at launch. Start typing to keep a note on this device. The first line suggests a filename: `# Trip plans` becomes `Trip plans.md`. Before you type, you can resume your last note, search, start a checklist or jot down a sticky.
 
-Tap the **filename** or swipe up on the bottom bar to browse. The three icons below search are **New**, **Open file** and **Sticky note**. **Back** retraces your visits without closing pages.
+Tap the top left button for **Home**. Find your notes in **Recents** or **Pinned**, or tap the yellow pencil for a new one. Tap **⋯** beside the pencil to start a CSV or open a daily file.
 
-- **Open a file:** Tap the open folder below search and choose a document in Files. After editing, tap the disk icon to update the original.
-- **Browse a folder:** Under **Locations**, choose **Files folder…**. If you already have a location, tap the folder with a **+** first.
-- **Make a copy:** Choose **⋯ → File → Save as…** and pick a different name or destination. The open page stays linked to the original.
-- **Start a spreadsheet:** Choose **New → New CSV**.
+Open **Stickies** on Home to search or edit private notes. Use **⋯ → Edit → Add sticky** to attach one to a page. While reading, pull the page sideways to peek at its margins. Let go to return to the text. Stickies stay on this device, outside your files and GitHub commits.
 
-Use **⋯** for **File**, **Edit** and **View**. Choose **View → Enter zen mode** to hide the path and outline. The **⋯** button stays available to exit.
+## 📂 Work with Files
 
-After a restart, Beepky reopens your pages in order and returns to the selected page. Saved files reload from their locations. Unsaved edits recover as private copies on this device. Recovery never updates an original or pushes to GitHub.
+- **Open a file:** Tap the open folder beside **Locations**. Beepky saves edits to the original automatically after a pause. Assistant edits stay in the draft until you choose to save them.
+- **Connect a folder:** Tap the folder with a **+**, then **Files folder…**. Tap folder names to expand or collapse them.
+- **Create a file:** Tap **+** beside a Files folder, write your note, then tap the disk and confirm its name. Changing the first line later won’t rename the file.
+- **Make a copy:** Choose **⋯ → File → Save as…** and pick a different name or destination. The open page stays linked to the original. **Share a copy…** sends your draft without saving it.
 
-If another app sends a copy instead of the original, tap the download arrow to save it in Files. **⋯ → Share a copy…** sends your draft through the iOS share sheet without marking it saved.
+If a save fails, retry or compare versions. On restart, edits that didn’t reach Files recover as separate copies. Recovery never updates an original or pushes to GitHub.
 
-With a keyboard, use **⌘N** for a new page, **⌘O** to open files, **⌘E** or **⌘L** for locations, **⇧Esc** for zen mode, **⌘F** to find text and **⌘P** to find a file. **⌘S** updates a linked Files document. For an unlinked draft, it offers to create a file in Beepky in iCloud if connected. Otherwise it opens **Save as…**. It never pushes to GitHub.
+To sync without Git, choose **Home → Add location → Beepky in iCloud…**. In Files, choose or create `iCloud Drive/Beepky`. Connect the same folder on each device.
 
-## 📂 Working on a desktop too?
+## 📖 Find your way around
 
-To sync without Git, choose **Beepky in iCloud…** under **Browse → Locations**. If you already have locations, tap **Add location** first. In Files, choose or create `iCloud Drive/Beepky`. Connect that same folder on each device. It’s the default for new files when you’re not in another folder.
+Search from Home for notes and paths, or switch to **Text** for saved text in Files or GitHub. **⋯ → Edit → Find in document** searches your current draft.
 
-In a folder, choose **New → New note** to start a draft there. Nothing is written until you tap **Save**, confirm the filename and location, then tap **Create file**. Changing the first line later won’t rename the saved file. Choose **New → Note without a folder** to pick a destination later.
+Tap a location’s icon for **Continue working**, **Changes** and its files. Tap the location title to set a colored icon, emoji or logo. Choose **⋯ → Edit → Page icon…** for a document icon.
 
-Choose **⋯ → Save to folder…** for a linked copy in an existing Files folder, such as `Plans/Trip.md`. The original page stays open. If another app changes the file, use **Reload from Files…** to compare versions.
+Open the list menu beside **Locations** for **Documentation view** and **Reorder locations**. Folders with four or more Markdown pages get a chapter list under **Book pages**.
 
-Choose **⋯ → View → Search locations…** for filenames and paths, or switch to **Text** for saved text in Files or GitHub. Choose **Search next files** to continue a branch search. **⋯ → Edit → Find in document** searches your current draft. Links and local images resolve inside the connected folder or repository.
+With a keyboard, use **⌘N** for a new page, **⌘O** to open files, **⌘E** or **⌘L** for Home, **⇧Esc** for zen mode, **⌘F** to find text and **⌘P** to find a file. **⌘S** saves a linked Files document. It never pushes to GitHub.
 
-Tap a location for **Continue working**, **Changes** and its files. Changes shows recent saves or GitHub commits. Tap a commit to inspect its files. To rearrange locations, tap the three horizontal lines beside **Locations**, then **Reorder locations**. This doesn’t move any files.
+## 🗂️ Work with GitHub
 
-Tap the three horizontal lines and turn on **Documentation view** to show page titles. Folders with four or more Markdown pages get a chapter list under **Book pages**. Use **Style for…** in the same menu inside a location to change its theme, typeface, spacing or accent color. Tap **Use app defaults** to reset it.
+Choose **Home → Add location → GitHub repository…**. You can read public repositories without signing in. To publish edits, choose **Sign in with GitHub → Copy code and open GitHub**. Paste the code only at `github.com/login/device`, approve Beepky and return to choose or create a branch. **Include private repositories** requests access to all repositories you can access, not just the one you choose.
 
-Tap the **location title** above its files to set a colored icon, emoji or logo. Choose **⋯ → Settings** for focus, colors and layout. Choose **⋯ → Edit → Page icon…** for a document icon. Tap a photo to find its frame control or tap a table cell for **Wide table** and **Focus table**.
+Edits stay local until you publish. Tap the arrow at the bottom right of an edited note or the count beside the repository on Home. Select the files, check the branch, diffs and commit message, then tap **Commit and push**. **Save as…** never publishes.
 
-Choose **Browse → Sticky note** to jot down a thought. **⋯ → Edit → Saved stickies…** shows private notes for this document, a location or all pages. **Browse → New → Daily file…** opens today’s note in a connected Files folder and can open it at launch.
-
-Choose **GitHub repository…** under **Browse → Locations**. If you already have locations, tap **Add location** first. You can read public repositories without signing in. To publish edits, choose **Sign in with GitHub → Copy code and open GitHub**. Paste the code only at `github.com/login/device`, approve Beepky and return to choose or create a branch. Turn on **Include private repositories** before signing in only if needed: it requests access to all repositories you can access, not just the one you choose.
-
-If your build asks for a fine-grained token instead, grant Contents read and write for the repositories you choose. To publish an edit, choose **⋯ → Review and push…**. Check the branch, diff and message. You can include other edited files on the same branch before tapping **Commit and push**. **Save as…** never publishes.
-
-When several people have worked on a GitHub branch recently, the file list shows who last edited each page. Photos appear automatically, with initials when a photo is unavailable. If you’re the only author, the badges stay hidden.
-
-From a GitHub file, open **⋯ → Version history…** to compare earlier versions and restore one as a draft. Your unsaved edits stay open separately. Choose **Activity** for branch changes or **Authors** for published line history when signed in. Choose **Pull requests** to read discussions and patches or confirm a merge into your connected branch. Posting a review or creating a PR requires Pull requests write access and your confirmation.
-
-For Git history on desktop, add a trusted repository’s top-level folder as a location. Open a file and choose **⋯ → Version history… → View local history** to compare versions or restore an earlier draft.
+Open **⋯ → File → Version history…** to compare earlier versions and restore one as a draft. Choose **Activity** for branch changes, **Authors** for published line history or **Pull requests** to review discussions and patches.

@@ -13,17 +13,23 @@ import {
   BookOpen,
   Check,
   ChevronLeft,
-  ChevronRight,
   ListFilter,
   RefreshCw,
   Save,
-  Folder,
   Palette,
-  FolderPlus,
   Settings,
   X,
 } from "lucide-react";
 import { isCsv } from "@beepky/ui/csv";
+import {
+  ChevronRight,
+  Folder,
+  FolderExpanded,
+  FolderOpen,
+  FolderPlus,
+  Plus,
+} from "@beepky/ui/icons";
+import "./mobile-location-tree.css";
 import {
   basename,
   FileIcon,
@@ -128,6 +134,9 @@ export function OverviewMenu({
   );
 }
 
+type FolderSource = LibrarySource &
+  Partial<Pick<ReturnType<typeof mobileLibrary>, "browse" | "cachedList">>;
+
 export function LocationPicker({
   current,
   folder,
@@ -142,6 +151,12 @@ export function LocationPicker({
   source,
   remove,
   refresh,
+  openPage,
+  newPage,
+  pending,
+  openFile,
+  currentPage,
+  currentIcon,
   children,
 }: {
   current?: Target;
@@ -154,9 +169,15 @@ export function LocationPicker({
   up: () => void;
   icon: (id: string) => ReactNode;
   add: ReactNode;
-  source: LibrarySource;
+  source: FolderSource;
   remove: (id: string) => void;
   refresh: () => void;
+  openPage?: (target: OpenTarget) => void;
+  newPage?: (folder: Target) => void;
+  pending?: (root: Location) => ReactNode;
+  openFile?: () => void;
+  currentPage?: string;
+  currentIcon?: string;
   children: ReactNode;
 }) {
   const [editing, setEditing] = useState<(typeof locations)[number]>();
@@ -173,13 +194,136 @@ export function LocationPicker({
     next.splice(to, 0, ...next.splice(from, 1));
     update({ locations: next });
   }
+  const visible = workspace.expanded.Locations ?? true;
+  function expand(key: string, value: boolean) {
+    update({ expanded: { ...workspace.expanded, [key]: value } });
+  }
+  function treeFolder(target: Target, name: string, index: number): ReactNode {
+    const { root, path } = target;
+    const location = locations[index];
+    const key = `${encodeURIComponent(root.id)}/folder/${path}`;
+    const expanded = !!workspace.expanded[key] && !ordering;
+    const label =
+      !path &&
+      locations.some((other) => other !== location && other.path === name)
+        ? `${name} · ${index + 1}`
+        : name;
+    return (
+      <div
+        key={key}
+        className={path ? "md-go-subfolder" : "md-go-location"}
+        role="group"
+        aria-label={label}
+        {...(!path && writingAttributes(writingStyle(workspace, root.id)))}
+      >
+        <div
+          className="md-go-branch"
+          onKeyDown={(event) => {
+            if (
+              path ||
+              !event.altKey ||
+              !["ArrowUp", "ArrowDown"].includes(event.key)
+            )
+              return;
+            event.preventDefault();
+            move(index, index + (event.key === "ArrowUp" ? -1 : 1));
+          }}
+        >
+          <button
+            className="md-location-icon"
+            aria-label={`Browse ${label}`}
+            title={`Browse ${label}`}
+            onClick={() => browse(target)}
+          >
+            {!path ? icon(root.id) : expanded ? <FolderExpanded /> : <Folder />}
+          </button>
+          <button
+            className="md-go-root"
+            data-nav-item=""
+            aria-description={
+              !path
+                ? `${location.readOnly ? "Read only. " : ""}Option+Up or Option+Down to reorder`
+                : undefined
+            }
+            aria-current={
+              root.id === current?.root.id && (!path || current.path === path)
+                ? "location"
+                : undefined
+            }
+            aria-expanded={openPage && !ordering ? expanded : undefined}
+            onClick={() =>
+              openPage && !ordering ? expand(key, !expanded) : browse(target)
+            }
+          >
+            <span>
+              {label}
+              {!path && location.readOnly && (
+                <small aria-hidden="true">Read only</small>
+              )}
+            </span>
+            {!ordering && <ChevronRight />}
+          </button>
+          {ordering ? (
+            <>
+              <button
+                aria-label={`Move ${name} up`}
+                disabled={!index}
+                onClick={() => move(index, index - 1)}
+              >
+                <ArrowUp />
+              </button>
+              <button
+                aria-label={`Move ${name} down`}
+                disabled={index === locations.length - 1}
+                onClick={() => move(index, index + 1)}
+              >
+                <ArrowDown />
+              </button>
+            </>
+          ) : root.branch ? (
+            !path && pending?.(root)
+          ) : (
+            newPage &&
+            !location.readOnly && (
+              <button
+                className="md-go-create"
+                aria-label={`New note in ${label}`}
+                onClick={() => {
+                  if (!expanded) expand(key, true);
+                  newPage(target);
+                }}
+              >
+                <Plus />
+              </button>
+            )
+          )}
+        </div>
+        {expanded && openPage && (
+          <FolderContents
+            folder={target}
+            current={currentPage}
+            currentIcon={currentIcon}
+            source={source}
+            docs={workspace.docs}
+            hideEmpty={workspace.hideEmpty}
+            browse={browse}
+            open={openPage}
+            refresh={refresh}
+            branch={(child, label) => treeFolder(child, label, index)}
+          />
+        )}
+      </div>
+    );
+  }
   const parent = folder?.path
     ? basename(parentFolder(folder).path) || folder.root.path
     : "Locations";
   return (
     <>
       <nav
-        className="md-go-tools"
+        className={
+          folder ? "md-go-tools" : "md-go-tools md-go-locations-heading"
+        }
         aria-label="Current path"
         {...(folder &&
           writingAttributes(writingStyle(workspace, folder.root.id)))}
@@ -207,10 +351,25 @@ export function LocationPicker({
           ) : folder ? (
             basename(folder.path)
           ) : (
-            "Locations"
+            <button
+              aria-expanded={visible}
+              onClick={() => expand("Locations", !visible)}
+            >
+              Locations <ChevronRight />
+            </button>
           )}
         </h3>
-        {!folder && !!locations.length && (
+        {!folder && openFile && (
+          <button
+            aria-label="Open file"
+            title="Open file"
+            aria-keyshortcuts="Meta+O"
+            onClick={openFile}
+          >
+            <FolderOpen />
+          </button>
+        )}
+        {!folder && (
           <OverviewMenu label="Add location" trigger={<FolderPlus />}>
             {add}
           </OverviewMenu>
@@ -224,7 +383,10 @@ export function LocationPicker({
             {!folder && locations.length > 1 && (
               <button
                 aria-pressed={ordering}
-                onClick={() => setOrdering(!ordering)}
+                onClick={() => {
+                  if (!visible) expand("Locations", true);
+                  setOrdering(!ordering);
+                }}
               >
                 <ArrowUpDown /> Reorder locations{ordering && <Check />}
               </button>
@@ -287,109 +449,36 @@ export function LocationPicker({
           }}
         />
       )}
-      {folder ? (
-        children
-      ) : (
-        <>
-          {current?.path && (
-            <button
-              className="md-go-current"
-              data-nav-item=""
-              title={fullPath(current)}
-              onClick={() => browse(current)}
-            >
-              <Folder />
-              <span>{basename(current.path)}</span>
-              <small>{current.root.path}</small>
-              <ChevronRight />
-            </button>
-          )}
-          {ordering && (
-            <button onClick={() => setOrdering(false)}>
-              <Check /> Finish reordering
-            </button>
-          )}
-          {locations.map((root, i) => {
-            return (
-              <div
-                className="md-go-location"
-                role="group"
-                aria-label={root.path}
-                key={root.id}
-                {...writingAttributes(writingStyle(workspace, root.id))}
-              >
-                <button
-                  className="md-go-root"
-                  data-nav-item=""
-                  aria-description={`${root.readOnly ? "Read only. " : ""}Option+Up or Option+Down to reorder`}
-                  onKeyDown={(event) => {
-                    if (
-                      !event.altKey ||
-                      !["ArrowUp", "ArrowDown"].includes(event.key)
-                    )
-                      return;
-                    event.preventDefault();
-                    move(i, i + (event.key === "ArrowUp" ? -1 : 1));
-                  }}
-                  aria-current={
-                    root.id === current?.root.id ? "location" : undefined
-                  }
-                  onClick={() =>
-                    browse({
-                      root: {
-                        id: root.id,
-                        path: root.path,
-                        branch: root.branch,
-                      },
-                      path: "",
-                    })
-                  }
-                >
-                  <span className="md-location-icon" aria-hidden="true">
-                    {icon(root.id)}
-                  </span>
-                  <span>
-                    {root.path}
-                    {locations.some(
-                      (other) => other !== root && other.path === root.path,
-                    ) && ` · ${i + 1}`}
-                    {root.readOnly && (
-                      <small aria-hidden="true">Read only</small>
-                    )}
-                  </span>
-                  {!ordering && <ChevronRight />}
-                </button>
-                {ordering && (
-                  <>
-                    <button
-                      aria-label={`Move ${root.path} up`}
-                      disabled={!i}
-                      onClick={() => move(i, i - 1)}
-                    >
-                      <ArrowUp />
-                    </button>
-                    <button
-                      aria-label={`Move ${root.path} down`}
-                      disabled={i === locations.length - 1}
-                      onClick={() => move(i, i + 1)}
-                    >
-                      <ArrowDown />
-                    </button>
-                  </>
-                )}
-              </div>
-            );
-          })}
-          {!locations.length && (
+      {folder
+        ? children
+        : visible && (
             <>
-              <p className="md-go-empty">
-                Connect a folder to browse its files and create notes there.
-              </p>
-              {add}
+              {current?.path && (
+                <button
+                  className="md-go-current"
+                  data-nav-item=""
+                  title={fullPath(current)}
+                  onClick={() => browse(current)}
+                >
+                  <Folder />
+                  <span>{basename(current.path)}</span>
+                  <small>{current.root.path}</small>
+                  <ChevronRight />
+                </button>
+              )}
+              {ordering && (
+                <button onClick={() => setOrdering(false)}>
+                  <Check /> Finish reordering
+                </button>
+              )}
+              {locations.map(({ id, path, branch }, i) =>
+                treeFolder({ root: { id, path, branch }, path: "" }, path, i),
+              )}
+              {!locations.length && (
+                <p className="md-go-empty">No connected folders yet.</p>
+              )}
             </>
           )}
-        </>
-      )}
     </>
   );
 }
@@ -497,22 +586,24 @@ export function FolderContents({
   browse,
   open,
   refresh,
+  branch,
 }: {
   folder: Target & { top?: number };
   current?: string;
   currentIcon?: string;
-  source: ReturnType<typeof mobileLibrary>;
+  source: FolderSource;
   docs: boolean;
   hideEmpty: boolean;
-  revision: number;
-  icon: (path: string) => ReactNode;
+  revision?: number;
+  icon?: (path: string) => ReactNode;
+  branch?: (target: Target, name: string) => ReactNode;
   browse: (folder: Target) => void;
   open: (file: OpenTarget) => void;
   refresh: () => void;
 }) {
   const { root, path } = folder;
   const [listing, setListing] = useState(() =>
-    source.cachedList(root.id, path, docs, hideEmpty),
+    source.cachedList?.(root.id, path, docs, hideEmpty),
   );
   const [error, setError] = useState("");
   const panel = useRef<HTMLDivElement>(null);
@@ -520,7 +611,7 @@ export function FolderContents({
   useEffect(() => {
     let active = true;
     setError("");
-    source.browse(root.id, path, docs, hideEmpty).then(
+    (source.browse ?? source.list)(root.id, path, docs, hideEmpty).then(
       (result) => {
         if (active) setListing(result);
       },
@@ -533,20 +624,20 @@ export function FolderContents({
     };
   }, [source, root.id, path, docs, hideEmpty]);
   useLayoutEffect(() => {
-    if (listing && !restored.current) {
-      // On Back, cached rows can mount before the parent dialog calls showModal().
+    if (!branch && listing && !restored.current) {
+      // Restore only the drill-in view. Expanding inline must never scroll Home.
       const list = panel.current!.closest(".md-go-list")!;
       queueMicrotask(() => {
         list.scrollTop = folder.top ?? 0;
       });
       restored.current = true;
     }
-  }, [listing, folder.top]);
+  }, [listing, folder.top, branch]);
   return (
     <div
-      className="md-folder-contents"
-      role="region"
-      aria-label={basename(path) || root.path}
+      className={branch ? "md-go-children" : "md-folder-contents"}
+      role={branch ? undefined : "region"}
+      aria-label={branch ? undefined : basename(path) || root.path}
       ref={panel}
     >
       {error ? (
@@ -560,6 +651,8 @@ export function FolderContents({
           {listing.entries.map((entry) => {
             const path = entry.compactPath ?? entry.path;
             const target = { root, path };
+            const name = path.slice(folder.path ? folder.path.length + 1 : 0);
+            if (entry.directory && branch) return branch(target, name);
             return (
               <button
                 key={entry.path}
@@ -578,12 +671,12 @@ export function FolderContents({
                     file={target}
                     nav={{ source, revision, current, currentIcon }}
                   >
-                    {icon(path)}
+                    {icon?.(path)}
                   </FileIcon>
                 )}
                 <span>
                   {entry.directory ? (
-                    path.slice(folder.path ? folder.path.length + 1 : 0)
+                    name
                   ) : docs && !isCsv(path) ? (
                     <SavedPageTitle
                       file={target}
@@ -597,6 +690,7 @@ export function FolderContents({
                 {entry.directory ? (
                   <ChevronRight />
                 ) : (
+                  !branch &&
                   root.branch &&
                   source.author && (
                     <PageAuthor id={root.id} path={path} load={source.author} />

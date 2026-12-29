@@ -455,6 +455,7 @@ function DocumentSession({
   zen,
   toggleZen,
   compact = false,
+  capture,
   view,
   position,
   outlinePreference,
@@ -485,6 +486,7 @@ function DocumentSession({
   zen: boolean;
   toggleZen: () => void;
   compact?: boolean;
+  capture?: (checklist: () => void) => ReactNode;
   view?: React.RefObject<DocumentView>;
   position?: { key: string; top: number; save: (top: number) => void };
   outlinePreference?: { visible: boolean; change: (visible: boolean) => void };
@@ -1248,6 +1250,8 @@ function DocumentSession({
               </OutlineSlot.Provider>
             </div>
           )}
+          {capture && editor && !source && !review && !find && !zen &&
+            capture(() => editor.chain().focus().toggleTaskList().run())}
           {(!zen || compact) && navigation}
           {!compact && !review && !metadataOpen && !visible && canToggleOutline && (
             <button

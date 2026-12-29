@@ -119,8 +119,7 @@ export function SearchDialog({
   locations,
   recent,
   current,
-  home,
-  preview,
+  local = [],
   mode,
   source = desktopLibrary,
   wikiFrom,
@@ -132,8 +131,7 @@ export function SearchDialog({
   locations: Root[];
   recent?: Target[];
   current?: string;
-  home?: ReactNode;
-  preview?: ReactNode;
+  local?: { id: number; name: string; content: string; open: () => void }[];
   mode: SearchMode;
   source?: LibrarySource;
   wikiFrom?: string;
@@ -191,10 +189,9 @@ export function SearchDialog({
   }, []);
   useEffect(() => {
     setScope(initialScope);
-    if (home) return;
     input.current?.focus();
     input.current?.select();
-  }, [files, initialScope, !!home]);
+  }, [files, initialScope]);
   useEffect(() => {
     if (!query) {
       setIndex(0);
@@ -263,9 +260,17 @@ export function SearchDialog({
   }
   const needle = displayed?.query ?? "";
   const pending = !!query && needle !== query;
+  const drafts =
+    scope || wiki
+      ? []
+      : local.filter((page) =>
+          (files ? page.name : page.content)
+            .toLowerCase()
+            .includes(query.toLowerCase()),
+        );
   const count = groups.reduce(
     (n, group) => n + (group.listing?.entries.length ?? 0),
-    0,
+    drafts.length,
   );
   function chooseScope(id: string) {
     setScope(id);
@@ -304,8 +309,7 @@ export function SearchDialog({
     <dialog
       ref={dialog}
       className="md-search-dialog"
-      data-go={home ? "" : undefined}
-      aria-label={home ? "Go to" : "Search workspace"}
+      aria-label="Search workspace"
       onCancel={(event) => {
         event.preventDefault();
         close();
@@ -341,7 +345,6 @@ export function SearchDialog({
         }
       }}
     >
-      {preview}
       <div className="md-search-panel">
         <div className="md-search-input">
           <Search />
@@ -352,15 +355,7 @@ export function SearchDialog({
             autoCorrect="off"
             spellCheck={false}
             aria-label={files ? "Find files" : "Search locations"}
-            placeholder={
-              home
-                ? selected
-                  ? `Search ${selected.path}`
-                  : "Search all locations"
-                : files
-                  ? "Search files…"
-                  : "Search text…"
-            }
+            placeholder={files ? "Search files…" : "Search text…"}
             maxLength={512}
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -369,26 +364,11 @@ export function SearchDialog({
               count && !pending ? `md-result-${index}` : undefined
             }
           />
-          {home ? (
-            <button
-              aria-label="Close navigation"
-              aria-keyshortcuts="Meta+E Meta+L"
-              onClick={close}
-            >
-              Done
-            </button>
-          ) : (
-            <button
-              aria-label="Close search"
-              title="Close (Esc)"
-              onClick={close}
-            >
-              <X />
-            </button>
-          )}
+          <button aria-label="Close search" title="Close (Esc)" onClick={close}>
+            <X />
+          </button>
         </div>
-        {home && !query && <div className="md-go-list">{home}</div>}
-        <div className="md-search-options" hidden={!!home && !query}>
+        <div className="md-search-options">
           <div className="md-search-modes">
             <button
               aria-label="Find files"
@@ -437,14 +417,37 @@ export function SearchDialog({
         </div>
         <div
           className="md-search-results"
-          hidden={!!home && !query}
           ref={list}
           id="md-search-results"
           role="listbox"
           aria-label="Search results"
           aria-busy={pending}
         >
-          {!locations.length ? (
+          {!!drafts.length && (
+            <section role="group" aria-label="On this device">
+              <h3>On this device</h3>
+              {drafts.map((page) => {
+                const i = row++;
+                return (
+                  <button
+                    key={page.id}
+                    id={`md-result-${i}`}
+                    role="option"
+                    aria-selected={index === i}
+                    tabIndex={-1}
+                    disabled={pending}
+                    onClick={page.open}
+                  >
+                    {isCsv(page.name) ? <FileSpreadsheet /> : <FileText />}
+                    <span className="md-result-label">
+                      {matchedText(page.name, needle)}
+                    </span>
+                  </button>
+                );
+              })}
+            </section>
+          )}
+          {!locations.length && !local.length ? (
             <button onClick={add}>Add location…</button>
           ) : !query && !count ? (
             <p>
@@ -552,21 +555,24 @@ export function SearchDialog({
               </section>
             );
           })}
-          {!!locations.length && query && !pending && !count && (
-            <p>
-              {groups.some(
-                ({ error, listing }) =>
-                  error || listing?.truncated || listing?.more,
-              )
-                ? "Search incomplete"
-                : "No matches"}{" "}
-              {scope && (
-                <button onClick={() => chooseScope("")}>
-                  Search all locations
-                </button>
-              )}
-            </p>
-          )}
+          {(!!locations.length || !!local.length) &&
+            query &&
+            !pending &&
+            !count && (
+              <p>
+                {groups.some(
+                  ({ error, listing }) =>
+                    error || listing?.truncated || listing?.more,
+                )
+                  ? "Search incomplete"
+                  : "No matches"}{" "}
+                {scope && (
+                  <button onClick={() => chooseScope("")}>
+                    Search all locations
+                  </button>
+                )}
+              </p>
+            )}
         </div>
         <PaletteFooter
           action={

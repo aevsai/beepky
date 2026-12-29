@@ -4,9 +4,9 @@ Contact [support email] for help with Beepky. Include the app version, device, o
 
 ## Where did my edits go?
 
-Tap the filename at the bottom, then the open folder below search to open a file. To browse a whole folder, choose **Add location** instead. Tap the disk beside the filename to save to the original. If the file changed elsewhere, use **Reload from Files…** to compare versions first.
+Tap the top left button for **Home**. Look in **Recents** or **Pinned**, or search for a note. New notes stay on this device. The open folder beside Locations opens individual files; the folder with a plus connects a whole folder. Edits save to the original automatically after a pause. Assistant edits require an explicit save. If saving fails, retry or compare versions.
 
-**Save as…** exports a copy without changing which file you’re editing. If another app sends a copy to Beepky’s Inbox, use **Save as…** to keep it in Files. **Share a copy…** sends a file but does not save it. Edited drafts normally recover on this device as unlinked copies. If you see a recovery storage warning, save your work before leaving the app.
+**Save as…** exports a copy without changing which file you’re editing. If another app sends a copy to Beepky’s Inbox, use **Save as…** to keep it in Files. **Share a copy…** sends a file but does not save it. Pending Files edits recover as separate copies. GitHub edits stay local until you review the selected files and confirm **Commit and push**. If the remote version changed or access is unavailable on restart, look for a recovered copy. If you see a recovery storage warning, save your work before leaving the app.
 
 ## Why can’t I open a folder?
 
@@ -14,7 +14,7 @@ Some Files providers only allow individual documents. Use **Open file**. If the 
 
 ## How do I read a folder as a book?
 
-Put at least four Markdown pages directly in one folder. Give each a heading. Tap the folder name in Library and use the book button beside Locations to switch between page titles and filenames. Use **⋯ → Show outline** on a page with several headings to jump between sections.
+Put at least four Markdown pages directly in one folder. Give each a heading. Open a page, then look for **Book pages** on Home. Use **Documentation view** in the list menu beside Locations to show page titles. Use **⋯ → Show outline** on a page with several headings to jump between sections.
 
 ## How do I stop sharing?
 

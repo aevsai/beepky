@@ -56,7 +56,7 @@ import {
   FolderExpanded,
   FolderOpen,
   FolderPlus,
-  GitBranch,
+  FolderSync,
   History,
   Plus,
 } from "@beepky/ui/icons";
@@ -931,12 +931,12 @@ export function locationIcon(
   book?: Target,
 ) {
   if (!root.icon) {
+    if (root.branch) return <FolderSync />;
     if (
       (book?.root.id === root.id && !book.path) ||
       books.some((b) => b.id === root.id && !b.path)
     )
       return <BookExpanded className="md-book-icon" />;
-    if (root.branch) return <GitBranch />;
     if (inCloudStorage(root.path))
       return <DriveLogo provider={driveDetails(root.path).provider} />;
   }
@@ -1842,7 +1842,7 @@ function Directory({
   const { current, reveal } = nav;
   const active = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (current && !reveal && !active.current?.closest("[inert], [data-go]"))
+    if (current && !reveal && !active.current?.closest("[inert], .md-home"))
       active.current?.scrollIntoView?.({ block: "nearest" });
   }, [current, reveal, listing]);
   return (
@@ -1969,7 +1969,7 @@ function LocationCard({
         <div className="md-sync-row">
           {(mobile || builtIn) && (
             <span className="md-location-parent">
-              {builtIn ? <BookOpen /> : root.branch ? <GitBranch /> : <Files />}
+              {builtIn ? <BookOpen /> : root.branch ? <FolderSync /> : <Files />}
               <span>
                 {builtIn ? "Built in" : (root.branch ?? "Files")}
                 {mobile && root.branch && !mobile.account && " · Read only"}

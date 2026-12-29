@@ -5,7 +5,7 @@ body:has(.md-mobile) {
   text-size-adjust: 100%;
 }
 body:has(.md-mobile) {
-  --bar-height: 72px;
+  --bar-height: 60px;
   --top: calc(env(safe-area-inset-top, 0px) + var(--visual-top, 0px));
   --right: env(safe-area-inset-right, 0px);
   --bottom: max(env(safe-area-inset-bottom, 0px), var(--visual-bottom, 0px));
@@ -36,7 +36,7 @@ body:has(.md-mobile) :is(button, summary) {
   position: relative;
   flex: 1;
   min-height: 0;
-  transform-origin: top left;
+  min-width: 0;
 }
 .md-mobile.md-app .md-page [popover] button {
   justify-content: flex-start;
@@ -153,70 +153,32 @@ body:has(.md-mobile) :is(button, summary) {
   margin-left: auto;
 }
 .md-mobile.md-app .md-page > header {
-  order: 1;
   height: var(--bar-height);
   padding: 0 12px;
   justify-content: center;
   background: transparent;
   z-index: 1;
 }
-/* Let the page scroll behind the controls and home indicator. Keep the
-   keyboard toolbar in flow so the editing viewport ends above it. */
-html:not([data-keyboard]) .md-mobile .md-page:has(> header .md-mobile-bar) {
-  position: relative;
-  height: calc(100% + var(--bottom));
-  --bar-clearance: calc(84px + var(--bottom));
-}
-html:not([data-keyboard]) .md-mobile .md-page > header:has(.md-mobile-bar) {
-  position: absolute;
-  inset: auto 0 var(--bottom);
-  pointer-events: none;
-}
-.md-mobile .md-page header :is(.md-bubble, [popover]) {
-  pointer-events: auto;
-}
-.md-mobile
-  .md-page
-  :is(.md-prose, textarea, .md-source-match, .md-folder-contents) {
-  padding-bottom: max(25vh, var(--bar-clearance, 0px));
-  scroll-padding-bottom: var(--bar-clearance, 16px);
+.md-mobile .md-page :is(.md-prose, textarea, .md-source-match) {
+  padding-bottom: max(25vh, 96px);
+  scroll-padding-bottom: 88px;
 }
 .md-mobile-bar {
   display: flex;
-  width: min(100%, 560px);
-  gap: 9px;
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
   align-items: center;
-  /* Keep the controls anchored as the bar contracts while reading. */
-  align-self: flex-end;
-  transform: translateY(-14px);
+  max-width: 900px;
 }
-.md-mobile .md-page[data-zen] .md-mobile-bar {
-  width: auto;
-  margin-left: auto;
-}
-.md-mobile .md-page[data-zen] .md-mobile-bar > button,
-.md-mobile .md-page[data-zen] .md-mobile-name {
+.md-mobile .md-page[data-zen] .md-mobile-bar > :not(:last-child) {
   display: none;
 }
-.md-page[data-reading] .md-mobile-bar {
-  transform: translateY(-2px) scale(0.94);
+.md-mobile .md-page[data-zen] .md-mobile-bar {
+  justify-content: flex-end;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .md-mobile-bar {
-    transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
-  }
-}
-[data-keyboard] .md-page .md-mobile-bar {
-  transform: translateY(-2px);
-  transition: none;
-}
-.md-mobile .md-page .md-mobile-bar > button {
-  flex: 0 0 48px;
-}
-.md-mobile .md-page .md-mobile-bar > button svg {
-  width: 23px;
-  height: 23px;
-  stroke-width: 2;
+.md-mobile .md-mobile-bar > button {
+  flex: none;
 }
 .md-mobile .md-page :is(.md-prose, textarea, .md-source-match) {
   padding-top: 16px;
@@ -231,8 +193,7 @@ html:not([data-keyboard]) .md-mobile .md-page > header:has(.md-mobile-bar) {
   flex: 1;
   max-width: 440px;
 }
-[data-keyboard] body:has(.md-mobile),
-body:has(.md-mobile .md-page[data-reading]) {
+[data-keyboard] body:has(.md-mobile) {
   --bar-height: 52px;
 }
 [data-keyboard] .md-mobile .md-page :is(.md-prose, textarea, .md-source-match) {
@@ -285,26 +246,29 @@ body:has(.md-mobile .md-page[data-reading]) {
     backdrop-filter: none;
   }
 }
-.md-mobile .md-mobile-bar > button:disabled {
-  color: var(--muted-foreground);
+/* Keep layout, focus rings and accessible names underneath the UIKit buttons. */
+.md-mobile button[data-native-glass] {
+  background: none !important;
+  color: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.md-mobile button[data-native-glass] > * {
+  opacity: 0;
 }
 .md-mobile .md-mobile-path {
-  display: flex;
-  height: 48px;
   flex: 1;
   min-width: 0;
-  align-items: center;
-  justify-content: center;
 }
-.md-mobile .md-page .md-mobile-bar button {
-  min-width: 48px;
-  height: 48px;
-  border-radius: 999px;
-}
-.md-mobile .md-page .md-mobile-path .md-mobile-name {
-  flex: 1;
-  padding-inline: 16px 2px;
-  font-size: 14px;
+.md-mobile .md-mobile-path .md-mobile-name {
+  display: flex;
+  justify-content: flex-start;
+  padding: 0;
+  width: 100%;
+  text-align: left;
+  font-size: 15px;
+  letter-spacing: -0.02em;
 }
 .md-mobile .md-mobile-name small {
   display: block;
@@ -313,15 +277,17 @@ body:has(.md-mobile .md-page[data-reading]) {
   font-size: 12px;
   color: var(--muted-foreground);
 }
-.md-mobile .md-mobile-bar .md-mobile-save {
-  position: relative;
-  color: var(--status-info-fg);
-  flex: none;
+.md-mobile-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted-foreground);
 }
-.md-mobile-save small {
-  position: absolute;
-  inset: 5px 6px auto auto;
-  font-size: 8px;
+.md-mobile .md-page header .md-mobile-status svg {
+  width: 14px;
+  height: 14px;
 }
 .md-mobile [popover] button span,
 .md-mobile .md-mobile-name span {
@@ -331,12 +297,12 @@ body:has(.md-mobile .md-page[data-reading]) {
 }
 @container (width < 560px) {
   .md-mobile .md-body {
-    --minimum-gutter: 12px;
+    --minimum-gutter: 20px;
   }
 }
 @container (width < 350px) {
-  .md-mobile .md-page .md-mobile-path .md-mobile-name {
-    padding-inline-start: 10px;
+  .md-mobile .md-page header .md-mobile-status svg {
+    display: none;
   }
   .md-mobile .md-mobile-bar {
     gap: 5px;
@@ -346,8 +312,8 @@ body:has(.md-mobile .md-page[data-reading]) {
   }
 }
 .md-mobile .md-page [popover] {
-  top: auto;
-  bottom: calc(var(--bottom) + 74px);
+  top: calc(var(--top) + var(--bar-height));
+  bottom: auto;
   right: calc(var(--right) + 8px);
   width: 260px;
   border-radius: 18px;
@@ -385,11 +351,6 @@ body:has(.md-mobile .md-page[data-reading]) {
 .md-mobile .md-menu-footer {
   margin-top: auto;
 }
-.md-mobile .md-page #mobile-icons {
-  left: var(--left);
-  margin-inline: auto;
-  width: min(290px, 90cqi);
-}
 .md-mobile [data-spacing] {
   /* A location’s Auto accent must not inherit the open note’s icon color. */
   --icon-accent: initial;
@@ -406,20 +367,6 @@ body:has(.md-mobile .md-page[data-reading]) {
 .md-go-location,
 .md-folder-contents {
   font-family: var(--writing-font);
-}
-.md-go-actions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  padding-block: 8px;
-  border-bottom: 1px solid var(--border);
-}
-.md-mobile .md-go-list .md-go-actions > button[aria-label] {
-  width: 100%;
-  min-height: 44px;
-  background: var(--background);
-  color: var(--status-info-fg);
-  border-radius: 12px;
 }
 .md-mobile .md-go-providers button {
   width: 100%;
@@ -461,8 +408,7 @@ body:has(.md-mobile .md-page[data-reading]) {
 .md-mobile .md-go-tools > button {
   color: var(--status-info-fg);
 }
-.md-mobile :is(.md-go-tools, .md-go-actions) > button svg,
-.md-mobile .md-mobile-bar .md-mobile-save svg {
+.md-mobile .md-go-tools > button svg {
   width: 21px;
   height: 21px;
 }
@@ -646,227 +592,216 @@ body:has(.md-mobile .md-page[data-reading]) {
 .md-location-style .md-options {
   margin-block: 12px 4px;
 }
-/* Compact screens zoom the live page into the active card. */
-@media (width < 660px), (height < 540px) {
-  .md-mobile[data-overview] {
-    background: color-mix(in srgb, var(--foreground) 7%, var(--background));
-  }
-  .md-mobile[data-overview] .md-mobile-frame {
-    transform: var(--preview-transform, none);
-    background: var(--background);
-    border-radius: 32px;
-    overflow: hidden;
-    box-shadow:
-      0 0 0 2px var(--border),
-      var(--shadow-lg);
-  }
-  .md-mobile[data-overview] .md-mobile-bar {
-    visibility: hidden;
-  }
-  .md-go-preview[aria-current] .md-go-thumbnail > span {
-    display: none;
-  }
+/* Home is a destination on phones and a persistent rail on wide iPads. */
+.md-mobile.md-app {
+  flex-direction: row;
+  --mobile-sun: #ffda54;
 }
-.md-mobile .md-search-dialog[data-go][open] {
-  display: grid;
-  --scale: 0.26;
-  grid-template: calc(100% * var(--scale) + 60px) minmax(0, 1fr) / minmax(
-      0,
-      1fr
-    );
-  width: auto;
-  height: auto;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
+.md-mobile[data-overview] .md-mobile-frame {
+  position: absolute;
+  inset: var(--top) var(--right) var(--bottom) var(--left);
+  visibility: hidden;
+  pointer-events: none;
 }
-.md-mobile [data-go]::backdrop {
-  background: transparent;
-}
-.md-go-pages {
+.md-home {
   display: flex;
-  gap: 16px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x proximity;
-  scrollbar-width: none;
-}
-.md-mobile [data-go] .md-go-preview {
-  flex: 0 0 calc(100% * var(--scale));
-  height: 100%;
-  flex-direction: column;
-  gap: 0;
-  padding: 14px 0 0;
-  background: transparent;
-  scroll-snap-align: center;
-}
-.md-go-pages::before,
-.md-go-pages::after {
-  content: "";
-  flex: 1 0 0;
-}
-.md-go-thumbnail {
+  position: relative;
   flex: 1;
-  width: 100%;
-  border-radius: 12px;
-  overflow: hidden;
-  text-align: left;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: 400 max(6px, calc(18px * var(--scale)))/1.6 var(--font-body);
+  min-height: 0;
+  min-width: 0;
+  flex-direction: column;
+  max-width: 640px;
+  margin-inline: auto;
 }
-.md-go-thumbnail > span {
-  display: block;
-  padding: 6%;
+@media (min-width: 1000px) {
+  .md-home {
+    flex: 0 0 clamp(320px, 31vw, 384px);
+    border-right: 1px solid var(--border);
+  }
 }
-.md-go-thumbnail > span::first-line {
-  font-size: 1.55em;
-  font-weight: 650;
-}
-.md-go-preview:not([aria-current]) .md-go-thumbnail {
-  background: var(--background);
-  box-shadow: var(--shadow-md);
-}
-.md-go-preview[aria-current] .md-go-thumbnail {
-  box-shadow: 0 0 0 2px var(--status-info-fg);
-}
-.md-go-caption {
+.md-home-bar,
+.md-home-compose,
+.md-capture-actions {
   display: flex;
+  gap: 9px;
   align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  flex: 0 0 46px;
-  font-size: 13px;
+  padding: 8px 16px;
+  flex: none;
 }
-.md-go-caption svg {
+.md-home-bar h1 {
+  margin: 0 auto 0 0;
+  font: 650 23px/1.1 var(--font-body);
+  letter-spacing: -0.04em;
+}
+.md-home-bar .md-home-logo {
+  padding: 0;
+  margin-inline: -6px;
+  min-width: 44px;
+}
+.md-home-logo img {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.md-mobile .md-home :is(button, summary):not(.md-location-style *) {
+  min-width: 44px;
+  min-height: 44px;
+}
+.md-mobile .md-home-bar svg,
+.md-capture-actions svg {
+  width: 20px;
+  height: 20px;
+}
+.md-go-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  min-height: 0;
+  padding: 0 10px 12px;
+  scroll-padding-top: 54px;
+}
+.md-home-compose {
+  justify-content: flex-end;
+  padding-block: 6px 12px;
+}
+.md-mobile .md-home-compose > button:first-child {
+  color: var(--muted-foreground);
+}
+.md-mobile.md-app .md-bubble.md-primary,
+.md-mobile .md-go-branch .md-pending,
+.md-mobile .md-pair .md-publish-confirm {
+  background: var(--mobile-sun);
+  color: #31271b;
+}
+.md-mobile.md-app .md-bubble.md-primary {
+  width: 54px;
+  height: 54px;
+  flex: none;
+  box-shadow:
+    0 0 0 0.6px var(--border),
+    var(--shadow-md);
+}
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  .md-mobile.md-app .md-bubble.md-primary {
+    background: light-dark(#ffda5466, #ffda543d);
+    color: light-dark(#31271b, var(--mobile-sun));
+  }
+}
+.md-mobile .md-primary svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 2;
+}
+.md-mobile .md-go-branch .md-pending {
+  gap: 2px;
+  font-size: 13px;
+  border-radius: 22px;
+  border-block: 8px solid transparent;
+  background-clip: padding-box;
+  padding: 0 9px;
+}
+.md-mobile .md-pending svg {
   width: 15px;
   height: 15px;
 }
-.md-go-caption small {
-  color: var(--status-info-fg);
+.md-mobile .md-publish-confirm:disabled {
+  opacity: 0.5;
 }
-.md-go-preview strong {
+.md-unpublished {
+  background: var(--mobile-sun);
+  border-radius: 50%;
+  width: 8px;
+  height: 8px;
+  flex: none;
+}
+.md-publish {
+  position: absolute;
+  right: 18px;
+  bottom: 16px;
+  z-index: 1;
+}
+.md-mobile-frame:has(.md-find, .md-page[data-zen], [data-table-focus])
+  .md-publish,
+body:has(> :is(.selection-menu, .table-menu)) .md-publish {
+  display: none;
+}
+.md-mobile-frame:has(.md-publish)
+  .md-page
+  :is(.md-prose, textarea, .md-source-match) {
+  padding-bottom: 94px;
+  scroll-padding-bottom: 86px;
+}
+.md-capture-actions {
+  position: absolute;
+  bottom: 4px;
+  inset-inline: 0;
+  justify-content: center;
+  max-width: 560px;
+  margin-inline: auto;
+  pointer-events: none;
+}
+.md-mobile .md-capture-actions button {
+  pointer-events: auto;
+  flex: none;
+  height: 48px;
+  min-width: 48px;
+}
+.md-mobile .md-capture-actions .md-resume {
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+  padding-inline: 14px;
+  justify-content: flex-start;
+}
+.md-resume span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.md-resume svg {
+  flex: none;
+}
+.md-mobile .md-go-list .md-home-group {
+  margin-bottom: 8px;
+  border: 0;
+}
+.md-mobile .md-home-group summary {
+  justify-content: flex-start;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 500;
+  min-height: 44px;
+  color: var(--muted-foreground);
+  padding-inline: 10px;
+}
+.md-mobile .md-go-list .md-home-group > button {
+  padding-inline: 11px;
+  min-height: 44px;
+  font-size: 15.5px;
+  letter-spacing: -0.02em;
+  gap: 12px;
+}
+.md-mobile .md-go-list .md-home-group > button > svg {
+  width: 21px;
+  height: 19px;
+  color: var(--muted-foreground);
+}
+.md-mobile .md-go-list .md-home-group > button > span:not([aria-hidden]) {
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.md-mobile [data-go] .md-search-panel {
-  width: min(100% - 24px, 540px);
-  margin: 0 auto;
-  min-height: 0;
-  padding-bottom: 10px;
-  gap: 12px;
+.md-mobile .md-go-list .md-home-group .md-recent-more {
+  font-size: 14px;
+  color: var(--muted-foreground);
 }
-.md-mobile [data-go] .md-search-input {
-  margin: 0;
-  background: var(--surface-2);
-  border-radius: 24px;
-  box-shadow: var(--shadow-sm);
-}
-.md-mobile [data-go] .md-search-input button {
-  font-size: 15px;
-  color: var(--status-info-fg);
-}
-.md-mobile [data-go] .md-search-input:focus-within {
-  box-shadow: 0 0 0 2px var(--ring);
-}
-.md-go-list,
-.md-mobile [data-go] .md-search-results:not([hidden]) {
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 8px 14px;
-  background: var(--surface-2);
-  border-radius: 20px;
-}
-.md-go-list {
-  padding: 0 16px 6px;
-  scroll-padding-top: 54px;
-}
-@media (min-width: 600px) {
-  .md-mobile .md-search-dialog[data-go][open] {
-    --scale: 0.21;
+@media (max-width: 370px) {
+  .md-home-bar,
+  .md-capture-actions {
+    padding-inline: 10px;
+    gap: 6px;
   }
-}
-@media (min-width: 1000px), (max-height: 500px) {
-  .md-mobile .md-search-dialog[data-go][open] {
-    --scale: 0.2;
-  }
-}
-@media (min-width: 660px) and (min-height: 540px) {
-  .md-mobile .md-search-dialog[data-go][open] {
-    --scale: 0.22;
-    width: 572px;
-    height: min(704px, 84dvh, 100dvh - var(--top) - var(--bottom) - 24px);
-    margin: auto auto 12px;
-    border-radius: 28px;
-    background: var(--surface-1);
-    box-shadow: var(--shadow-lg);
-    overflow: hidden;
-  }
-  .md-mobile [data-go]::backdrop {
-    background: rgb(0 0 0 / 24%);
-  }
-  .md-mobile [data-go]::before {
-    content: "";
-    position: absolute;
-    top: 8px;
-    left: calc(50% - 18px);
-    width: 36px;
-    height: 5px;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--foreground) 24%, transparent);
-    pointer-events: none;
-  }
-  .md-mobile [data-go] .md-go-pages {
-    padding-top: 10px;
-  }
-  .md-go-preview[aria-current] .md-go-thumbnail {
-    background: var(--background);
-  }
-  .md-mobile [data-go] .md-search-panel {
-    padding-bottom: 16px;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .md-mobile .md-search-dialog[data-go][open] {
-      transition:
-        translate 220ms cubic-bezier(0.23, 1, 0.32, 1),
-        opacity 150ms ease-out;
-      @starting-style {
-        translate: 0 40px;
-        opacity: 0;
-      }
-    }
-  }
-}
-[data-keyboard] .md-mobile .md-search-dialog[data-go][open] {
-  grid-template: minmax(0, 1fr) / 100%;
-  background: var(--surface-1);
-  padding-top: 8px;
-}
-[data-keyboard] .md-mobile [data-go] .md-search-panel {
-  height: 100%;
-  margin-block: 0;
-}
-[data-keyboard] .md-mobile [data-go]::before,
-[data-keyboard] .md-mobile [data-go] .md-go-pages {
-  display: none;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .md-mobile-frame {
-    transition: transform 250ms cubic-bezier(0.23, 1, 0.32, 1);
-  }
-  .md-mobile [data-go][open] .md-search-panel {
-    transition: opacity 180ms ease-out;
-    @starting-style {
-      opacity: 0;
-    }
-  }
-}
-.md-mobile [data-go] .md-search-options[hidden] {
-  display: none;
 }
 .md-go-list h3 {
   color: var(--muted-foreground);
@@ -1108,8 +1043,8 @@ body:has(.md-mobile) .editor-mermaid-dialog button {
 /* Tiptap portals live outside the editor. Dock them above the keyboard,
    away from the native text-selection menu, and scroll long tool rows. */
 body:has(.md-mobile) > :is(.selection-menu, .table-menu) {
-  inset: auto calc(var(--right) + 8px)
-    calc(var(--bottom) + var(--bar-height) + 4px) calc(var(--left) + 8px) !important;
+  inset: auto calc(var(--right) + 8px) calc(var(--bottom) + 4px)
+    calc(var(--left) + 8px) !important;
   box-sizing: border-box;
   width: max-content;
   max-width: calc(100vw - var(--left) - var(--right) - 16px) !important;
@@ -1218,36 +1153,6 @@ body:has(.md-mobile [data-table-focus]) {
   width: 22px;
   height: 22px;
   vertical-align: middle;
-}
-.md-stickies header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.md-stickies .sticky-chain {
-  margin: 16px auto;
-}
-.md-stickies blockquote {
-  margin: 8px;
-  overflow-wrap: anywhere;
-}
-.md-mobile .md-stickies .sticky-sheet {
-  padding-top: 44px;
-  height: 274px;
-}
-.md-mobile .md-stickies .sticky-sheet :is(.note-options, .note-continue) {
-  min-width: 44px;
-  opacity: 1;
-}
-.md-mobile .md-stickies .note-menu[popover] {
-  inset: var(--top) var(--right) var(--bottom) var(--left) !important;
-  margin: auto;
-  max-height: calc(100dvh - var(--top) - var(--bottom) - 12px);
-}
-.md-mobile .md-stickies .note-menu :is(button, select) {
-  font-size: 16px;
-  width: 100%;
-  min-height: 44px;
 }
 @media (horizontal-viewport-segments: 2) {
   .md-mobile .md-inspector {

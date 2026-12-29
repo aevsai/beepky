@@ -26,7 +26,7 @@ Open a public repository without signing in. See who changed a page, compare ver
 
 Work with your assistant
 
-Connect an assistant that supports remote MCP and OAuth. Share just the open draft, including unsaved edits, rather than your whole folder. Choose read-only access, review suggested edits or allow live edits. You decide when to save.
+Connect an assistant that supports remote MCP and OAuth. Share just the open draft, including unsaved edits, rather than your whole folder. Choose read-only access, review suggested edits or allow live edits. You decide when to save assistant edits to the original.
 
 Write and check the details
 
@@ -36,7 +36,7 @@ Write and check the details
 • Edit a CSV grid alongside your notes. Formulas stay plain text.
 • Change the color palette, text size and page width. On wider screens, keep the Library beside your draft.
 
-Open a file or connect a folder to edit originals with a compatible Files provider, including iCloud Drive. Choose Save as… to make a copy. Save drafts and copies before quitting. Beepky opens UTF-8 documents up to 512 KB each.
+Start a note on this device or open a file from a compatible Files provider, including iCloud Drive. Edits save back to the original automatically. Use Save as… to make a copy. Beepky opens UTF-8 documents up to 512 KB each.
 
 GitHub and assistant connections are optional and require internet access. Bring your own compatible assistant. Shared drafts pass through Beepky’s relay and may be retained by your assistant provider.
 

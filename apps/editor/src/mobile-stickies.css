@@ -1,0 +1,346 @@
+.md-mobile .mobile-stickies[open] {
+  position: fixed;
+  inset: var(--top) var(--right) var(--bottom) var(--left);
+  margin: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  border: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  background: var(--background);
+  color: var(--foreground);
+  overflow: hidden;
+}
+.mobile-stickies::backdrop {
+  background: var(--background);
+}
+.mobile-stickies header,
+.mobile-sticky-search {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.mobile-stickies header {
+  padding: 5px 17px 6px;
+  min-height: 57px;
+}
+.mobile-stickies h2 {
+  margin: 0;
+  font: 620 18px var(--font-body);
+  letter-spacing: -0.55px;
+}
+.md-mobile .mobile-stickies header svg {
+  width: 20px;
+  height: 20px;
+}
+.mobile-sticky-search,
+.mobile-stickies > select {
+  min-width: 0;
+  height: 44px;
+  border-radius: 13px;
+  padding: 0 12px;
+  background: var(--muted);
+  color: inherit;
+  font-size: 16px;
+  border: 0;
+}
+.mobile-stickies > select {
+  align-self: center;
+  flex: none;
+}
+.mobile-sticky-search {
+  flex: 1;
+}
+.mobile-sticky-search:focus-within {
+  outline: 2px solid var(--ring);
+}
+.mobile-sticky-search input {
+  min-width: 0;
+  flex: 1;
+  outline: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+.mobile-sticky-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 21px 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  flex: 1;
+  min-height: 0;
+  padding: 21px 18px 34px;
+  margin-bottom: 82px;
+  mask-image: linear-gradient(
+    transparent,
+    black 14px,
+    black calc(100% - 18px),
+    transparent
+  );
+}
+.mobile-stickies p {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-size: 16px;
+  color: var(--muted-foreground);
+}
+.mobile-new-sticky {
+  position: absolute;
+  bottom: 23px;
+  right: 17px;
+}
+
+.md-app.md-mobile :is(button, div).mobile-sticky-paper {
+  --cast: rgb(48 32 0 / 19%);
+  background: #fff59d;
+  color: #3d2f00;
+  box-shadow:
+    0 -1px 3px -2px var(--cast),
+    0 2px 4px -1px var(--cast),
+    2px 9px 13px -6px var(--cast);
+  border-radius: 8px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  min-width: 0;
+  height: auto;
+  aspect-ratio: 1;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dark .md-app.md-mobile .mobile-sticky-paper {
+  --cast: rgb(0 0 0 / 55%);
+  background: oklch(0.32 0.13 295);
+  color: oklch(0.97 0.13 295);
+}
+.md-mobile .mobile-sticky-grid .mobile-sticky-paper {
+  min-height: 148px;
+  width: 100%;
+  padding: 14px 12px 10px;
+  rotate: -1.25deg;
+  gap: 6px;
+}
+.mobile-sticky-grid .mobile-sticky-paper:nth-child(4n + 2) {
+  rotate: 1.55deg;
+}
+.mobile-sticky-grid .mobile-sticky-paper:nth-child(4n + 3) {
+  rotate: 0.85deg;
+}
+.mobile-sticky-grid .mobile-sticky-paper:nth-child(4n) {
+  rotate: -1.6deg;
+}
+.mobile-sticky-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+  min-height: 0;
+  font: 430 clamp(14px, 4.35cqw, 16px)/1.31 var(--writing-font);
+  letter-spacing: -0.26px;
+}
+.md-mobile .mobile-sticky-paper .mobile-sticky-source {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  margin-top: auto;
+  min-width: 0;
+  font: 500 12px/17px var(--font-body);
+  letter-spacing: -0.2px;
+  color: inherit;
+  opacity: 0.76;
+}
+.mobile-sticky-source span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container (width < 350px) {
+  .mobile-sticky-grid {
+    gap: 17px 13px;
+    padding: 21px 15px 32px;
+  }
+  .md-mobile .mobile-sticky-grid button.mobile-sticky-paper {
+    padding: 12px 10px 9px;
+    aspect-ratio: 1/1.13;
+  }
+  .mobile-sticky-text {
+    -webkit-line-clamp: 4;
+  }
+}
+@container (width >= 630px) {
+  .mobile-sticky-grid {
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  }
+}
+
+.md-app.md-mobile .mobile-stickies .mobile-sticky-detail {
+  width: min(100% - 44px, 350px);
+  margin: 28px auto;
+  min-height: 0;
+  max-height: 350px;
+  padding: 20px 19px 2px;
+  box-shadow:
+    0 2px 5px -1px var(--cast),
+    2px 12px 22px -8px var(--cast);
+}
+[data-keyboard] .md-app.md-mobile .mobile-stickies .mobile-sticky-detail {
+  margin: auto;
+}
+.mobile-sticky-detail blockquote {
+  max-height: 25%;
+  overflow: auto;
+  font: 400 14px/1.35 var(--font-body);
+  margin: 0 0 14px;
+  border-left: 2px solid currentColor;
+  padding-left: 9px;
+  opacity: 0.74;
+}
+.mobile-sticky-detail :is(.sticky-chain, .md-note-paper) {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.mobile-sticky-detail :is(.sticky-sheet, .md-note-paper) {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 76px;
+  padding: 0 0 44px;
+  border: 0;
+  background: none;
+  color: inherit;
+  box-shadow: none;
+  rotate: none;
+}
+.mobile-sticky-detail .sticky-sheet + .sticky-sheet {
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px dashed currentColor;
+  border-radius: 0;
+}
+.md-app.md-mobile
+  .mobile-sticky-detail
+  :is(.sticky-sheet, .md-note-paper)
+  textarea {
+  width: 100%;
+  height: 100%;
+  resize: none;
+  overflow: auto;
+  scrollbar-width: none;
+  font: 410 clamp(19px, 5.5cqw, 21px)/1.45 var(--writing-font);
+  padding: 0;
+  outline: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  caret-color: currentColor;
+}
+.mobile-sticky-detail textarea::placeholder {
+  color: inherit;
+  opacity: 0.65;
+}
+.mobile-sticky-detail .note-actions {
+  position: absolute;
+  inset: auto 44px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.mobile-sticky-detail .md-note-paper .note-actions {
+  right: 0;
+}
+.mobile-sticky-detail .note-options {
+  position: static;
+}
+.mobile-sticky-detail .note-font {
+  order: -1;
+}
+.mobile-sticky-detail .note-continue {
+  right: 0;
+  bottom: 0;
+  opacity: 1;
+}
+.mobile-sticky-detail .chain-controls {
+  left: 44px;
+  bottom: 0;
+}
+.mobile-sticky-detail :has(> .chain-controls) .mobile-sticky-source {
+  display: none;
+}
+.md-mobile .mobile-sticky-detail .note-actions .mobile-sticky-source {
+  margin: 0;
+  font-size: 13px;
+}
+.md-mobile .mobile-sticky-detail button {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 16px;
+}
+.md-mobile .mobile-sticky-detail .note-menu[popover] {
+  inset: var(--top) var(--right) var(--bottom) var(--left) !important;
+  margin: auto;
+  max-height: calc(100dvh - var(--top) - var(--bottom) - 12px);
+}
+.md-mobile .mobile-sticky-detail .note-menu button {
+  width: 100%;
+}
+
+/* The absolute rail scrolls with the writing, outside the editable DOM. */
+.md-mobile .md-prose:has(> .mobile-margins) {
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+  touch-action: pan-y pinch-zoom;
+}
+.mobile-margins {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  container-type: inline-size;
+}
+.md-mobile .md-prose:has([data-table-focus]) .mobile-margins {
+  display: none;
+}
+.md-mobile .mobile-margins .mobile-sticky-paper {
+  position: absolute;
+  pointer-events: auto;
+  width: min(49cqw, 184px);
+  font: 420 clamp(15px, 4.7cqw, 18px)/1.35 var(--writing-font);
+  letter-spacing: -0.24px;
+  padding: 16px 15px;
+}
+.mobile-margins [data-side="left"] {
+  right: calc(100% - 9px);
+  rotate: -1.35deg;
+}
+.mobile-margins [data-side="right"] {
+  left: calc(100% - 9px);
+  rotate: 1.45deg;
+}
+.mobile-margins button[data-side="left"]:focus-visible {
+  right: auto;
+  left: 8px;
+}
+.mobile-margins button[data-side="right"]:focus-visible {
+  left: auto;
+  right: 8px;
+}
+.md-mobile .mobile-pulling * {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}

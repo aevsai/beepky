@@ -25,6 +25,17 @@ fn document_name(name: &str) -> Result<(), String> {
     }
 }
 
+// WKWebView allows the software keyboard for native-initiated focus, but not
+// for a page's autofocus on launch. Don't steal focus after navigation or a tap.
+#[tauri::command]
+fn focus_capture(webview: tauri::Webview) -> tauri::Result<()> {
+    webview.eval(
+        r#"if (document.activeElement === document.body && !document.hidden) {
+            document.querySelector('.md-mobile-frame:not([inert]):has(.md-capture-actions) .rich-editor-surface[contenteditable=true]')?.focus({preventScroll: true});
+        }"#,
+    )
+}
+
 #[tauri::command]
 async fn incoming_documents(
     incoming: tauri::State<'_, Incoming>,
@@ -162,6 +173,7 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            focus_capture,
             incoming_documents,
             export_document,
             mobile_github,

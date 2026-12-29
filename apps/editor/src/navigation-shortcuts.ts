@@ -47,7 +47,7 @@ function navigationRows(workspace: HTMLElement) {
     )
       continue;
     const panel = button.closest(
-      ".md-go-pages, .md-go-list, .md-sidebar-scroll, .md-docs nav, .md-outline",
+      ".md-go-list, .md-sidebar-scroll, .md-docs nav, .md-outline",
     );
     if (!panel) continue;
     const row = button.getBoundingClientRect();
@@ -77,17 +77,19 @@ function navigationShortcuts(
   dispatch: (action: string) => void,
 ) {
   const mobile = workspace.classList.contains("md-mobile-frame");
-  const scope = () =>
-    workspace.parentElement?.querySelector<HTMLElement>(
-      "dialog[data-go][open]",
-    ) ?? workspace;
+  const scope = () => {
+    const home =
+      mobile && workspace.parentElement?.querySelector<HTMLElement>(".md-home");
+    if (!home) return workspace;
+    return workspace.hasAttribute("inert") ? home : workspace.parentElement!;
+  };
   let delay: number | undefined;
   const hints = document.createElement("div");
   hints.className = "md-key-hints";
   hints.setAttribute("aria-hidden", "true");
   let numbered: HTMLButtonElement[] = [];
   const blocked = () =>
-    !!workspace.closest("[inert]") ||
+    !!scope().closest("[inert]") ||
     !!workspace.querySelector(".md-proposal") ||
     !!document.querySelector(
       'dialog[open]:not(.md-search-dialog), [role="dialog"], :popover-open',
@@ -118,11 +120,7 @@ function navigationShortcuts(
     clear();
     // Opening a page briefly makes the workspace inert. Resume on the new page
     // if Command is still held.
-    if (
-      blocked() ||
-      document.querySelector(".md-search-dialog[open]:not([data-go])")
-    )
-      return;
+    if (blocked() || document.querySelector(".md-search-dialog[open]")) return;
     for (const control of scope().querySelectorAll<HTMLElement>(
       "[aria-keyshortcuts]:not(:disabled)",
     )) {
@@ -137,7 +135,7 @@ function navigationShortcuts(
     numbered.forEach((row, index) => {
       const rect = row.getBoundingClientRect();
       const hint = document.createElement("kbd");
-      const x = row.closest(".md-go-pages, .md-go-list")
+      const x = row.closest(".md-go-list")
         ? Math.max(2, rect.left + 4)
         : row.closest(".md-locations")
           ? 2
@@ -166,14 +164,21 @@ function navigationShortcuts(
   }
   function down(event: KeyboardEvent) {
     const zen =
-      event.key === "Escape" && event.shiftKey && !event.metaKey && !event.ctrlKey;
+      event.key === "Escape" &&
+      event.shiftKey &&
+      !event.metaKey &&
+      !event.ctrlKey;
     if (
       event.defaultPrevented ||
       event.isComposing ||
       event.altKey ||
       (event.ctrlKey && event.metaKey) ||
-      !(zen || event.metaKey || event.key === "Meta" ||
-        (!mobile && event.ctrlKey)) ||
+      !(
+        zen ||
+        event.metaKey ||
+        event.key === "Meta" ||
+        (!mobile && event.ctrlKey)
+      ) ||
       blocked()
     )
       return hide();
@@ -185,10 +190,7 @@ function navigationShortcuts(
         dispatch(key === "p" ? "files" : event.shiftKey ? "search" : "find");
       return hide();
     }
-    if (
-      event.ctrlKey ||
-      document.querySelector(".md-search-dialog[open]:not([data-go])")
-    )
+    if (event.ctrlKey || document.querySelector(".md-search-dialog[open]"))
       return hide();
     if (mobile && key === "o" && !event.ctrlKey) {
       event.preventDefault();

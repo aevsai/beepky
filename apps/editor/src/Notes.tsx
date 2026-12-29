@@ -65,7 +65,7 @@ export type NoteTools = ReturnType<typeof useStickies> & {
 };
 
 // Only reattach a moved quote if there is exactly one match. Never guess between duplicates.
-function locate(editor: Editor, note: Note) {
+export function locate(editor: Editor, note: Note) {
   const { doc } = editor.state;
   const { quote, from } = note;
   if (!quote) return;

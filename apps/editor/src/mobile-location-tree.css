@@ -1,0 +1,121 @@
+.md-mobile .md-go-locations-heading {
+  position: static;
+  padding: 0;
+  margin: 10px 0 0;
+  border: 0;
+  background: transparent;
+}
+.md-mobile :is(.md-go-branch, .md-go-tools, .md-go-children p) button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.md-mobile .md-go-list .md-go-locations-heading > button,
+.md-mobile .md-go-list .md-go-locations-heading h3 button {
+  color: var(--muted-foreground);
+}
+.md-mobile .md-go-list .md-go-locations-heading h3 button {
+  justify-content: flex-start;
+  padding-inline-start: 10px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.md-mobile .md-go-list .md-go-location {
+  display: block;
+  border: 0;
+}
+.md-go-branch {
+  display: flex;
+  align-items: center;
+}
+.md-mobile .md-go-branch button.md-location-icon {
+  flex: 0 0 44px;
+  color: inherit;
+}
+.md-mobile .md-go-branch .md-go-create {
+  color: var(--muted-foreground);
+}
+.md-mobile .md-go-branch .md-go-root,
+.md-mobile .md-go-children > button {
+  justify-content: flex-start;
+  min-width: 0;
+  min-height: max(44px, 46px + var(--row-gap));
+  height: auto;
+  padding: 4px 0;
+  text-align: start;
+  font-size: 15.5px;
+  letter-spacing: -0.02em;
+}
+.md-mobile .md-go-branch .md-go-root {
+  flex: 1;
+  font-weight: 585;
+}
+.md-mobile .md-go-subfolder .md-go-root {
+  font-weight: 525;
+}
+.md-mobile
+  .md-go-list
+  :is(.md-go-root, .md-go-locations-heading h3 button)
+  > svg {
+  width: 15px;
+  height: 15px;
+  color: var(--muted-foreground);
+  stroke-width: 2;
+}
+.md-go-location [aria-expanded="true"] > svg,
+.md-go-locations-heading [aria-expanded="true"] > svg {
+  rotate: 90deg;
+}
+.md-go-children {
+  position: relative;
+  padding-inline-start: clamp(18px, 5.6vw, 22px);
+}
+.md-go-children::before {
+  content: "";
+  position: absolute;
+  inset-block: 0 9px;
+  inset-inline-start: 20px;
+  width: 1px;
+  background: color-mix(in srgb, var(--foreground) 13%, transparent);
+  pointer-events: none;
+}
+/* Keep room for names and actions even in deeply nested projects. */
+.md-go-children
+  .md-go-children
+  .md-go-children
+  .md-go-children
+  .md-go-children {
+  padding-inline-start: 0;
+  &::before {
+    display: none;
+  }
+}
+.md-mobile .md-go-children > button {
+  width: 100%;
+  padding-inline: 11px;
+  gap: 12px;
+  font-weight: 420;
+}
+.md-go-branch .md-go-root > span,
+.md-go-children > button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md-mobile .md-go-children > button > svg,
+.md-mobile .md-go-branch .md-location-icon > svg {
+  width: 21px;
+  height: 19px;
+}
+.md-mobile .md-go-children > button > svg,
+.md-go-children p {
+  color: var(--muted-foreground);
+}
+.md-mobile .md-go-location .md-page-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.md-go-children p {
+  padding-inline: 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}

@@ -260,7 +260,15 @@ private final class DocumentPDF: UIPrintPageRenderer {
 
 final class Locations: Plugin, UIDocumentPickerDelegate {
     private weak var webview: WKWebView?
-    override func load(webview: WKWebView) { self.webview = webview }
+    override func load(webview: WKWebView) {
+        self.webview = webview
+        if #available(iOS 26.0, *) {
+            DispatchQueue.main.async {
+                webview.configuration.userContentController.addScriptMessageHandler(
+                    GlassButtons(), contentWorld: .page, name: "beepkyGlass")
+            }
+        }
+    }
 
     private var pickerCall: Invoke?
     // An OS handoff can reach the queue before the editor restores its session.
