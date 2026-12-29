@@ -42,7 +42,16 @@ test("iOS replaces desktop capabilities and only connects to the production draf
   assert.equal(capabilities.length, 1);
   assert.deepEqual(capabilities[0].windows, ["main"]);
   assert.equal(capabilities[0].remote, undefined);
-  assert.deepEqual(capabilities[0].permissions.sort(), shared.sort());
+  assert.deepEqual(
+    capabilities[0].permissions.sort(),
+    [
+      ...shared,
+      {
+        identifier: "opener:allow-open-url",
+        allow: [{ url: "https://*" }, { url: "http://*" }],
+      },
+    ].sort(),
+  );
   const connections = ({ app }) =>
     app.security.csp
       .match(/(?:^|;)\s*connect-src\s+([^;]+)/)[1]
