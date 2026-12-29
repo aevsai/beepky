@@ -430,13 +430,21 @@ export function useWorkspace(
           for (const scope of ["book", "folder", "pages"])
             expanded = rekey(expanded, `${id}/${scope}/`);
         }
+        let sidebarOrder = directory ? rekey(current.sidebarOrder, `${id}/`) : current.sidebarOrder;
+        const key = `${id}/${parent(source.path)}`;
+        if (sidebarOrder[key] && source.root.id === target.root.id && parent(source.path) === parent(target.path)) {
+          sidebarOrder = {
+            ...sidebarOrder,
+            [key]: sidebarOrder[key].map((name) => name === basename(source.path) ? basename(target.path) : name),
+          };
+        }
         return {
           ...current,
           pins: rebind(current.pins),
           recent: rebind(current.recent),
           books,
           expanded,
-          sidebarOrder: directory ? rekey(current.sidebarOrder, `${id}/`) : current.sidebarOrder,
+          sidebarOrder,
           pageStyles: rekey(current.pageStyles, `${source.root.path}/`, `${target.root.path}/`),
         };
       });
@@ -1474,6 +1482,7 @@ export function useBook(
 
 export function PageNavigation({
   book,
+  contextMenu,
   drops,
   unsaved,
   currentIcon,
@@ -1483,6 +1492,7 @@ export function PageNavigation({
   disclosure,
 }: {
   disclosure: Navigation["disclosure"];
+  contextMenu?: Navigation["contextMenu"];
   drops?: ReturnType<typeof useSidebarDrops>;
   unsaved?: Navigation["unsaved"];
   team?: TeamTree;
@@ -1570,6 +1580,7 @@ export function PageNavigation({
               <button
                 data-nav-item=""
                 title={home}
+                onContextMenu={(event) => contextMenu?.(event, { root, path: readme, bookPath: path })}
                 onPointerDown={(event) => drops?.start(event, { root, path: readme })}
                 aria-description={
                   home && unsaved?.has(home) ? "Unsaved changes" : undefined
@@ -1614,6 +1625,8 @@ export function PageNavigation({
           listing={listing}
           nav={{
             drops,
+            contextMenu: contextMenu && ((event, target, folder) =>
+              contextMenu(event, { ...target, bookPath: path }, folder)),
             sidebarOrder: order === "manual" ? book.sidebarOrder : undefined,
             disclosure,
             current,
@@ -1635,6 +1648,7 @@ export function PageNavigation({
 }
 
 type Navigation = {
+  contextMenu?: (event: React.MouseEvent, target: OpenTarget, folder?: boolean, settings?: () => void) => void;
   source?: LibrarySource;
   builtIn?: boolean;
   mobileRoot?: (id: string) => { name: string; account?: string } | undefined;
@@ -1749,6 +1763,7 @@ const FileRow = memo(function FileRow({
       aria-current={active ? "page" : undefined}
       aria-description={dirty ? "Unsaved changes" : draggable ? reorderHint : undefined}
       title={builtIn ? undefined : fullPath(target)}
+      onContextMenu={(event) => actions.current.nav.contextMenu?.(event, target)}
       onPointerDown={(event) => actions.current.nav.drops?.start(event, target)}
       onClick={() =>
         actions.current.nav.open({
@@ -2151,6 +2166,7 @@ function Branch({
   const header = (
     <div
       className="md-row md-folder"
+      onContextMenu={(event) => nav.contextMenu?.(event, { root, path }, true, settings)}
       data-destination={destination || undefined}
       data-root={nav.drops && root.id}
       data-folder={nav.drops && path}
@@ -3047,6 +3063,7 @@ export function Sidebar({
                   ? "Unsaved changes"
                   : undefined
               }
+              onContextMenu={(event) => nav.contextMenu?.(event, file)}
               onPointerDown={(event) => {
                 if (!nav.drops) return;
                 const connected = connectedFile(workspace.locations, file);

@@ -1167,6 +1167,7 @@ impl FolderStore {
         folder: String,
         directory: bool,
         destination_id: Option<String>,
+        new_name: Option<String>,
     ) -> io::Result<()> {
         let store = self.clone();
         run(move || {
@@ -1184,31 +1185,37 @@ impl FolderStore {
                 let same = root.clone();
                 same
             };
-            let (from, name) = Folder::open(root)?.parent(&path)?;
+            let (from, original) = Folder::open(root)?.parent(&path)?;
+            let name = new_name.as_deref().unwrap_or(original);
             let to = Folder::open(destination)?.resolve(&folder)?;
             if directory {
                 if Path::new(&folder).starts_with(&path)
-                    || !from.allowed(name, true)
+                    || !from.allowed(original, true)
                     || !to.allowed(name, true)
                     || to.path.components().count() >= 24
                 {
                     return Err(io::Error::other("Invalid or ignored folder destination"));
                 }
-            } else if !crate::is_editor_file(name) || !to.allowed(name, false) {
-                return Err(io::Error::other("Invalid or ignored document"));
+            } else if !crate::is_editor_file(original)
+                || !to.allowed(name, false)
+                || Path::new(name).extension() != Path::new(original).extension()
+            {
+                return Err(io::Error::other(
+                    "Invalid or ignored document. Keep the original extension.",
+                ));
             }
-            child(&from.dir, name, directory)?;
+            child(&from.dir, original, directory)?;
             #[cfg(unix)]
             let result = rustix::fs::renameat_with(
                 &from.dir,
-                name,
+                original,
                 &to.dir,
                 name,
                 rustix::fs::RenameFlags::NOREPLACE,
             )
             .map_err(io::Error::from);
             #[cfg(windows)]
-            let result = path::move_at(&from.dir, &to.dir, name);
+            let result = path::move_at(&from.dir, original, &to.dir, name);
             result.map_err(|error| {
                 if error.kind() == io::ErrorKind::AlreadyExists {
                     io::Error::new(
@@ -1219,6 +1226,61 @@ impl FolderStore {
                     error
                 }
             })
+        })
+        .await
+    }
+
+    pub async fn delete_folder_file(
+        &self,
+        id: String,
+        path: String,
+        expected: String,
+    ) -> io::Result<()> {
+        let store = self.clone();
+        run(move || {
+            let (_root, dir) = store.authorized(&id, None)?;
+            let (parent, name) = Folder::open(dir)?.parent(&path)?;
+            if !crate::is_editor_file(name) {
+                return Err(io::Error::other("Expected a document"));
+            }
+            let file = child(&parent.dir, name, false)?;
+            #[cfg(target_os = "macos")]
+            let original = identity(&file)?;
+            if version(&text(file, MAX)?) != expected {
+                return Err(io::Error::other("File changed. Reload before deleting."));
+            }
+            #[cfg(target_os = "macos")]
+            {
+                use objc2_foundation::{NSFileManager, NSString, NSURL};
+                // Bind Trash to the item rather than looking the name up again later.
+                let absolute = _root.join(&path);
+                let url = NSURL::fileURLWithPath_isDirectory(
+                    &NSString::from_str(
+                        absolute
+                            .to_str()
+                            .ok_or_else(|| io::Error::other("Invalid path"))?,
+                    ),
+                    false,
+                )
+                .fileReferenceURL()
+                .ok_or_else(|| io::Error::other("File not found"))?;
+                if url
+                    .path()
+                    .is_none_or(|p| Path::new(&p.to_string()) != absolute)
+                    || identity(&open_absolute(&absolute, false)?)? != original
+                {
+                    return Err(io::Error::other("File moved. Reload before deleting."));
+                }
+                NSFileManager::defaultManager()
+                    .trashItemAtURL_resultingItemURL_error(&url, None)
+                    .map_err(|error| io::Error::other(error.localizedDescription().to_string()))
+            }
+            #[cfg(all(unix, not(target_os = "macos")))]
+            {
+                Ok(unlinkat(&parent.dir, name, AtFlags::empty())?)
+            }
+            #[cfg(windows)]
+            path::delete_at(&parent.dir, name)
         })
         .await
     }

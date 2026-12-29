@@ -182,7 +182,14 @@ async fn moves_stay_inside_a_folder_grant_and_never_replace_a_file() -> io::Resu
     store.register(&id)?;
     let loose = store.remember_file(docs.join("note.md")).await?;
     let attempt = |id: &str, folder: &str| {
-        store.move_folder_entry(id.into(), "note.md".into(), folder.into(), false, None)
+        store.move_folder_entry(
+            id.into(),
+            "note.md".into(),
+            folder.into(),
+            false,
+            None,
+            None,
+        )
     };
     assert!(attempt(loose["id"].as_str().unwrap(), "a").await.is_err());
     assert_eq!(
@@ -201,11 +208,18 @@ async fn moves_stay_inside_a_folder_grant_and_never_replace_a_file() -> io::Resu
     attempt(&id, "a/b").await?;
     assert!(!docs.join("note.md").exists());
     store
-        .move_folder_entry(id.clone(), "a/b/note.md".into(), String::new(), false, None)
+        .move_folder_entry(
+            id.clone(),
+            "a/b/note.md".into(),
+            String::new(),
+            false,
+            None,
+            None,
+        )
         .await?;
     assert_eq!(fs::read_to_string(docs.join("note.md"))?, "original");
     let move_dir = |path: &str, folder: &str| {
-        store.move_folder_entry(id.clone(), path.into(), folder.into(), true, None)
+        store.move_folder_entry(id.clone(), path.into(), folder.into(), true, None, None)
     };
     fs::create_dir_all(docs.join("archive/a"))?;
     assert!(move_dir("a", "a/b").await.is_err());
@@ -219,6 +233,37 @@ async fn moves_stay_inside_a_folder_grant_and_never_replace_a_file() -> io::Resu
         fs::read_to_string(docs.join("archive/a/note.md"))?,
         "existing"
     );
+    let rename = |from: &str, name: &str| {
+        store.move_folder_entry(
+            id.clone(),
+            from.into(),
+            String::new(),
+            false,
+            None,
+            Some(name.into()),
+        )
+    };
+    for invalid in ["../escape.md", "folder/name.md", ".hidden.md", "name.csv"] {
+        assert!(rename("note.md", invalid).await.is_err());
+    }
+    fs::write(docs.join("existing.md"), "keep")?;
+    assert!(rename("note.md", "existing.md").await.is_err());
+    rename("note.md", "renamed.md").await?;
+    assert_eq!(fs::read_to_string(docs.join("renamed.md"))?, "original");
+    rename("renamed.md", "note.md").await?;
+    for (grant, path, body) in [
+        (loose["id"].as_str().unwrap(), "note.md", "original"),
+        (&id, "../note.md", "original"),
+        (&id, "note.md", "stale"),
+    ] {
+        assert!(
+            store
+                .delete_folder_file(grant.into(), path.into(), version(body))
+                .await
+                .is_err()
+        );
+    }
+    assert_eq!(fs::read_to_string(docs.join("existing.md"))?, "keep");
     let transfer = |other: &str| {
         store.move_folder_entry(
             id.clone(),
@@ -226,6 +271,7 @@ async fn moves_stay_inside_a_folder_grant_and_never_replace_a_file() -> io::Resu
             String::new(),
             false,
             Some(other.into()),
+            None,
         )
     };
     let other = base.join("other");

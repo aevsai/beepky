@@ -303,14 +303,25 @@ body:has(.md-mobile .md-page[data-reading]) {
 }
 .md-mobile .md-page .md-mobile-path .md-mobile-name {
   flex: 1;
-  padding-inline: 12px 0;
+  padding-inline: 16px 2px;
   font-size: 14px;
 }
-.md-mobile-name :is(.md-parent-name, [aria-hidden="true"]:not(svg)) {
+.md-mobile .md-mobile-name small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
   color: var(--muted-foreground);
 }
-.md-mobile-name .md-parent-name {
-  max-width: 38%;
+.md-mobile .md-mobile-bar .md-mobile-save {
+  position: relative;
+  color: var(--status-info-fg);
+  flex: none;
+}
+.md-mobile-save small {
+  position: absolute;
+  inset: 5px 6px auto auto;
+  font-size: 8px;
 }
 .md-mobile [popover] button span,
 .md-mobile .md-mobile-name span {
@@ -324,8 +335,11 @@ body:has(.md-mobile .md-page[data-reading]) {
   }
 }
 @container (width < 350px) {
-  .md-mobile .md-mobile-name svg {
-    display: none;
+  .md-mobile .md-page .md-mobile-path .md-mobile-name {
+    padding-inline-start: 10px;
+  }
+  .md-mobile .md-mobile-bar {
+    gap: 5px;
   }
   .md-mobile.md-app .md-page > header {
     padding-inline: 7px;
@@ -339,6 +353,37 @@ body:has(.md-mobile .md-page[data-reading]) {
   border-radius: 18px;
   max-width: calc(100vw - var(--left) - var(--right) - 16px);
   max-height: calc(100dvh - var(--top) - var(--bottom) - 84px);
+}
+.md-mobile .md-page .md-actions > [popover] {
+  width: 310px;
+  height: min(430px, 100dvh - var(--top) - var(--bottom) - 84px);
+  padding: 6px;
+  scroll-padding-top: 56px;
+  overscroll-behavior: contain;
+}
+.md-menu-sections {
+  position: sticky;
+  top: -6px;
+  display: flex;
+  padding-block: 6px;
+  margin-top: -6px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+.md-mobile.md-app .md-page [popover] .md-menu-sections button {
+  justify-content: center;
+  width: 33.333%;
+}
+.md-mobile.md-app .md-page [popover] .md-menu-sections [aria-pressed="true"] {
+  background: var(--selected);
+  font-weight: 650;
+}
+.md-mobile .md-page .md-actions > [popover]:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.md-mobile .md-menu-footer {
+  margin-top: auto;
 }
 .md-mobile .md-page #mobile-icons {
   left: var(--left);
@@ -362,6 +407,46 @@ body:has(.md-mobile .md-page[data-reading]) {
 .md-folder-contents {
   font-family: var(--writing-font);
 }
+.md-go-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.md-mobile .md-go-list .md-go-actions > button[aria-label] {
+  width: 100%;
+  min-height: 44px;
+  background: var(--background);
+  color: var(--status-info-fg);
+  border-radius: 12px;
+}
+.md-mobile .md-go-providers button {
+  width: 100%;
+  height: auto;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 10px;
+  text-align: left;
+  white-space: normal;
+}
+.md-mobile .md-go-providers button span {
+  white-space: normal;
+}
+.md-mobile .md-go-providers button small {
+  display: block;
+  max-width: none;
+  margin: 3px 0 0;
+  white-space: normal;
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 400;
+}
+.md-go-empty {
+  font-size: 14px;
+  line-height: 1.4;
+  margin-block: 12px 4px;
+}
 .md-go-tools {
   display: flex;
   align-items: center;
@@ -376,12 +461,13 @@ body:has(.md-mobile .md-page[data-reading]) {
 .md-mobile .md-go-tools > button {
   color: var(--status-info-fg);
 }
-.md-mobile .md-go-tools > button svg {
+.md-mobile :is(.md-go-tools, .md-go-actions) > button svg,
+.md-mobile .md-mobile-bar .md-mobile-save svg {
   width: 21px;
   height: 21px;
 }
 .md-mobile .md-go-tools .md-go-up {
-  flex: 0 0 88px;
+  flex: 0 0 104px;
   justify-content: flex-start;
   padding: 0;
   gap: 2px;
@@ -490,11 +576,6 @@ body:has(.md-mobile .md-page[data-reading]) {
 .md-go-list > details {
   border-top: 1px solid var(--border);
 }
-.md-mobile .md-go-menu summary {
-  padding-inline: 10px;
-  font-weight: 500;
-  min-height: 44px;
-}
 .md-go-root small {
   display: block;
   font-size: 12px;
@@ -516,7 +597,9 @@ body:has(.md-mobile .md-page[data-reading]) {
     min(var(--anchor-bottom), 100dvh - var(--bottom) - 320px)
   );
   margin: 0;
-  width: min(248px, 100vw - var(--left) - var(--right) - 72px);
+  --menu-width: min(248px, 100vw - var(--left) - var(--right) - 72px);
+  width: var(--menu-width);
+  left: max(var(--left) + 8px, var(--anchor-right) - var(--menu-width));
   max-height: min(312px, 100dvh - var(--top) - var(--bottom) - 16px);
   overflow: auto;
   overscroll-behavior: contain;
@@ -586,7 +669,7 @@ body:has(.md-mobile .md-page[data-reading]) {
 }
 .md-mobile .md-search-dialog[data-go][open] {
   display: grid;
-  --scale: 0.34;
+  --scale: 0.26;
   grid-template: calc(100% * var(--scale) + 60px) minmax(0, 1fr) / minmax(
       0,
       1fr
@@ -704,7 +787,7 @@ body:has(.md-mobile .md-page[data-reading]) {
 }
 @media (min-width: 600px) {
   .md-mobile .md-search-dialog[data-go][open] {
-    --scale: 0.25;
+    --scale: 0.21;
   }
 }
 @media (min-width: 1000px), (max-height: 500px) {
@@ -714,7 +797,7 @@ body:has(.md-mobile .md-page[data-reading]) {
 }
 @media (min-width: 660px) and (min-height: 540px) {
   .md-mobile .md-search-dialog[data-go][open] {
-    --scale: 0.28;
+    --scale: 0.22;
     width: 572px;
     height: min(704px, 84dvh, 100dvh - var(--top) - var(--bottom) - 24px);
     margin: auto auto 12px;

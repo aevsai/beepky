@@ -38,6 +38,8 @@ import {
   StickyNote,
   Check,
   ChevronLeft,
+  ChevronUp,
+  Download,
   Plus,
   Ellipsis,
   GitCommitHorizontal,
@@ -61,6 +63,7 @@ import {
   LocationChanges,
   LocationPicker,
   LocationStyleDialog,
+  OverviewMenu,
 } from "./MobileBrowser";
 import { useMobileShare, type Note } from "./MobileShare";
 import {
@@ -94,7 +97,13 @@ import { useNavigationSwipe } from "./navigation-swipe";
 import "./mobile.css";
 
 type Snapshot = { content: string; version: string };
-type Incoming = { files: [string, string][]; errors: string[] };
+type Incoming = {
+  files: { name: string; content: string; id?: string; version?: string }[];
+  errors: string[];
+};
+// Single-file grants can save and reload, but are never folder destinations.
+const singleFile = (id: string) => id.startsWith("file:");
+const fileRoot = (id: string) => ({ id, name: "Files" });
 const reference = (root: Location) => ({
   id: root.id,
   path: label(root),
@@ -252,7 +261,7 @@ export function MobileEditor() {
   const current = pages[index];
   const { name, draft, saved, file } = current;
   const dirty = edited(current);
-  const linked = file && targetOf(file);
+  const linked = file && !singleFile(file.root.id) ? targetOf(file) : undefined;
   const address = browsing ?? linked ?? current.folder;
   const locationLook =
     address && writingAttributes(writingStyle(workspace, address.root.id));
@@ -270,7 +279,7 @@ export function MobileEditor() {
   const documentPath = linked && pageKey(linked);
   const documentKey = documentPath ?? `draft:${current.id}`;
   const pageIcon = usePageIcon(isCsv(name) ? "" : draft);
-  const locationId = file?.root.id ?? current.folder?.root.id;
+  const locationId = linked?.root.id ?? current.folder?.root.id;
   const writing = writingStyle(workspace, locationId, documentPath);
   const github = file?.root.branch;
   const changes =
@@ -315,7 +324,7 @@ export function MobileEditor() {
     return root ? locationIcon(root, workspace.books, book) : <Folder />;
   }
   useEffect(() => {
-    if (file) remember(targetOf(file));
+    if (file && !singleFile(file.root.id)) remember(targetOf(file));
   }, [file, remember]);
   const recentPages = recent
     .map((id) => pages.findIndex((page) => page.id === id))
@@ -378,13 +387,18 @@ export function MobileEditor() {
 
   useEffect(() => {
     let mounted = true;
-    location<{ entries: Location[] }>({ action: "locations" })
+    location<{ entries: Location[] }>({
+      action: "locations",
+      openFiles: session?.files.map(({ root }) => root).filter(singleFile),
+    })
       .then(async (result) => {
         if (!mounted || !result?.entries) return;
         if (session?.files.length) {
           const opened: Page[] = [];
           for (const { id, root, path, bookPath } of session.files) {
-            const provider = result.entries.find((item) => item.id === root);
+            const provider = singleFile(root)
+              ? fileRoot(root)
+              : result.entries.find((item) => item.id === root);
             if (!provider) continue;
             try {
               opened.push(await readPage(id, provider, path, bookPath));
@@ -551,7 +565,7 @@ export function MobileEditor() {
     if (next !== index) sharing.switched();
     setJump(anchor ? { anchor } : undefined);
     setError("");
-    if (next !== index && !file)
+    if (next !== index && !linked)
       setRecent((ids) =>
         [current.id, ...ids.filter((id) => id !== current.id)].slice(0, 4),
       );
@@ -560,7 +574,6 @@ export function MobileEditor() {
   async function run(
     action:
       | "open"
-      | "new"
       | "csv"
       | "export"
       | "pdf"
@@ -670,7 +683,7 @@ export function MobileEditor() {
             file: { ...file, version: result.version },
           });
         }
-        if (!github) remember(targetOf(file), Date.now());
+        if (!github && linked) remember(linked, Date.now());
         if (github || workspace.docs || book) setRevision((value) => value + 1);
         setReview(undefined);
         setMessage("");
@@ -900,6 +913,8 @@ export function MobileEditor() {
           }))
         )
           return;
+        if (file && singleFile(file.root.id))
+          await location({ action: "remove", id: file.root.id });
         sharing.switched();
         setJump(undefined);
         draftPositions.current.delete(current.id);
@@ -910,12 +925,9 @@ export function MobileEditor() {
         setIndex(Math.max(0, Math.min(index, remaining.length - 1)));
         return;
       }
-      if (action === "new") return newDraft();
-      const files: [string, string][] =
-        action === "open"
-          ? await invoke("import_documents")
-          : [[blankCsv.name, blankCsv.content]];
-      openCopies(files);
+      if (action === "open")
+        return openDocuments(await location<Incoming>({ action }));
+      openDocuments({ files: [blankCsv], errors: [] });
     } catch (cause) {
       setError(String(cause));
     } finally {
@@ -923,17 +935,34 @@ export function MobileEditor() {
     }
   }
 
-  function openCopies(files: Incoming["files"]) {
-    if (!files.length) return;
-    openPages(
-      files.map(([name, text]) => ({
+  function openDocuments({ files, errors }: Incoming) {
+    const opened: Page[] = [];
+    let existing = -1;
+    for (const { name, content, id, version } of files) {
+      if (id) {
+        const index = pages.findIndex((page) => page.file?.root.id === id);
+        if (index >= 0) {
+          if (existing < 0) existing = index;
+          continue;
+        }
+        if (opened.some((page) => page.file?.root.id === id)) continue;
+      }
+      const file =
+        id && version
+          ? { root: fileRoot(id), path: [name], version }
+          : undefined;
+      opened.push({
         id: nextId.current++,
         name,
-        draft: text,
-        saved: text,
-        copy: true,
-      })),
-    );
+        draft: content,
+        saved: content,
+        file,
+        copy: !file,
+      });
+    }
+    if (opened.length) openPages(opened);
+    else if (existing >= 0) select(existing);
+    if (errors.length) setError([...new Set(errors)].join(" "));
   }
   useEditorActions(
     frame,
@@ -955,6 +984,7 @@ export function MobileEditor() {
         return;
       }
       if (busy || sharing.review || review) return;
+      if (action === "open" || action === "add") return void run(action);
       if (
         overview &&
         (action === "files" || action === "search" || action === "find")
@@ -974,9 +1004,10 @@ export function MobileEditor() {
   // An Open In event can arrive while a picker, a save or a proposal is active.
   // Use the latest pages, not the snapshot at the time of the native event.
   const receive = useEffectEvent(() => {
-    openCopies(incoming.flatMap((batch) => batch.files));
-    const errors = incoming.flatMap((batch) => batch.errors);
-    if (errors.length) setError([...new Set(errors)].join(" "));
+    openDocuments({
+      files: incoming.flatMap((batch) => batch.files),
+      errors: incoming.flatMap((batch) => batch.errors),
+    });
     setIncoming([]);
   });
   useEffect(() => {
@@ -1165,6 +1196,7 @@ export function MobileEditor() {
     return isCsv(file) ? <FileSpreadsheet /> : <FileText />;
   }
   function pageRow(page: Page, i: number) {
+    const file = page.file && !singleFile(page.file.root.id) ? page.file : undefined;
     return (
       <button
         key={page.id}
@@ -1172,11 +1204,11 @@ export function MobileEditor() {
         aria-current={index === i ? "page" : undefined}
         onClick={() => select(i)}
       >
-        {page.file ? rootIcon(page.file.root.id) : icon(page.name)}
+        {file ? rootIcon(file.root.id) : icon(page.name)}
         <span>
-          {page.file && workspace.docs && !isCsv(page.name) ? (
+          {file && workspace.docs && !isCsv(page.name) ? (
             <SavedPageTitle
-              file={targetOf(page.file)}
+              file={targetOf(file)}
               source={source}
               revision={revision}
             />
@@ -1214,30 +1246,31 @@ export function MobileEditor() {
     setError("");
     setCreating({ ...destinationFolder, csv });
   }
-  const open = (
-    <button aria-keyshortcuts="Meta+O" onClick={() => run("open")}>
-      <FolderOpen /> <span>Import a copy…</span>
-    </button>
+  const addLocations = (
+    <div className="md-go-providers">
+      <button aria-keyshortcuts="Shift+Meta+O" onClick={() => run("add")}>
+        <FolderPlus />
+        <span>
+          Files folder…
+          <small>Edit originals on this device or in cloud storage</small>
+        </span>
+      </button>
+      <button onClick={() => run("github")}>
+        <GitBranch />
+        <span>
+          GitHub repository…<small>Choose a repository and branch</small>
+        </span>
+      </button>
+      {!icloud && (
+        <button onClick={() => run("icloud")}>
+          <DriveLogo provider="iCloud Drive" />
+          <span>
+            Beepky in iCloud…<small>Set a default folder for new notes</small>
+          </span>
+        </button>
+      )}
+    </div>
   );
-  function addLocations(overview: boolean) {
-    return (
-      <>
-        {!icloud && (
-          <button onClick={() => run("icloud")}>
-            <DriveLogo provider="iCloud Drive" /> Beepky in iCloud…
-          </button>
-        )}
-        <button aria-keyshortcuts="Shift+Meta+O" onClick={() => run("add")}>
-          <FolderPlus />
-          {overview ? "Files folder…" : "Add location…"}
-        </button>
-        <button onClick={() => run("github")}>
-          <GitBranch />
-          {overview ? "GitHub repository…" : "Add GitHub repository…"}
-        </button>
-      </>
-    );
-  }
   function savedPage(target: Target, status?: string) {
     return (
       <button
@@ -1398,6 +1431,12 @@ export function MobileEditor() {
   const swipeUp = useNavigationSwipe("up", openOverview);
   const swipeDown = useNavigationSwipe("down", closeOverview);
   const refresh = () => setRevision((value) => value + 1);
+  function save() {
+    if (!current.folder) return void run("save");
+    setError("");
+    setCreating({ ...current.folder, csv: false });
+  }
+  const canSaveInPlace = !!current.folder || (!!file && !github);
   function bar(menuId: string) {
     return (
       <nav
@@ -1416,7 +1455,7 @@ export function MobileEditor() {
         <div className="md-mobile-path md-bubble" {...locationLook}>
           <button
             className="md-mobile-name"
-            aria-label="Go to"
+            aria-label="Browse files"
             aria-keyshortcuts="Meta+L Meta+E"
             aria-description={
               address
@@ -1426,12 +1465,25 @@ export function MobileEditor() {
             aria-haspopup="dialog"
             onClick={openOverview}
           >
-            {icon(name)}
-            {parentName && <span className="md-parent-name">{parentName}</span>}
-            {parentName && <span aria-hidden="true">/</span>}
-            <span>{name}</span>
-            {dirty && <small aria-label="Unsaved changes">●</small>}
+            <span>
+              {parentName && <small>{parentName}</small>}
+              {name}
+            </span>
+            <ChevronUp />
           </button>
+          {(dirty || current.folder) && (
+            <button
+              className="md-mobile-save"
+              aria-label={canSaveInPlace ? "Save" : "Save as…"}
+              title={canSaveInPlace ? "Save" : "Save as…"}
+              aria-description={dirty ? "Unsaved changes" : undefined}
+              disabled={busy}
+              onClick={canSaveInPlace ? save : () => run("export")}
+            >
+              {dirty && <small aria-label="Unsaved changes">●</small>}
+              {canSaveInPlace ? <Save /> : <Download />}
+            </button>
+          )}
           <button popoverTarget={menuId} aria-label="File actions">
             <Ellipsis />
           </button>
@@ -1442,7 +1494,7 @@ export function MobileEditor() {
           title={
             destinationFolder
               ? `New document in ${destinationFolder.path || destinationFolder.root.path}`
-              : "New unlinked draft"
+              : "New note"
           }
           aria-keyshortcuts="Meta+N"
           onClick={() => createHere()}
@@ -1462,7 +1514,7 @@ export function MobileEditor() {
         setCreating("copy");
       }}
     >
-      <Save /> Save as new file…
+      <FolderPlus /> Save to folder…
     </button>
   );
   const navigationActions = (
@@ -1510,7 +1562,7 @@ export function MobileEditor() {
         <MobileStickies
           {...stickies}
           target={documentKey}
-          location={file?.root.id}
+          location={linked?.root.id}
           close={() => setStickies(undefined)}
           insert={
             isCsv(name) || isMdx(name)
@@ -1682,6 +1734,60 @@ export function MobileEditor() {
                     <button onClick={() => setError("")}>Dismiss</button>
                   </div>
                 )}
+                <nav className="md-go-actions" aria-label="Documents">
+                  <OverviewMenu label="New" trigger={<SquarePen />}>
+                    <strong>
+                      {destinationFolder
+                        ? `Create in ${destinationFolder.path ? fullPath(destinationFolder) : destinationFolder.root.path}`
+                        : "Choose where to save later"}
+                    </strong>
+                    <button
+                      aria-keyshortcuts="Meta+N"
+                      onClick={() => createHere()}
+                    >
+                      <SquarePen />
+                      New note
+                    </button>
+                    <button onClick={() => createHere(true)}>
+                      <FileSpreadsheet />
+                      New CSV
+                    </button>
+                    {destinationFolder && (
+                      <button onClick={() => newDraft()}>
+                        <FileText /> Note without a folder
+                      </button>
+                    )}
+                    {!!destinations.length && (
+                      <button
+                        onClick={() => {
+                          closeOverview();
+                          setDaily(true);
+                        }}
+                      >
+                        <CalendarDays />
+                        Daily file…
+                      </button>
+                    )}
+                  </OverviewMenu>
+                  <button
+                    aria-label="Open file"
+                    title="Open file"
+                    aria-keyshortcuts="Meta+O"
+                    onClick={() => run("open")}
+                  >
+                    <FolderOpen />
+                  </button>
+                  <button
+                    aria-label="Sticky note"
+                    title="Sticky note"
+                    onClick={() => {
+                      closeOverview();
+                      setStickies({ add: true });
+                    }}
+                  >
+                    <StickyNote />
+                  </button>
+                </nav>
                 <LocationPicker
                   current={selectedFolder}
                   folder={browsing}
@@ -1695,49 +1801,7 @@ export function MobileEditor() {
                   source={source}
                   refresh={refresh}
                   remove={(id) => void run({ action: "remove", id })}
-                  add={addLocations(true)}
-                  create={
-                    <>
-                      <strong>
-                        {destinationFolder
-                          ? `Create in ${destinationFolder.path ? fullPath(destinationFolder) : destinationFolder.root.path}`
-                          : "New unlinked draft"}
-                      </strong>
-                      <button
-                        aria-keyshortcuts="Meta+N"
-                        onClick={() => createHere()}
-                      >
-                        <SquarePen />
-                        New note
-                      </button>
-                      <button onClick={() => createHere(true)}>
-                        <FileSpreadsheet />
-                        New CSV
-                      </button>
-                      <hr />
-                      {open}
-                      <button
-                        onClick={() => {
-                          closeOverview();
-                          setStickies({ add: true });
-                        }}
-                      >
-                        <StickyNote />
-                        Quick capture
-                      </button>
-                      {!!destinations.length && (
-                        <button
-                          onClick={() => {
-                            closeOverview();
-                            setDaily(true);
-                          }}
-                        >
-                          <CalendarDays />
-                          Daily file…
-                        </button>
-                      )}
-                    </>
-                  }
+                  add={addLocations}
                 >
                   {browsing && (
                     <div className="md-browser" {...locationLook}>
@@ -1803,7 +1867,7 @@ export function MobileEditor() {
                     })}
                     {pages.some((page) => page.pinned) && (
                       <>
-                        <h3>Pinned copies</h3>
+                        <h3>Pinned pages</h3>
                         {pages.map(
                           (page, i) => page.pinned && pageRow(page, i),
                         )}
@@ -1811,7 +1875,7 @@ export function MobileEditor() {
                     )}
                     {!!recentPages.length && (
                       <>
-                        <h3>Recent copies</h3>
+                        <h3>Recent pages</h3>
                         {recentPages.map((i) => pageRow(pages[i], i))}
                       </>
                     )}
@@ -1877,7 +1941,10 @@ export function MobileEditor() {
                   : "Save as new file"}
             </h2>
             {!folder && (
-              <p>Opens a linked copy. Existing files won’t be replaced.</p>
+              <p>
+                Creates a new file in a connected folder. Future saves update
+                that file. The original stays open.
+              </p>
             )}
             <label>
               {folder ? "Filename" : "Path in an existing folder"}
@@ -2149,27 +2216,39 @@ export function MobileEditor() {
             navigation={popovers}
             searchAction={
               <>
-                {(current.folder || (file && !github)) && (
-                  <button
-                    aria-keyshortcuts="Meta+S"
-                    disabled={!!file && !dirty}
-                    onClick={() => {
-                      if (!current.folder) return void run("save");
-                      setError("");
-                      setCreating({ ...current.folder, csv: false });
-                    }}
-                  >
-                    <Save /> Save
-                  </button>
-                )}
-                {!file && destinations.length > 0 && saveAsNew}
                 {navigationActions}
+                {searchButton}
               </>
             }
             actions={{
+              save: (
+                <>
+                  {canSaveInPlace && (
+                    <button
+                      aria-keyshortcuts="Meta+S"
+                      disabled={!!file && !dirty}
+                      onClick={save}
+                    >
+                      <Save /> Save
+                    </button>
+                  )}
+                  {destinations.length > 0 && saveAsNew}
+                </>
+              ),
+              edit: (
+                <>
+                  <hr />
+                  <button onClick={() => setStickies({ add: true })}>
+                    <StickyNote /> Add sticky
+                  </button>
+                  <button onClick={() => setStickies({})}>
+                    <StickyNote /> Saved stickies…
+                  </button>
+                  {!isMdx(name) && sharing.action}
+                </>
+              ),
               focus: workspace.writingFocus,
               exitFocus: () => preferences({ writingFocus: "" }),
-              newCsv: () => createHere(true),
               saveAs: () => run("export"),
               exportPdf: () => run("pdf"),
               saveAsDefault: (!file && !current.folder && !icloud) || !!github,
@@ -2205,22 +2284,8 @@ export function MobileEditor() {
                     <History /> Version history…
                   </button>
                 )}
-                {searchButton}
-                <button onClick={() => setStickies({ add: true })}>
-                  <StickyNote /> Add sticky
-                </button>
-                <button onClick={() => setStickies({})}>
-                  <StickyNote /> Saved stickies…
-                </button>
-                {file && destinations.length > 0 && saveAsNew}
-                {open}
-                {addLocations(false)}
                 <button onClick={() => run("share")}>
                   <Share /> Share a copy…
-                </button>
-                {!isMdx(name) && sharing.action}
-                <button onClick={() => run("new")}>
-                  <SquarePen /> New unlinked draft
                 </button>
               </>
             }

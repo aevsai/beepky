@@ -344,7 +344,14 @@ export function App() {
   const [creating, setCreating] = useState<{
     initial: Target;
     selected?: Target;
+    entry?: { action: "Rename" | "Duplicate"; source: Target; directory: boolean };
   }>();
+  const entry = creating?.entry;
+  const original = entry && basename(entry.source.path);
+  const extension = entry?.directory ? "" : original?.slice(original.lastIndexOf(".")) ?? ".csv";
+  const suggested = original && entry?.action === "Duplicate"
+    ? `${original.slice(0, -extension.length)} copy${extension}`
+    : original ?? blankCsv.name;
   const createIn = creating?.selected ?? creating?.initial;
   const folders = creating && [
     ...(creating.initial.path ? [creating.initial] : []),
@@ -956,6 +963,7 @@ export function App() {
     };
     if (sidebar && viewport < 760) await transitionLocations(display);
     else display();
+    return true;
   }
 
   async function open(
@@ -1320,7 +1328,7 @@ export function App() {
     },
     moveEntry,
   );
-  function moveEntry(source: Target, folder: Target, directory: boolean, copy: boolean) {
+  function moveEntry(source: Target, folder: Target, directory: boolean, copy: boolean, newName?: string) {
     if (gitBlocked || pending.current) return;
     if (copy) {
       incoming.current.push({ copy: source, folder });
@@ -1332,15 +1340,16 @@ export function App() {
         throw Error("Finish reviewing assistant changes before moving this file.");
       if (directory && locations.some((root) => withinPath(root.path, before)))
         throw Error("Disconnect the location inside this folder before moving it.");
-      const target = inFolder(source.path, folder);
+      const target = inFolder(newName ?? source.path, folder);
       const after = fullPath(target);
-      if (before === after) return;
+      if (before === after) return setCreating(undefined);
       if (tabs.some((item) => item.file && withinPath(fullPath(item.file), after)))
         throw Error("A file at the destination is already open. Close it before moving.");
       await invoke("move_folder_file", {
         id: source.root.id,
         path: source.path,
         folder: folder.path,
+        ...(newName && { newName }),
         ...(directory && { directory }),
         ...(source.root.id !== folder.root.id && { destinationId: folder.root.id }),
       });
@@ -1357,7 +1366,7 @@ export function App() {
             if (file === item.file) return item;
             const bookPath = directory && file.bookPath !== undefined
               ? movedPath(file.bookPath, source.path, target.path)
-              : undefined;
+              : newName ? file.bookPath : undefined;
             file.bookPath = !bookPath || file.path.startsWith(`${bookPath}/`) ? bookPath : undefined;
             return { ...item, file };
           }
@@ -1376,8 +1385,10 @@ export function App() {
       moved(source, target, directory);
       if (source.root.id !== folder.root.id) refreshDrop(source.root.id);
       revealDrop(folder);
-      setShared(
-        `Moved ${basename(source.path)} to ${folder.path || basename(folder.root.path)}`,
+      if (newName) setCreating(undefined);
+      setShared(newName
+        ? `Renamed ${basename(source.path)} to ${newName}`
+        : `Moved ${basename(source.path)} to ${folder.path || basename(folder.root.path)}`,
       );
     });
   }
@@ -1497,6 +1508,116 @@ export function App() {
     },
     commands,
   );
+  const menuRow = useRef<
+    | { target: OpenTarget; directory: boolean; settings?: () => void }
+    | { draft: string }
+    | undefined
+  >(undefined);
+  function sidebarMenu(
+    event: React.MouseEvent,
+    target: OpenTarget | string,
+    directory = false,
+    settings?: () => void,
+  ) {
+    if (!isTauri()) return;
+    event.preventDefault();
+    if (pending.current || reviewing || gitBlocked) return;
+    menuRow.current = typeof target === "string"
+      ? { draft: target }
+      : { target, directory, settings };
+    const kind = typeof target === "string" ? "draft"
+      : settings ? "location" : directory ? "folder"
+      : connectedFile(locations, target) ? "file" : "loose";
+    void invoke("sidebar_context_menu", {
+      kind,
+      pinned: typeof target !== "string" && !directory && isPinned(target),
+    }).catch((cause) => setError(String(cause)));
+  }
+
+  const [pdfTarget, setPdfTarget] = useState<string>();
+  useEffect(() => {
+    if (!pdfTarget || busy || diskCheck) return;
+    // Let the selected document mount and register its own export command.
+    const frame = requestAnimationFrame(() => {
+      setPdfTarget(undefined);
+      if (!home && (current ?? temporary) === pdfTarget && !reviewing)
+        commands.get("export-pdf")?.();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pdfTarget, busy, diskCheck, home, current, temporary, reviewing, commands]);
+
+  function openTabFor(target: Target) {
+    return tabs.find((item) => item.file && fullPath(item.file) === fullPath(target));
+  }
+  async function contents(target: Target) {
+    return openTabFor(target)?.draft ?? (await readFile(target)).content;
+  }
+  async function copyText(text: string) {
+    if (mac) await invoke("copy_sidebar_text", { text });
+    else await navigator.clipboard.writeText(text);
+    setShared("Copied to clipboard");
+  }
+  async function deleteDocument(target: Target) {
+    const { root, path } = target;
+    const item = openTabFor(target);
+    const version = item?.file?.version ?? (await readFile(target)).version;
+    const label = mac ? "Move to Trash" : "Delete permanently";
+    const question = mac
+      ? `Move “${fullPath(target)}” to the Trash?`
+      : `Permanently delete “${fullPath(target)}”?`;
+    const warning = item && edited(item) ? " Unsaved changes will be discarded." : "";
+    if (!(await confirm(question + warning, {
+      title: label, kind: "warning", okLabel: label, cancelLabel: "Cancel",
+    }))) return;
+    await invoke("delete_folder_file", { id: root.id, path, version });
+    const keep = (file: Target) => fullPath(file) !== fullPath(target);
+    update({
+      recent: recent.filter(keep),
+      pins: workspace.pins.filter(keep),
+      books: workspace.books.map((book) => book.id === root.id && book.page === path ? { ...book, page: "" } : book),
+    });
+    if (item) removeTabs(tabs.filter((other) => other !== item));
+    if (git?.root?.id === root.id) setGit(undefined);
+    refreshDrop(root.id);
+    setShared(mac ? `Moved ${basename(path)} to Trash` : `Deleted ${basename(path)}`);
+  }
+  function sidebarAction(action: string) {
+    const row = menuRow.current;
+    menuRow.current = undefined;
+    if (!row || reviewing || pending.current || document.querySelector("dialog[open]")) return;
+    if ("draft" in row) {
+      const item = drafts.find((item) => item.temporary === row.draft);
+      if (!item) return;
+      if (action === "copy") return void run(() => copyText(item.draft));
+      if (action === "close") return void run(async () => {
+        if (await canLeave([item])) removeTabs(tabs.filter((other) => other !== item));
+      });
+      selectTab(tabs.indexOf(item));
+      if (action === "pdf") setPdfTarget(item.temporary);
+      return;
+    }
+    const { target, directory, settings } = row;
+    if (action === "settings") return settings?.();
+    if (action === "finder") return void run(() => invoke("show_in_finder", { id: target.root.id, path: target.path }));
+    if (action === "new" || action === "new-csv") return newDocument(action === "new-csv", target);
+    if (action === "path") return void run(() => copyText(target.path ? fullPath(target) : target.root.path));
+    if (action === "pin") return togglePin(target);
+    if (action === "copy") return void run(async () => copyText(await contents(target)));
+    if (action === "open" || action === "pdf") return void run(async () => {
+      if (await open(target) && action === "pdf") setPdfTarget(fullPath(target));
+    });
+    const source = connectedFile(locations, target);
+    if (!source?.path) return;
+    if (action === "delete" && !directory) return void run(() => deleteDocument(source));
+    if (action === "rename" || action === "duplicate") {
+      setError("");
+      setCreating({
+        initial: parentFolder(source),
+        entry: { source, directory, action: action === "rename" ? "Rename" : "Duplicate" },
+      });
+    }
+  }
+
   const recentPaths = JSON.stringify(recent.map(fullPath));
   useEffect(() => {
     if (isTauri())
@@ -1524,6 +1645,7 @@ export function App() {
       if (gitBlocked && action !== "incoming") return;
       if ((creating || adding) && action !== "incoming" && action !== "quit")
         return;
+      if (action.startsWith("sidebar:")) return sidebarAction(action.slice("sidebar:".length));
       const command = commands.get(action);
       if (command) {
         if (!busy && !document.querySelector("dialog[open]")) command();
@@ -1913,6 +2035,7 @@ export function App() {
                     key={item.temporary}
                     data-nav-item=""
                     title={`Switch to ${label}`}
+                    onContextMenu={(event) => sidebarMenu(event, item.temporary)}
                     aria-description={
                       unsaved.has(item.temporary)
                         ? "Unsaved changes"
@@ -1950,6 +2073,7 @@ export function App() {
             workspace={workspace}
             update={update}
             nav={{
+              contextMenu: sidebarMenu,
               disclosure,
               current,
               unsaved,
@@ -2065,6 +2189,7 @@ export function App() {
                     key={`${book.root.id}\0${book.path}`}
                     disclosure={disclosure}
                     drops={drops}
+                    contextMenu={sidebarMenu}
                     book={book}
                     unsaved={unsaved}
                     currentIcon={pageIcon}
@@ -2277,38 +2402,40 @@ export function App() {
               const input = String(
                 new FormData(event.currentTarget).get("filename"),
               ).trim();
+              const name = input.includes(".") ? input : input + extension;
+              if (
+                !input || name.startsWith(".") || /[/\\:\p{Cc}]/u.test(name) ||
+                (entry ? !name.endsWith(extension) : !isCsv(name))
+              ) return setError(extension
+                ? `Enter a filename ending in ${extension} without folders.`
+                : "Enter a folder name without a path.");
+              if (entry?.action === "Rename")
+                return moveEntry(entry.source, createIn, entry.directory, false, name);
               void run(async () => {
-                const name = input.includes(".") ? input : `${input}.csv`;
-                if (
-                  name.startsWith(".") ||
-                  /[/\\:\p{Cc}]/u.test(name) ||
-                  !isCsv(name)
-                )
-                  throw Error(
-                    "Enter a filename ending in .csv without folders.",
-                  );
-                await createDocument(
-                  inFolder(name, createIn),
-                  blankCsv.content,
-                );
+                const content = entry ? await contents(entry.source) : blankCsv.content;
+                await createDocument(inFolder(name, createIn), content);
                 setCreating(undefined);
               });
             }}
           >
-            <h2 id="create-heading">New CSV</h2>
+            <h2 id="create-heading">{entry ? `${entry.action} ${original}` : "New CSV"}</h2>
             <p>{createIn.path ? fullPath(createIn) : createIn.root.path}</p>
             <label>
-              Filename
+              {entry?.directory ? "Folder name" : "Filename"}
               <input
                 name="filename"
                 required
-                defaultValue={blankCsv.name}
-                onFocus={(event) => event.currentTarget.select()}
+                defaultValue={suggested}
+                onFocus={({ currentTarget }) => {
+                  if (entry && currentTarget.value.endsWith(extension))
+                    currentTarget.setSelectionRange(0, currentTarget.value.length - extension.length);
+                  else currentTarget.select();
+                }}
                 spellCheck={false}
                 disabled={busy}
               />
             </label>
-            {folders.length > 1 && (
+            {entry?.action !== "Rename" && folders.length > 1 && (
               <SelectField
                 label="Destination"
                 disabled={busy}
@@ -2343,7 +2470,7 @@ export function App() {
               <button type="button" disabled={busy} onClick={cancelCreation}>
                 Cancel
               </button>
-              <button disabled={busy}>Create</button>
+              <button disabled={busy}>{entry?.action ?? "Create"}</button>
             </footer>
           </form>
         </dialog>

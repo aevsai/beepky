@@ -158,8 +158,17 @@ fn wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
 }
 
-pub(super) fn move_at(from: &Directory, to: &Directory, name: &str) -> io::Result<()> {
-    let source = wide(&child_path(from, name)?);
+pub(super) fn delete_at(dir: &Directory, name: &str) -> io::Result<()> {
+    fs::remove_file(child_path(dir, name)?)
+}
+
+pub(super) fn move_at(
+    from: &Directory,
+    original: &str,
+    to: &Directory,
+    name: &str,
+) -> io::Result<()> {
+    let source = wide(&child_path(from, original)?);
     let destination = wide(&child_path(to, name)?);
     // Both paths are pinned and NUL-terminated. No overwrite or copy/delete fallback.
     if unsafe { MoveFileExW(source.as_ptr(), destination.as_ptr(), 0) } == 0 {

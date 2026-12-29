@@ -22,6 +22,8 @@ struct Location: Codable {
     var branch: String?
     var account: String?
 
+    var singleFile: Bool { id.hasPrefix("file:") }
+
     func resolve(stale: inout Bool) throws -> URL {
         guard let bookmark else { throw LocationError("Not a Files location.") }
         return try URL(
@@ -31,7 +33,7 @@ struct Location: Codable {
 
 struct Request: Decodable {
     enum Action: String, Decodable {
-        case locations, add, icloud, github, remove, list, images, title, read, save, match, image, create, version, history,
+        case locations, open, add, icloud, github, remove, list, images, title, read, save, match, image, create, version, history,
             snapshot, share, pdf, tree, changes, blame, publish, merge, icon
     }
     let action: Action
@@ -41,6 +43,7 @@ struct Request: Decodable {
     let content: String?
     let message: String?
     let latestOnly: Bool?
+    var openFiles: [String]?
     var documents: [GitHub.Document]?
     var pull: Int?
     var base: String?
@@ -78,8 +81,20 @@ struct Request: Decodable {
     }
 }
 
+private let documentExtensions = ["md", "markdown", "mdx", "csv"]
 func isDocument(_ name: String) -> Bool {
-    ["md", "markdown", "mdx", "csv"].contains((name as NSString).pathExtension.lowercased())
+    documentExtensions.contains((name as NSString).pathExtension.lowercased())
+}
+
+private struct OpenedDocuments: Encodable {
+    struct File: Encodable {
+        let name: String
+        let content: String
+        var id: String?
+        var version: String?
+    }
+    var files: [File] = []
+    var errors: [String] = []
 }
 
 struct Entry: Encodable {
@@ -121,6 +136,15 @@ private func checkedURL(_ root: URL, _ components: [String], directory: Bool) th
         }
     }
     return url
+}
+
+// A document bookmark never authorizes a sibling, a directory listing or a create.
+func accessDocument(_ url: URL, request: Request) throws -> Reply {
+    let path = try request.validatedPath()
+    guard [.read, .version, .save].contains(request.action), path == [url.lastPathComponent] else {
+        throw LocationError("Reopen this document in Files.")
+    }
+    return try accessFolder(url.deletingLastPathComponent(), path: [url.lastPathComponent], request: request)
 }
 
 private func accessFolder(_ root: URL, path: [String], request: Request) throws -> Reply {
@@ -239,6 +263,8 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
     override func load(webview: WKWebView) { self.webview = webview }
 
     private var pickerCall: Invoke?
+    // An OS handoff can reach the queue before the editor restores its session.
+    private var openedFiles = Set<String>()
     private let queue = DispatchQueue(label: "app.beepky.locations", qos: .userInitiated)
     private let previews = DispatchQueue(label: "app.beepky.previews", qos: .utility)
 
@@ -254,7 +280,7 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
 
     private func listing(_ roots: [Location], added: String? = nil) -> Reply {
         Reply(
-            entries: roots.map {
+            entries: roots.filter { !$0.singleFile }.map {
                 Entry(name: $0.name, directory: true, id: $0.id, branch: $0.branch, account: $0.account)
             }, added: added)
     }
@@ -296,38 +322,52 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
         }
     }
 
-    // A Files handoff grants one document, not its parent. Read a snapshot and
-    // release the grant immediately; no bookmark or write access is retained.
     @objc func incoming(_ call: Invoke) throws {
         struct Batch: Decodable { let paths: [String] }
-        struct Copies: Encodable {
-            var files: [[String]] = []
-            var errors: [String] = []
-        }
         let paths = try call.parseArgs(Batch.self).paths
+        openDocuments(paths.map { URL(fileURLWithPath: $0) }, incoming: true, call: call)
+    }
+
+    private func openDocuments(_ urls: [URL], incoming: Bool, call: Invoke) {
         queue.async {
-            var copies = Copies()
-            if paths.count > 32 { copies.errors.append("Open up to 32 files at a time.") }
-            for path in paths.prefix(32) {
-                let url = URL(fileURLWithPath: path)
+            var batch = OpenedDocuments()
+            if urls.count > 32 { batch.errors.append("Open up to 32 files at a time.") }
+            for url in urls.prefix(32) {
                 let name = url.lastPathComponent
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 do {
-                    let folder = url.deletingLastPathComponent()
-                    let inbox =
-                        folder.resolvingSymlinksInPath().path
-                        == URL.documentsDirectory
-                        .appending(component: "Inbox").resolvingSymlinksInPath().path
-                    guard scoped || inbox else { throw LocationError("Use Open files… to import this document.") }
+                    // A share sent to Documents/Inbox is already a disposable copy.
+                    let inbox = incoming && url.deletingLastPathComponent().resolvingSymlinksInPath().path
+                        == URL.documentsDirectory.appending(component: "Inbox").resolvingSymlinksInPath().path
+                    guard url.isFileURL, scoped || inbox else {
+                        throw LocationError("Choose the original with Open file in Beepky.")
+                    }
                     let request = Request(
                         action: .read, id: nil, path: [name], version: nil, content: nil, message: nil, latestOnly: nil)
-                    let result = try accessFolder(folder, path: request.validatedPath(), request: request)
-                    if let text = result.content { copies.files.append([name, text]) }
-                    if inbox { try? FileManager.default.removeItem(at: url) }
-                } catch { copies.errors.append(error.localizedDescription) }
+                    let result = try accessDocument(url, request: request)
+                    guard let text = result.content, let version = result.version else {
+                        throw LocationError("The provider did not return this document.")
+                    }
+                    if inbox {
+                        batch.files.append(.init(name: name, content: text))
+                        try? FileManager.default.removeItem(at: url)
+                        continue
+                    }
+                    var roots = try self.saved()
+                    let index = roots.firstIndex { root in
+                        var stale = false
+                        return root.singleFile && (try? root.resolve(stale: &stale))?.standardizedFileURL.path
+                            == url.standardizedFileURL.path
+                    }
+                    let id = index.map { roots.remove(at: $0).id } ?? "file:" + UUID().uuidString
+                    roots.append(Location(id: id, name: name, bookmark: try url.bookmarkData(options: .minimalBookmark)))
+                    _ = try self.store(roots)
+                    self.openedFiles.insert(id)
+                    batch.files.append(.init(name: name, content: text, id: id, version: version))
+                } catch { batch.errors.append("\(name): \(error.localizedDescription)") }
             }
-            call.resolve(copies)
+            call.resolve(batch)
         }
     }
 
@@ -371,7 +411,7 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
             }
             return
         }
-        if request.action == .add || request.action == .icloud || request.action == .github {
+        if [.open, .add, .icloud, .github].contains(request.action) {
             DispatchQueue.main.async {
                 guard let controller = self.manager.viewController, controller.presentedViewController == nil,
                     self.pickerCall == nil
@@ -391,7 +431,10 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
                     controller.present(picker, animated: true)
                     return
                 }
-                let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+                let files = request.action == .open
+                let types = files ? documentExtensions.compactMap { UTType(filenameExtension: $0) } : [.folder]
+                let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
+                picker.allowsMultipleSelection = files
                 picker.delegate = self
                 controller.present(picker, animated: true)
             }
@@ -403,18 +446,27 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
         work.async {
             do {
                 var roots = try self.saved()
-                if request.action == .locations { return call.resolve(self.listing(roots)) }
+                if request.action == .locations {
+                    // A terminated session may have left grants behind for recovered (now unlinked) drafts.
+                    if let open = request.openFiles {
+                        let keep = self.openedFiles.union(open)
+                        let kept = roots.filter { !$0.singleFile || keep.contains($0.id) }
+                        if kept.count != roots.count { return call.resolve(try self.store(kept)) }
+                    }
+                    return call.resolve(self.listing(roots))
+                }
                 guard let index = roots.firstIndex(where: { $0.id == request.id }) else {
                     throw LocationError("Add this location again.")
                 }
                 if request.action == .remove {
                     let removed = roots.remove(at: index)
+                    self.openedFiles.remove(removed.id)
                     if removed.account != nil { try GitHub.forget(removed.id) }
                     return call.resolve(try self.store(roots))
                 }
-                let path = try request.validatedPath()
                 let root = roots[index]
                 if root.branch != nil {
+                    let path = try request.validatedPath()
                     guard [.list, .images, .read, .title, .image, .save, .history, .snapshot, .match, .icon,
                            .tree, .changes, .blame, .publish, .merge].contains(request.action)
                     else {
@@ -434,6 +486,7 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
                 guard let url = try? roots[index].resolve(stale: &stale), url.isFileURL,
                     url.startAccessingSecurityScopedResource()
                 else {
+                    if root.singleFile { throw LocationError("File access was lost. Reopen the file in Files.") }
                     throw LocationError("Folder access was lost. Remove the location and add it again in Files.")
                 }
                 defer { url.stopAccessingSecurityScopedResource() }
@@ -442,21 +495,24 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
                     roots[index].bookmark = try url.bookmarkData(options: .minimalBookmark)
                     _ = try self.store(roots)
                 }
-                call.resolve(try accessFolder(url, path: path, request: request))
+                if root.singleFile { return call.resolve(try accessDocument(url, request: request)) }
+                call.resolve(try accessFolder(url, path: request.validatedPath(), request: request))
             } catch { call.reject(error.localizedDescription) }
         }
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        pickerCall?.resolve(Reply())
+        if controller.allowsMultipleSelection { pickerCall?.resolve(OpenedDocuments()) }
+        else { pickerCall?.resolve(Reply()) }
         pickerCall = nil
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let call = pickerCall else { return }
         pickerCall = nil
+        if controller.allowsMultipleSelection { return openDocuments(urls, incoming: false, call: call) }
         guard let url = urls.first, url.isFileURL, url.startAccessingSecurityScopedResource() else {
-            return call.reject("This provider doesn't allow folder access. Use Open files instead.")
+            return call.reject("This provider doesn't allow folder access. Use Open file instead.")
         }
         queue.async {
             defer { url.stopAccessingSecurityScopedResource() }
@@ -474,7 +530,7 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
                     name: url.lastPathComponent, bookmark: try url.bookmarkData(options: .minimalBookmark))
                 if let index = roots.firstIndex(where: { root in
                     var stale = false
-                    return (try? root.resolve(stale: &stale))?.standardizedFileURL.path
+                    return !root.singleFile && (try? root.resolve(stale: &stale))?.standardizedFileURL.path
                         == url.standardizedFileURL.path
                 }) {
                     location.id = roots.remove(at: index).id

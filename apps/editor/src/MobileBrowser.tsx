@@ -14,13 +14,12 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Ellipsis,
   ListFilter,
   RefreshCw,
   Save,
   Folder,
   Palette,
-  Plus,
+  FolderPlus,
   Settings,
   X,
 } from "lucide-react";
@@ -92,20 +91,20 @@ export function LocationStyleDialog({
   );
 }
 
-function OverviewMenu({
+export function OverviewMenu({
   label,
-  icon,
+  trigger,
   children,
 }: {
   label: string;
-  icon: ReactNode;
+  trigger: ReactNode;
   children: ReactNode;
 }) {
   const id = useId();
   return (
     <>
-      <button aria-label={label} popoverTarget={id}>
-        {icon}
+      <button aria-label={label} title={label} popoverTarget={id}>
+        {trigger}
       </button>
       <div
         id={id}
@@ -116,7 +115,7 @@ function OverviewMenu({
           const menu = event.currentTarget;
           const anchor = menu.previousElementSibling!.getBoundingClientRect();
           menu.style.setProperty("--anchor-bottom", `${anchor.bottom + 4}px`);
-          menu.style.right = `${window.innerWidth - anchor.right}px`;
+          menu.style.setProperty("--anchor-right", `${anchor.right}px`);
         }}
         onClick={(event) => {
           if ((event.target as Element).closest("button"))
@@ -140,7 +139,6 @@ export function LocationPicker({
   up,
   icon,
   add,
-  create,
   source,
   remove,
   refresh,
@@ -156,7 +154,6 @@ export function LocationPicker({
   up: () => void;
   icon: (id: string) => ReactNode;
   add: ReactNode;
-  create: ReactNode;
   source: LibrarySource;
   remove: (id: string) => void;
   refresh: () => void;
@@ -213,11 +210,13 @@ export function LocationPicker({
             "Locations"
           )}
         </h3>
-        <OverviewMenu label="Create or import" icon={<Plus />}>
-          {create}
-        </OverviewMenu>
+        {!folder && !!locations.length && (
+          <OverviewMenu label="Add location" trigger={<FolderPlus />}>
+            {add}
+          </OverviewMenu>
+        )}
         {!!locations.length && (
-          <OverviewMenu label="Browse options" icon={<Ellipsis />}>
+          <OverviewMenu label="Browse options" trigger={<ListFilter />}>
             <button onClick={refresh}>
               <RefreshCw />
               {folder ? "Refresh folder" : "Refresh locations"}
@@ -260,11 +259,6 @@ export function LocationPicker({
                 </button>
               </>
             )}
-            <hr />
-            <details>
-              <summary>Add location</summary>
-              {add}
-            </details>
           </OverviewMenu>
         )}
       </nav>
@@ -327,7 +321,7 @@ export function LocationPicker({
                 <button
                   className="md-go-root"
                   data-nav-item=""
-                  aria-description="Option+Up or Option+Down to reorder"
+                  aria-description={`${root.readOnly ? "Read only. " : ""}Option+Up or Option+Down to reorder`}
                   onKeyDown={(event) => {
                     if (
                       !event.altKey ||
@@ -360,9 +354,7 @@ export function LocationPicker({
                       (other) => other !== root && other.path === root.path,
                     ) && ` · ${i + 1}`}
                     {root.readOnly && (
-                      <small aria-hidden="true">
-                        {root.branch} · Read only
-                      </small>
+                      <small aria-hidden="true">Read only</small>
                     )}
                   </span>
                   {!ordering && <ChevronRight />}
@@ -390,7 +382,9 @@ export function LocationPicker({
           })}
           {!locations.length && (
             <>
-              <h3>Add location</h3>
+              <p className="md-go-empty">
+                Connect a folder to browse its files and create notes there.
+              </p>
               {add}
             </>
           )}

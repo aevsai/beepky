@@ -118,7 +118,9 @@ test("iOS opens the welcome note once and closes it without a discard prompt", a
   localStorage.clear();
   const view = render(<MobileEditor />);
   await screen.findByRole("heading", { name: "Welcome to Beepky" });
-  expect(screen.getByText(/Your originals stay untouched/)).toBeTruthy();
+  expect(
+    screen.getByText(/tap the disk icon to update the original/),
+  ).toBeTruthy();
   await act(async () => fireEvent.click(screen.getByText("Close page")));
   expect(confirm).not.toHaveBeenCalled();
   expect(screen.getByRole("region", { name: "Untitled.md" })).toBeTruthy();
@@ -128,7 +130,7 @@ test("iOS opens the welcome note once and closes it without a discard prompt", a
 });
 
 function overview() {
-  fireEvent.click(screen.getByLabelText("Go to"));
+  fireEvent.click(screen.getByLabelText("Browse files"));
   return within(screen.getByRole("dialog", { name: "Go to" }));
 }
 function renderOverview() {
@@ -137,24 +139,96 @@ function renderOverview() {
   return view;
 }
 
+test("iOS opens a file without its folder, protects edits and reopens the saved original", async () => {
+  const id = "file:note";
+  const name = "Note.md";
+  const path = [name];
+  let content = "Before";
+  let version = "v1";
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_documents") return noIncoming;
+    if (cmd === "export_document") return true;
+    const { request } = args as {
+      request: { action: string; content: string };
+    };
+    switch (request.action) {
+      case "locations":
+      case "remove":
+        return { entries: [] };
+      case "open":
+        return { files: [{ id, name, content, version }], errors: [] };
+      case "save":
+        content = request.content;
+        version = "v2";
+        return { version };
+      case "read":
+      case "version":
+        return { content, version };
+      default:
+        throw Error(request.action);
+    }
+  });
+  const view = render(<MobileEditor />);
+  fireEvent.click(overview().getByLabelText("Open file"));
+  await screen.findByText(content);
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), {
+    target: { value: "Edited" },
+  });
+  await act(async () => fireEvent.click(screen.getByText("Save as…")));
+  expect(invoke).toHaveBeenLastCalledWith("export_document", {
+    name,
+    content: "Edited",
+  });
+  expect(content).toBe("Before");
+  const nav = overview();
+  await act(async () => fireEvent.click(nav.getByLabelText("Open file")));
+  expect(screen.getByDisplayValue("Edited")).toBeTruthy();
+  expect(screen.queryByLabelText("Next page")).toBeNull();
+  await act(async () => fireEvent.click(screen.getByLabelText("Save")));
+  expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
+    request: { action: "save", id, path, version: "v1", content: "Edited" },
+  });
+  expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
+  view.unmount();
+  expect(JSON.stringify(localStorage)).not.toContain("Edited");
+  content = "Updated elsewhere";
+  render(<MobileEditor />);
+  await screen.findByText(content);
+  expect(invoke).toHaveBeenCalledWith("mobile_location", {
+    request: { action: "locations", openFiles: [id] },
+  });
+  expect(invoke).toHaveBeenCalledWith("mobile_location", {
+    request: { action: "read", id, path },
+  });
+  expect(screen.queryByText("Save to folder…")).toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith("mobile_location", {
+    request: expect.objectContaining({ action: "list" }),
+  });
+  await act(async () => fireEvent.click(screen.getByText("Close page")));
+  expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
+    request: { action: "remove", id },
+  });
+});
+
 test("iOS exports the edited copy and keeps a cancelled save dirty", async () => {
   vi.mocked(invoke)
     .mockResolvedValueOnce({ entries: [] })
-    .mockResolvedValueOnce([
-      ["Note.md", "Before"],
-      ["Other.md", "Second"],
-    ])
-    .mockResolvedValueOnce(noIncoming)
+    .mockResolvedValueOnce({
+      files: [
+        { name: "Note.md", content: "Before" },
+        { name: "Other.md", content: "Second" },
+      ],
+      errors: [],
+    })
     .mockResolvedValueOnce(false)
     .mockResolvedValueOnce(true);
   render(<MobileEditor />);
-  fireEvent.click(overview().getByText("Import a copy…"));
   await screen.findByText("Before");
-  expect(invoke).toHaveBeenCalledWith("import_documents");
   fireEvent.click(screen.getByText("Source"));
   const field = await screen.findByLabelText("Markdown source");
   fireEvent.change(field, { target: { value: "After" } });
-  await act(async () => fireEvent.click(screen.getByText("Save copy")));
+  await act(async () => fireEvent.click(screen.getByLabelText("Save as…")));
   expect(invoke).toHaveBeenLastCalledWith("export_document", {
     name: "Note.md",
     content: "After",
@@ -168,15 +242,15 @@ test("iOS exports the edited copy and keeps a cancelled save dirty", async () =>
   fireEvent.click(screen.getByLabelText("Previous page"));
   await screen.findByText("After");
   expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
-  await act(async () => fireEvent.click(screen.getByText("Save copy")));
+  await act(async () => fireEvent.click(screen.getByLabelText("Save as…")));
   expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
-  fireEvent.click(screen.getByText("New CSV"));
+  fireEvent.click(overview().getByText("New CSV"));
   await screen.findByRole("region", { name: "Untitled.csv" });
   expect(confirm).toHaveBeenCalledOnce();
 });
 
 test("iOS opens incoming copies after dialogs, retains dirty pages and never saves when sharing", async () => {
-  let files = [["Inbox.md", "# Imported"]];
+  let files = [{ name: "Inbox.md", content: "# Imported" }];
   vi.mocked(invoke).mockImplementation(async (cmd) => {
     if (cmd === "incoming_documents") return { files, errors: [] };
     if (cmd === "mobile_location") return { entries: [] };
@@ -199,8 +273,8 @@ test("iOS opens incoming copies after dialogs, retains dirty pages and never sav
   expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Settings"));
   files = [
-    ["Inbox.md", "# Another copy"],
-    ["Page.mdx", "# Source only"],
+    { name: "Inbox.md", content: "# Another copy" },
+    { name: "Page.mdx", content: "# Source only" },
   ];
   await act(async () => menu({ payload: "incoming" }));
   expect(screen.queryByText("Another copy")).toBeNull();
@@ -215,10 +289,23 @@ test("iOS opens incoming copies after dialogs, retains dirty pages and never sav
 
 test("mobile Command keys use the same search, overview, save and discard actions as touch", async () => {
   vi.stubGlobal("innerWidth", 390);
-  vi.mocked(invoke).mockImplementation(async (cmd) => {
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
     if (cmd === "incoming_documents") return noIncoming;
-    if (cmd === "mobile_location") return { entries: [] };
-    if (cmd === "import_documents") return [["Keys.md", "# External"]];
+    if (cmd === "mobile_location") {
+      if ((args as { request: { action: string } }).request.action === "open")
+        return {
+          files: [
+            {
+              name: "Keys.md",
+              content: "# External",
+              id: "file:keys",
+              version: "1",
+            },
+          ],
+          errors: [],
+        };
+      return { entries: [] };
+    }
     if (cmd === "export_document") return false;
     throw Error(cmd);
   });
@@ -305,7 +392,7 @@ test("mobile recovers multiple edits as unlinked copies and forgets saved and di
   await screen.findByText("First recovery");
   expect(screen.getByText(/Recovered draft/)).toBeTruthy();
   expect(screen.queryByText("Save")).toBeNull();
-  await act(async () => fireEvent.click(screen.getByText("Save copy")));
+  await act(async () => fireEvent.click(screen.getByLabelText("Save as…")));
   fireEvent.click(screen.getByLabelText("Next page"));
   await screen.findByText("Second recovery");
   vi.mocked(confirm).mockResolvedValueOnce(true);
@@ -326,7 +413,7 @@ test("mobile reopens linked files from their provider alongside open copies", as
     recent: [{ root, path: "Home.md" }],
   });
   let content = "First read";
-  let files = [["Copy.md", "Imported text"]];
+  let files = [{ name: "Copy.md", content: "Imported text" }];
   vi.mocked(invoke).mockImplementation(async (cmd, args) => {
     if (cmd === "incoming_documents") return { files, errors: [] };
     const { action } = (args as { request: { action: string } }).request;
@@ -380,7 +467,7 @@ test("mobile keeps the last recovery copy and warns if storage fills", async () 
 
 test("mobile quick capture persists separately and inserts only on demand", async () => {
   const view = renderOverview();
-  fireEvent.click(screen.getByText("Quick capture"));
+  fireEvent.click(screen.getByLabelText("Sticky note"));
   fireEvent.change(await screen.findByLabelText("Sticky text"), {
     target: { value: "Remember this" },
   });
@@ -479,8 +566,7 @@ test("mobile locations preserve drafts, check versions and disconnect without de
       fireEvent.click(await nav.findByRole("button", { name: label }));
     });
   await nav.findByRole("group", { name: "Archive" });
-  await tap("Browse options");
-  fireEvent.click(nav.getByText("Add location"));
+  await tap("Add location");
   await act(async () => fireEvent.click(nav.getByText("Files folder…")));
   await tap("Plans");
   await tap(file.name);
@@ -505,7 +591,7 @@ test("mobile locations preserve drafts, check versions and disconnect without de
   });
   expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
   vi.mocked(invoke).mockRejectedValueOnce("The original changed.");
-  await act(async () => fireEvent.click(screen.getByText("Save")));
+  await act(async () => fireEvent.click(screen.getByLabelText("Save")));
   expect(screen.getByText("The original changed.")).toBeTruthy();
   expect(screen.getByDisplayValue("Edited")).toBe(field);
   expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
@@ -662,7 +748,7 @@ test("phone location cards browse only the selected repository for an icon", asy
     render(<MobileEditor />);
     overview();
     const card = await screen.findByRole("group", { name: "org/docs · main" });
-    expect(within(card).getByText("main · Read only")).toBeTruthy();
+    expect(within(card).getByText("Read only")).toBeTruthy();
     fireEvent.click(within(card).getByRole("button"));
     fireEvent.click(screen.getByLabelText("Browse options"));
     fireEvent.click(
@@ -1378,7 +1464,7 @@ test("mobile searches saved text and paths, resolves scoped wiki links and loads
     throw Error(action);
   });
   render(<MobileEditor />);
-  await screen.findByText("Save as new file…");
+  await screen.findByText("Save to folder…");
   fireEvent.click(screen.getByLabelText("Search locations…"));
   const input = screen.getByRole("searchbox");
   fireEvent.change(input, { target: { value: "start" } });
@@ -1515,13 +1601,15 @@ test("iOS remembers the approved iCloud folder for new files and linked copies",
   });
   const view = render(<MobileEditor />);
   vi.mocked(confirm).mockResolvedValueOnce(true);
-  await act(async () => fireEvent.click(screen.getByText("Beepky in iCloud…")));
+  const nav = overview();
+  fireEvent.click(await nav.findByLabelText("Add location"));
+  await act(async () => fireEvent.click(nav.getByText("Beepky in iCloud…")));
   expect(invoke).toHaveBeenCalledWith("mobile_location", {
     request: { action: "icloud" },
   });
   view.unmount();
   render(<MobileEditor />);
-  await screen.findByText("Save as new file…");
+  await screen.findByText("Save to folder…");
   fireEvent.keyDown(window, { key: "s", metaKey: true });
   const copy = within(screen.getByRole("dialog", { name: "Save as new file" }));
   expect(
@@ -1546,7 +1634,7 @@ test("iOS remembers the approved iCloud folder for new files and linked copies",
   expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
   fireEvent.change(draft, { target: { value: "# Renamed heading" } });
   expect(screen.getByRole("region", { name: "Trip.md" })).toBeTruthy();
-  fireEvent.click(screen.getByText("New CSV"));
+  fireEvent.click(overview().getByText("New CSV"));
   fireEvent.change(screen.getByLabelText("Files location"), {
     target: { value: local.id },
   });
@@ -1604,11 +1692,11 @@ test("the phone location bar browses, creates siblings, and returns to a draft w
   fireEvent.click(await nav.findByRole("button", { name: "Plans" }));
   fireEvent.keyDown(window, { key: "s", metaKey: true });
   expect(invoke).not.toHaveBeenCalledWith("export_document", expect.anything());
-  fireEvent.click(nav.getByLabelText("Create or import"));
+  fireEvent.click(nav.getByLabelText("New"));
   expect(nav.getByText("Create in Notes/Plans")).toBeTruthy();
   fireEvent.click(nav.getByText("New note"));
   expect(screen.queryByLabelText("Filename")).toBeNull();
-  fireEvent.click(screen.getByText("Save"));
+  fireEvent.click(screen.getByLabelText("Save"));
   expect(screen.getByText("Notes / Plans")).toBeTruthy();
   const field = screen.getByLabelText("Filename");
   fireEvent.change(field, { target: { value: "../Trip.md" } });
@@ -1626,7 +1714,8 @@ test("the phone location bar browses, creates siblings, and returns to a draft w
   fireEvent.change(screen.getByLabelText("Markdown source"), {
     target: { value: "Itinerary" },
   });
-  await act(async () => fireEvent.click(screen.getByText("Save")));
+  await act(async () => fireEvent.click(screen.getByLabelText("Save")));
+  expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
   expect(invoke).toHaveBeenCalledWith("mobile_location", {
     request: {
       ...target,
@@ -1636,7 +1725,7 @@ test("the phone location bar browses, creates siblings, and returns to a draft w
     },
   });
   fireEvent.click(screen.getByLabelText("New document"));
-  fireEvent.click(screen.getByText("Save"));
+  fireEvent.click(screen.getByLabelText("Save"));
   expect(screen.getByText("Notes / Plans")).toBeTruthy();
   fireEvent.click(
     within(screen.getByRole("dialog", { name: "New document" })).getByText(
@@ -1644,7 +1733,7 @@ test("the phone location bar browses, creates siblings, and returns to a draft w
     ),
   );
   await act(async () => fireEvent.click(screen.getByText("Close page")));
-  fireEvent.click(screen.getByText("New CSV"));
+  fireEvent.click(overview().getByText("New CSV"));
   expect(screen.getByText("Notes / Plans")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Filename"), {
     target: { value: "Costs" },
@@ -1723,7 +1812,7 @@ test("mobile creates a linked copy without overwriting or retargeting the draft 
   fireEvent.change(screen.getByLabelText("Markdown source"), {
     target: { value: original },
   });
-  fireEvent.click(await screen.findByText("Save as new file…"));
+  fireEvent.click(await screen.findByText("Save to folder…"));
   const dialog = within(
     screen.getByRole("dialog", { name: "Save as new file" }),
   );
@@ -1970,7 +2059,7 @@ test("iPhone browses GitHub folders without reopening README or writing to the b
   fireEvent.click(screen.getByText("Source"));
   const draft = screen.getByLabelText("Markdown source");
   fireEvent.change(draft, { target: { value: "Unsaved README" } });
-  fireEvent.click(screen.getByLabelText("Go to"));
+  fireEvent.click(screen.getByLabelText("Browse files"));
   fireEvent.click(
     within(screen.getByRole("group", { name: "org/docs · main" })).getByRole(
       "button",
@@ -2127,7 +2216,7 @@ test("mobile MCP restricts access to one page and checks permissions and revisio
   live.receive({ token: "late", name: "current_document", args: {} });
   expect(live.send).not.toHaveBeenCalled();
   expect(vi.mocked(invoke).mock.calls).toEqual([
-    ["mobile_location", { request: { action: "locations" } }],
+    ["mobile_location", { request: { action: "locations", openFiles: [] } }],
     ["incoming_documents"],
   ]);
 });
@@ -2661,8 +2750,7 @@ test("script excerpts highlight, edit and paste as literal fenced code without r
   );
 });
 
-// Run the same editing scenarios through the actual shells. Only the native
-// handoff and persistence contracts differ: a file grant vs an imported copy.
+// Run the same editing scenarios through the actual shells and their file grants.
 const shells = ["desktop", "iPhone", "iPad"] as const;
 function openDocument(
   platform: (typeof shells)[number],
@@ -2675,17 +2763,23 @@ function openDocument(
     "innerWidth",
     desktop ? 1110 : platform === "iPhone" ? 390 : 834,
   );
-  vi.mocked(invoke).mockImplementation(async (cmd) => {
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
     if (desktop) {
       if (cmd === "incoming_files") return [{ root, path }];
       if (cmd === "folder_files") return { content, version: "v1" };
       if (cmd === "save_folder_file") return { version: "v2" };
       if (cmd === "markdown_default") return false;
     } else {
-      if (cmd === "mobile_location") return { entries: [] };
+      if (cmd === "mobile_location")
+        return (args as { request: { action: string } }).request.action ===
+          "save"
+          ? { version: "v2" }
+          : { entries: [] };
       if (cmd === "incoming_documents")
-        return { files: [[path, content]], errors: [] };
-      if (cmd === "export_document") return true;
+        return {
+          files: [{ name: path, content, id: "file:1", version: "v1" }],
+          errors: [],
+        };
     }
     throw Error(cmd);
   });
@@ -2698,7 +2792,9 @@ function openDocument(
     expect(dirty()).toBeTruthy();
     expect(localStorage.workspace).not.toContain(JSON.stringify(edited));
     await act(async () =>
-      fireEvent.click(screen.getByText(desktop ? "Save" : "Save copy")),
+      fireEvent.click(
+        desktop ? screen.getByText("Save") : screen.getByLabelText("Save"),
+      ),
     );
     await waitFor(() => expect(dirty()).toBeNull());
     if (desktop) {
@@ -2710,12 +2806,17 @@ function openDocument(
       });
       expect(screen.getByText("Saved")).toBeTruthy();
     } else {
-      expect(invoke).toHaveBeenCalledWith("export_document", {
-        name: path,
-        content: edited,
+      expect(invoke).toHaveBeenCalledWith("mobile_location", {
+        request: {
+          action: "save",
+          id: "file:1",
+          path: [path],
+          version: "v1",
+          content: edited,
+        },
       });
       expect(invoke).toHaveBeenCalledWith("mobile_location", {
-        request: { action: "locations" },
+        request: { action: "locations", openFiles: [] },
       });
       expect(invoke).toHaveBeenCalledWith("incoming_documents");
       expect(invoke).toHaveBeenCalledTimes(3);
@@ -3707,19 +3808,16 @@ test.each(shells)(
     await screen.findByRole("heading", { name: "Original" });
     expect(screen.queryByTitle("Save (⌘S)")).toBeNull();
     const menu = within(screen.getByLabelText("File actions menu"));
-    for (const action of ["Source", "Insert table", "New CSV", "Pin document"])
+    for (const action of ["Source", "Insert table", "Pin document"])
       expect(menu.getByText(action)).toBeTruthy();
     const desktop = platform === "desktop";
+    expect(!!menu.queryByText("New CSV")).toBe(desktop);
     expect(!!screen.queryByLabelText("Open in small window")).toBe(desktop);
     expect(menu.queryByText("Open in small window")).toBeNull();
-    for (const action of ["Install MCP…", "Save as…", "Reload from disk…"])
+    expect(menu.getByText("Save as…")).toBeTruthy();
+    for (const action of ["Install MCP…", "Reload from disk…"])
       expect(!!menu.queryByText(action), action).toBe(desktop);
-    for (const action of [
-      "Connect assistant…",
-      "Share a copy…",
-      "Save copy",
-      "Close page",
-    ])
+    for (const action of ["Connect assistant…", "Share a copy…", "Close page"])
       expect(!!menu.queryByText(action), action).toBe(!desktop);
     expect(
       screen.queryByText(/Review and push|Commit and push|Version history/),
@@ -4271,6 +4369,12 @@ test("location Git trust survives reopening a document until explicitly revoked"
   expect(screen.queryByText("New since last view")).toBeNull();
   expect(screen.queryByText("Publish changes…")).toBeNull();
   expect(screen.queryByLabelText(/Git for Film/)).toBeNull();
+  // The status renders before the effect records this visit for the next launch.
+  await waitFor(() =>
+    expect(
+      JSON.parse(localStorage.workspace).locationViews[root.id]?.head,
+    ).toBe(project.head),
+  );
   first.unmount();
   vi.mocked(invoke).mockClear();
   reopen = true;
@@ -7459,6 +7563,98 @@ test("dragging a folder reorders siblings or moves its entire open subtree", asy
     id: "one", path, folder: "", destinationId: "two",
   });
   expect(JSON.parse(localStorage.workspace).activeDocument).toBe("/two/Intro.md");
+});
+
+test("sidebar menus act on the clicked file, including its draft, without replacing the active document", async () => {
+  const root = { id: "one", path: "/one" };
+  const current = { root, path: "a.md" };
+  let other = "b.md";
+  localStorage.workspace = JSON.stringify({
+    sidebar: true, locations: [root], sidebarOrder: { "one/": [other, current.path] },
+  });
+  const print = vi.fn(() => document.title);
+  vi.stubGlobal("print", print);
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [current];
+    if (cmd === "git_repositories") return [];
+    const request = args as { path: string; read: boolean; newName: string };
+    if (cmd === "folder_files") return request.read
+      ? { content: `# ${request.path}`, version: "v1" }
+      : { entries: [{ path: current.path }, ...(other ? [{ path: other }] : [])] };
+    if (cmd === "move_folder_file") other = request.newName;
+    if (cmd === "delete_folder_file") other = "";
+    if (cmd === "save_folder_file") return { version: "copy" };
+  });
+  render(<App />);
+  await screen.findByRole("heading", { name: current.path });
+  const tree = within(screen.getByLabelText("Locations"));
+  async function action(path: string, name: string) {
+    expect(fireEvent.contextMenu(tree.getAllByTitle(`/one/${path}`)[0])).toBe(false);
+    await act(async () => menu({ payload: `sidebar:${name}` }));
+  }
+  await action(other, "copy");
+  expect(invoke).toHaveBeenCalledWith("sidebar_context_menu", { kind: "file", pinned: false });
+  expect(invoke).toHaveBeenCalledWith("copy_sidebar_text", { text: "# b.md" });
+  await action(other, "pin");
+  await action(other, "path");
+  expect(invoke).toHaveBeenCalledWith("sidebar_context_menu", { kind: "file", pinned: true });
+  expect(invoke).toHaveBeenCalledWith("copy_sidebar_text", { text: "/one/b.md" });
+  expect(screen.getByRole("heading", { name: current.path })).toBeTruthy();
+  await action(other, "pdf");
+  await waitFor(() => expect(print).toHaveReturnedWith("b"));
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), { target: { value: "Unsaved draft" } });
+  await action(other, "rename");
+  const input = screen.getByLabelText("Filename");
+  fireEvent.change(input, { target: { value: "../bad.md" } });
+  fireEvent.click(screen.getByText("Rename"));
+  expect(invoke).not.toHaveBeenCalledWith("move_folder_file", expect.anything());
+  fireEvent.change(input, { target: { value: "new" } });
+  await act(async () => fireEvent.click(screen.getByText("Rename")));
+  expect(invoke).toHaveBeenCalledWith("move_folder_file", {
+    id: root.id, path: "b.md", folder: "", newName: "new.md",
+  });
+  expect(screen.getByDisplayValue("Unsaved draft")).toBeTruthy();
+  expect(JSON.parse(localStorage.workspace).sidebarOrder["one/"]).toEqual(["new.md", "a.md"]);
+  await action(other, "duplicate");
+  await act(async () => fireEvent.click(screen.getByText("Duplicate")));
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: root.id, path: "new copy.md", content: "Unsaved draft", version: null,
+  });
+  vi.mocked(confirm).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await action(other, "delete");
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Unsaved changes"), expect.anything());
+  expect(invoke).not.toHaveBeenCalledWith("delete_folder_file", expect.anything());
+  await action(other, "delete");
+  expect(invoke).toHaveBeenCalledWith("delete_folder_file", { id: root.id, path: "new.md", version: "v1" });
+  expect(tree.queryByTitle("/one/new.md")).toBeNull();
+  expect(JSON.parse(localStorage.workspace).pins).toEqual([]);
+  expect(screen.getByRole("region", { name: "new copy.md" })).toBeTruthy();
+});
+
+test("folder, location and loose-file menus use the clicked row’s grant", async () => {
+  const root = { id: "one", path: "/one" };
+  const loose = { root: { id: "picked", path: "/outside" }, path: "loose.md" };
+  localStorage.workspace = JSON.stringify({ sidebar: true, locations: [root], recent: [loose] });
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files" || cmd === "git_repositories") return [];
+    if (cmd === "folder_files") return { entries: [{ path: "docs", directory: true }] };
+  });
+  render(<App />);
+  const tree = within(screen.getByLabelText("Locations"));
+  const folder = await tree.findByTitle("/one/docs");
+  fireEvent.contextMenu(tree.getByTitle("/outside/loose.md"));
+  expect(invoke).toHaveBeenCalledWith("sidebar_context_menu", { kind: "loose", pinned: false });
+  await act(async () => menu({ payload: "sidebar:finder" }));
+  expect(invoke).toHaveBeenCalledWith("show_in_finder", { id: "picked", path: "loose.md" });
+  fireEvent.contextMenu(tree.getByTitle("/one"));
+  expect(invoke).toHaveBeenCalledWith("sidebar_context_menu", { kind: "location", pinned: false });
+  await act(async () => menu({ payload: "sidebar:settings" }));
+  fireEvent.click(screen.getByLabelText("Close location settings"));
+  fireEvent.contextMenu(folder);
+  expect(invoke).toHaveBeenCalledWith("sidebar_context_menu", { kind: "folder", pinned: false });
+  await act(async () => menu({ payload: "sidebar:new-csv" }));
+  expect(within(screen.getByRole("dialog")).getByText("/one/docs")).toBeTruthy();
 });
 
 test("a sidebar move keeps the dirty draft, pin and next save on the new path", async () => {

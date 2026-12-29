@@ -767,6 +767,7 @@ textarea,
 .md-locations .md-branch {
   margin: 0;
   position: relative;
+  --tree-guide: color-mix(in srgb, var(--border) 65%, transparent);
   --parent-indent: calc(var(--depth) * 16px);
   --indent: min(var(--parent-indent) + 16px, clamp(36px, 100cqw - 180px, 96px));
 }
@@ -779,7 +780,7 @@ textarea,
   --guide: min(var(--parent-indent) + 12px, var(--indent));
   inset-inline-start: var(--guide);
   width: min(1px, var(--indent) - var(--guide));
-  background: color-mix(in srgb, var(--border) 65%, transparent);
+  background: var(--tree-guide);
 }
 .md-locations .md-branch .md-folder {
   padding-inline-start: var(--indent);
@@ -827,11 +828,15 @@ textarea,
     top: 0;
     z-index: 3;
   }
-  .md-locations .md-tree-node > .md-folder:has(> [aria-label][aria-expanded="true"]) {
+  .md-locations .md-tree-node > .md-folder:where(:has(> [aria-label][aria-expanded="true"])) {
     position: sticky;
     top: var(--location-height);
     z-index: 1;
-    background-color: var(--sidebar);
+    /* Sticky rows must mask scrolling text, but keep the ancestor guides. */
+    --sticky-base: repeating-linear-gradient(to right,
+      transparent 0 12px, var(--tree-guide) 12px 13px, transparent 13px 16px
+    ) 16px 0 / calc(var(--indent) - 16px) 100% no-repeat, var(--sidebar);
+    background: var(--sticky-base);
   }
   .md-locations .md-tree-node > .md-folder:hover {
     background-color: color-mix(in srgb, var(--foreground) 6%, var(--sidebar));
@@ -859,7 +864,7 @@ textarea,
 .md-app
   .md-locations
   :is(.md-branch > [aria-current="page"], .md-group > [data-filtered]) {
-  background: linear-gradient(var(--sidebar-item-selected) 0 0), var(--sidebar);
+  background: linear-gradient(var(--sidebar-item-selected) 0 0), var(--sticky-base, transparent);
   color: var(--sidebar-item-selected-foreground);
 }
 .md-workspace .md-tools > button[aria-expanded="true"],

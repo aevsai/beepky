@@ -109,6 +109,7 @@ version = "0.1.0"
 dependencies = [
  "ignore",
  "libc",
+ "objc2-foundation",
  "rustix",
  "serde",
  "serde_json",

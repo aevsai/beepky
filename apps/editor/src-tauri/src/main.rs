@@ -59,6 +59,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .invoke_handler(tauri::generate_handler![
             menu::update_menu,
             menu::document_context_menu,
+            menu::sidebar_context_menu,
+            #[cfg(target_os = "macos")]
+            menu::copy_sidebar_text,
             notes::open_note,
             notes::open_note_in_editor,
             notes::note_window,
@@ -72,6 +75,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             platform::agent::restore_windows,
             #[cfg(target_os = "macos")]
             commands::markdown_default,
+            #[cfg(target_os = "macos")]
+            commands::show_in_finder,
             #[cfg(target_os = "macos")]
             commands::cloud_drives,
             #[cfg(target_os = "macos")]
@@ -104,6 +109,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             commands::file_git,
             commands::project_git,
             commands::move_folder_file,
+            commands::delete_folder_file,
             commands::save_folder_file,
             commands::quit
         ])

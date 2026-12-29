@@ -26,9 +26,14 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const button = (name) => page.getByRole("button", { name, exact: true });
-  const menu = async (name) => {
+  const browse = button("Browse files");
+  const menu = async (name, section) => {
     await button("File actions").click();
-    await button(name).click();
+    if (section) await button(section).click();
+    await page
+      .getByLabel("File actions menu", { exact: true })
+      .getByRole("button", { name, exact: true })
+      .click();
   };
   await page.route("**/*", (route) => {
     const { hostname, pathname } = new URL(route.request().url());
@@ -125,6 +130,14 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           }
           if (action === "locations")
             return { entries: [{ id: "files", name: "Notes" }] };
+          if (action === "open")
+            return {
+              files: [
+                { name: "Long document name ".repeat(6) + ".md", content: "# First", id: "file:1", version: "one" },
+                { name: "Other.md", content: "# Other", id: "file:2", version: "one" },
+              ],
+              errors: [],
+            };
           if (action === "list")
             return {
               entries: [
@@ -147,11 +160,6 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           if (action === "version") return { version: "one" };
           return { entries: [] };
         }
-        if (cmd === "import_documents")
-          return [
-            ["Long document name ".repeat(6) + ".md", "# First"],
-            ["Other.md", "# Other"],
-          ];
         throw Error(cmd);
       },
     };
@@ -165,7 +173,8 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
     await page.setViewportSize({ width: 1110, height: 780 });
     await page.goto(`https://${host}/`);
     if (mobile) {
-      await menu("Import a copy…");
+      await browse.click();
+      await button("Open file").click();
       await page.getByRole("heading", { name: "First" }).waitFor();
     } else {
       assert.equal(await button("Open file").count(), 0);
@@ -507,11 +516,10 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       );
       await button("Close metadata").click();
     }
-    await button("File actions").click();
-    await button("Source").click();
+    await menu("Source", mobile ? "Edit" : undefined);
     const field = page.getByLabel("Markdown source");
     await field.fill(draft);
-    if (mobile) await button("Go to").waitFor();
+    if (mobile) await browse.waitFor();
     const sizes = mobile
       ? [
           [320, 568],
@@ -585,7 +593,8 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         assert.equal(layout.rail, undefined, label);
         assert.ok(layout.singleLine, `Breadcrumb overflow: ${label}`);
         assert.ok(layout.font >= 16, `Source font: ${label}`);
-        assert.ok(await button("Go to").isVisible(), label);
+        assert.ok(await browse.isVisible(), label);
+        assert.ok(await button("Save").isVisible(), label);
       }
       for (const b of layout.controls) {
         const detail = `${label}: ${JSON.stringify(b)}`;
@@ -600,22 +609,26 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
     if (mobile) {
       const goTo = page.getByRole("dialog", { name: "Go to" });
       const cards = goTo.getByRole("group", { name: "Open pages" });
-      await menu("Open pages");
+      await browse.click();
       await cards.getByText("Other.md").click();
       await page.getByRole("heading", { name: "Other" }).waitFor();
       await button("Back").click();
       await page.getByRole("heading", { name: "Unpublished" }).waitFor();
       await page.getByLabel("Unsaved changes").waitFor();
       await page.setViewportSize({ width: 320, height: 568 });
-      await button("Go to").waitFor();
+      await browse.waitFor();
       await button("File actions").click();
+      assert.equal(await button("File").getAttribute("aria-pressed"), "true");
+      assert.equal(await button("Find in document").count(), 0);
+      await button("Edit").press("Space");
+      assert.equal(await button("Edit").getAttribute("aria-pressed"), "true");
       await button("Find in document").click();
       await page
         .getByRole("textbox", { name: "Find in document" })
         .fill("Second");
       await page.getByText("1/1", { exact: true }).waitFor();
       await button("Close find").click();
-      await menu("Open pages");
+      await menu("Open pages", "View");
       await cards.getByText("Other.md").click();
       const staysPut = async (control, panel) => {
         const box = await control.boundingBox();
@@ -631,11 +644,10 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       };
       for (const width of [320, 600]) {
         await page.setViewportSize({ width, height: 300 });
-        await button("File actions").click();
-        await button("Source").click();
+        await menu("Source", "Edit");
         await field.fill(draft + "\nPage text\n".repeat(60));
         for (const panel of [field, page.locator(".md-prose")]) {
-          if (panel !== field) await menu("Editor");
+          if (panel !== field) await menu("Editor", "Edit");
           const header = page.locator(".md-page > header");
           const box = await header.boundingBox();
           const bounds = await panel.boundingBox();
@@ -728,14 +740,14 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           .locator(".md-prose")
           .evaluate((el) => el.scrollTop);
         assert.ok(readingTop > 0);
-        await button("Go to").click();
+        await browse.click();
         await staysPut(
           goTo.getByRole("searchbox"),
           goTo.locator(".md-go-list"),
         );
         assert.equal(await page.locator(".md-library, .md-divider").count(), 0);
-        await button("Create or import").click();
-        await goTo.getByText("New note").click();
+        await button("New").click();
+        await button("New note").click();
         await goTo.waitFor({ state: "detached" });
         assert.equal(await page.getByLabel("Document text").textContent(), "");
         await button("Back").click();
@@ -745,7 +757,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           (top) => document.querySelector(".md-prose")?.scrollTop === top,
           readingTop,
         );
-        await menu("Next page");
+        await menu("Next page", "View");
       }
       const swipe = async (target, dy) =>
         target.evaluate((node, dy) => {
@@ -767,7 +779,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         }, dy);
       for (const [width, height] of [...sizes, [320, 568]]) {
         await page.setViewportSize({ width, height });
-        await swipe(button("Go to"), -80);
+        await swipe(browse, -80);
         const preview = cards.locator("button[aria-current]");
         await preview.waitFor();
         const frame = page.locator(".md-mobile-frame");
@@ -792,7 +804,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           assert.ok(excerpt.width >= thumb.width - 1);
           await page.mouse.click(10, 20);
           await goTo.waitFor({ state: "detached" });
-          await button("Go to").click();
+          await browse.click();
           await preview.waitFor();
         } else {
           assert.ok(
@@ -811,9 +823,17 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         );
         assert.ok(
           await goTo
-            .locator(".md-go-tools > button")
+            .locator(
+              ".md-go-tools > button, .md-go-actions > button, .md-go-tools h3",
+            )
             .evaluateAll((items) =>
-              items.every((b) => b.offsetHeight >= 44 && b.offsetWidth >= 44),
+              items.every(
+                (b) =>
+                  b.scrollWidth <= b.clientWidth &&
+                  (b.tagName === "H3" ||
+                    (b.ariaLabel && !b.innerText.trim() && b.querySelector("svg") &&
+                      b.offsetHeight >= 44 && b.offsetWidth >= 44)),
+              ),
             ),
         );
         if (width === 834)
@@ -828,7 +848,16 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           await goTo.getByRole("button", { name: "New CSV" }).count(),
           0,
         );
-        await button("Create or import").click();
+        await button("Add location").press("Enter");
+        await goTo.getByRole("button", { name: /^Files folder/ }).waitFor();
+        assert.equal(await button("New note").count(), 0);
+        await goTo.getByRole("button", { name: /^GitHub repository/ }).waitFor();
+        const addMenu = await goTo
+          .locator(".md-go-menu:popover-open")
+          .boundingBox();
+        assert.ok(addMenu.x >= 0 && addMenu.x + addMenu.width <= width);
+        await page.keyboard.press("Escape");
+        await button("New").click();
         await goTo.getByRole("button", { name: "New CSV" }).waitFor();
         const popup = await goTo
           .locator(".md-go-menu:popover-open")
@@ -848,7 +877,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         );
         assert.equal((await frame.boundingBox()).width, width);
       }
-      await button("Go to").click();
+      await browse.click();
       const notes = goTo.getByRole("button", { name: "Notes", exact: true });
       await notes.locator(".md-location-icon").click();
       const home = goTo.getByLabel("Location overview");
@@ -905,10 +934,10 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           .evaluate((el) => getComputedStyle(el).backgroundImage),
         "none",
       );
-      await button("Create or import").click();
+      await button("New").click();
       await goTo.getByText("Create in Notes/Plans").waitFor();
-      await goTo.getByText("New note").click();
-      await menu("Save");
+      await button("New note").click();
+      await button("Save").click();
       const destination = page.getByRole("combobox", { name: "Files location" });
       await destination.waitFor();
       assert.equal(
@@ -917,8 +946,8 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       );
       await button("Cancel").click();
       await page.keyboard.press("Shift+Escape");
-      assert.equal(await button("Go to").isVisible(), false);
-      await menu("Exit zen mode");
+      assert.equal(await browse.isVisible(), false);
+      await menu("Exit zen mode", "View");
       await button("Back").click();
       // Leave room for the diagram so the manual width toggle starts off.
       await page.setViewportSize({ width: 402, height: 874 });
@@ -997,7 +1026,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await enlarged.first().waitFor();
       assert.equal(await enlarged.first().getAttribute("d"), hatching);
       await button("Close diagram").click();
-      await button("Go to").click();
+      await browse.click();
       const card = goTo.getByRole("group", { name: "Notes" });
       assert.match(
         await font(card.locator("[data-nav-item]")),
@@ -1009,9 +1038,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         "Location settings for Notes",
       ).boundingBox();
       assert.ok(settings.width > 180 && settings.height <= 56);
-      await goTo.getByText("Add location", { exact: true }).click();
-      await button("Files folder…").waitFor();
-      await button("GitHub repository…").waitFor();
+      assert.equal(await button("Add location").count(), 0);
       await goTo.getByRole("button", { name: "Style for Notes" }).click();
       await button("Use app defaults").click();
       await button("Close location style").click();
@@ -1022,7 +1049,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       );
       assert.doesNotMatch(await font(label), /Shantell Sans/);
       assert.equal(await strokes.count(), 0);
-      await button("Go to").click();
+      await browse.click();
       await goTo.getByTitle("Notes/Plans", { exact: true }).click();
       await button("Back to Notes").click();
       await button("Plans").click();
@@ -1030,16 +1057,16 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await goTo.getByRole("searchbox").fill("Trip");
       await goTo.getByRole("option").click();
       await page.getByRole("heading", { name: "Lisbon" }).waitFor();
-      await menu("New unlinked draft");
-      await button("Go to").click();
-      await button("Create or import").click();
-      await button("Quick capture").click();
+      await browse.click();
+      await button("New").click();
+      await button("Note without a folder").click();
+      await browse.click();
+      await button("Sticky note").click();
       await page.getByLabel("Sticky text").fill("Private note");
       await button("Note options").click();
       await button("Insert into document").click();
       await page.getByText("Private note", { exact: true }).waitFor();
-      await button("File actions").click();
-      await button("Page icon…").click();
+      await menu("Page icon…", "Edit");
       const picker = page.getByRole("dialog", { name: "Page icon" });
       assert.ok(
         await picker
@@ -1048,12 +1075,11 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           .evaluate((el) => el.scrollWidth <= el.clientWidth),
       );
       await button("Close page icon").click();
-      await button("File actions").click();
-      await button("Source").click();
+      await menu("Source", "Edit");
       const mobileTable =
         "| Item | Cost |\n| --- | --- |\n" + "| Apple | 1 |\n".repeat(32);
       await field.fill(mobileTable);
-      await menu("Editor");
+      await menu("Editor", "Edit");
       await page.locator(".tableWrapper td").first().click();
       await button("Wide table").click();
       await page.locator("[data-table-wide]").waitFor();
@@ -1073,8 +1099,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         ) < 6,
       );
       await button("Exit table focus").click();
-      await button("File actions").click();
-      await button("Source").click();
+      await menu("Source", "Edit");
       assert.equal(await field.inputValue(), mobileTable);
     } else {
       const fits = async (control) =>

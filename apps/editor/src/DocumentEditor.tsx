@@ -368,7 +368,8 @@ type DocumentActions = {
   focus?: string;
   toggleFocus?: () => void;
   exitFocus?: () => void;
-  newCsv: () => void;
+  newCsv?: () => void;
+  edit?: ReactNode;
   saveAs: () => void;
   exportPdf?: () => Promise<void>;
   saveAsDefault?: boolean;
@@ -761,6 +762,10 @@ function DocumentSession({
     ],
   });
   const menuSearch = compact || actions?.narrow;
+  const sections = ["File", "Edit", "View"] as const;
+  const [section, setSection] = useState<(typeof sections)[number]>("File");
+  const group = (name: typeof section, items: ReactNode) =>
+    compact ? <div hidden={section !== name}>{items}</div> : items;
   const outlineButton = canToggleOutline && (
     <button
       aria-label={visible ? "Hide outline" : "Show outline"}
@@ -881,142 +886,193 @@ function DocumentSession({
               id={menuId}
               popover="auto"
               aria-label="File actions menu"
-              onBeforeToggle={() => setInTable(!!editor?.isActive("table"))}
+              onBeforeToggle={(event) => {
+                if (event.newState !== "open") return;
+                if (compact) {
+                  setSection("File");
+                  event.currentTarget.scrollTop = 0;
+                }
+                setInTable(!!editor?.isActive("table"));
+              }}
               onClick={(event) => event.currentTarget.hidePopover?.()}
             >
-              {compact && source && !mdx && (
-                <button onClick={toggleSource}>
-                  <CodeXml /> Editor
-                </button>
-              )}
-              {compact && outlineButton}
-              {!review && (
-                <button aria-keyshortcuts="Shift+Escape" onClick={toggleZen}>
-                  {zen ? <Minimize2 /> : <Maximize2 />}
-                  <span>{zen ? "Exit zen mode" : "Enter zen mode"}</span>
-                  <kbd aria-hidden="true">⇧Esc</kbd>
-                </button>
-              )}
-              {menuSearch && (
-                <>
-                  {findButton}
-                  {searchAction}
-                  <hr />
-                </>
-              )}
-              {!source && (
-                <button onClick={toggleSource}>
-                  <CodeXml />
-                  Source
-                </button>
-              )}
-              {compact && writing && focus && (
-                <button onClick={actions?.exitFocus}>Exit focus</button>
-              )}
-              {!csv && (
-                <button
-                  aria-haspopup="dialog"
-                  onClick={() => setInspector("icon")}
+              {compact && (
+                <div
+                  className="md-menu-sections"
+                  role="group"
+                  aria-label="Document actions"
+                  onClick={(event) => event.stopPropagation()}
                 >
-                  <Smile /> Page icon…
-                </button>
+                  {sections.map((name) => (
+                    <button
+                      key={name}
+                      aria-pressed={section === name}
+                      onClick={(event) => {
+                        setSection(name);
+                        event.currentTarget.closest("[popover]")!.scrollTop = 0;
+                      }}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
               )}
-              {!csv && (
-                <button onClick={() => setInspector("metadata")}>
-                  <FileSliders />
-                  Metadata…
-                </button>
+              {group(
+                "View",
+                <>
+                  {compact && outlineButton}
+                  {!review && (
+                    <button
+                      aria-keyshortcuts="Shift+Escape"
+                      onClick={toggleZen}
+                    >
+                      {zen ? <Minimize2 /> : <Maximize2 />}
+                      <span>{zen ? "Exit zen mode" : "Enter zen mode"}</span>
+                      <kbd aria-hidden="true">⇧Esc</kbd>
+                    </button>
+                  )}
+                  {compact && searchAction}
+                </>,
               )}
-              {!source && !csv && editor && (
-                <button disabled={inTable} onClick={() => insertTable(editor)}>
-                  <Table2 /> Insert table
-                </button>
+              {group(
+                "Edit",
+                <>
+                  {compact && source && !mdx && (
+                    <button onClick={toggleSource}>
+                      <CodeXml /> Editor
+                    </button>
+                  )}
+                  {menuSearch && (
+                    <>
+                      {findButton}
+                      {!compact && searchAction}
+                      <hr />
+                    </>
+                  )}
+                  {!source && (
+                    <button onClick={toggleSource}>
+                      <CodeXml />
+                      Source
+                    </button>
+                  )}
+                  {compact && writing && focus && (
+                    <button onClick={actions?.exitFocus}>Exit focus</button>
+                  )}
+                  {!csv && (
+                    <button
+                      aria-haspopup="dialog"
+                      onClick={() => setInspector("icon")}
+                    >
+                      <Smile /> Page icon…
+                    </button>
+                  )}
+                  {!csv && (
+                    <button onClick={() => setInspector("metadata")}>
+                      <FileSliders />
+                      Metadata…
+                    </button>
+                  )}
+                  {!source && !csv && editor && (
+                    <button
+                      disabled={inTable}
+                      onClick={() => insertTable(editor)}
+                    >
+                      <Table2 /> Insert table
+                    </button>
+                  )}
+                  {writing && notes && (
+                    <SelectionFiles editor={writing} tools={notes} />
+                  )}
+                  {actions?.edit}
+                </>,
               )}
-              {writing && notes && (
-                <SelectionFiles editor={writing} tools={notes} />
+              {group(
+                "File",
+                <>
+                  {actions && (
+                    <>
+                      {!compact && (!source || !csv) && <hr />}
+                      {actions.save}
+                      {actions.newCsv && (
+                        <button onClick={actions.newCsv}>
+                          <Table2 /> New CSV
+                        </button>
+                      )}
+                      <button
+                        aria-keyshortcuts={
+                          actions.saveAsDefault
+                            ? "Meta+S Shift+Meta+S"
+                            : "Shift+Meta+S"
+                        }
+                        onClick={actions.saveAs}
+                      >
+                        <Save />
+                        Save as…
+                      </button>
+                      <button disabled={exporting} onClick={exportPdf}>
+                        <FileDown /> Export to PDF…
+                      </button>
+                      {actions.pin && (
+                        <button onClick={actions.pin}>
+                          {actions.pinned ? <PinOff /> : <Pin />}
+                          {actions.pinned ? "Unpin" : "Pin document"}
+                        </button>
+                      )}
+                      {actions.reload && (
+                        <button onClick={actions.reload}>
+                          <RotateCw />
+                          {actions.reloadLabel ?? "Reload from disk…"}
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {notes && (
+                    <>
+                      <hr />
+                      <button
+                        aria-label={stickyLabel}
+                        onClick={() => addSticky.current?.()}
+                      >
+                        <StickyNote />
+                        <span>{stickyLabel}</span>
+                      </button>
+                      <button onClick={toggleStickies}>
+                        {notes.scope ? <EyeOff /> : <Eye />}
+                        {notes.scope ? "Hide stickies" : "Show stickies"}
+                      </button>
+                      {notes.workspace && (
+                        <button onClick={toggleWorkspaceStickies}>
+                          {notes.scope === "Workspace" ? (
+                            <StickyNote />
+                          ) : (
+                            <Folder />
+                          )}
+                          {notes.scope === "Workspace"
+                            ? "Document stickies"
+                            : "Workspace stickies"}
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {fileActions && <hr />}
+                  {fileActions}
+                  {actions?.extra}
+                </>,
               )}
               {actions && (
-                <>
-                  {(!source || !csv) && <hr />}
-                  {actions.save}
-                  <button onClick={actions.newCsv}>
-                    <Table2 /> New CSV
-                  </button>
-                  <button
-                    aria-keyshortcuts={
-                      actions.saveAsDefault
-                        ? "Meta+S Shift+Meta+S"
-                        : "Shift+Meta+S"
-                    }
-                    onClick={actions.saveAs}
-                  >
-                    <Save />
-                    {compact ? "Save copy" : "Save as…"}
-                  </button>
-                  <button disabled={exporting} onClick={exportPdf}>
-                    <FileDown /> Export to PDF…
-                  </button>
-                  {actions.pin && (
-                    <button onClick={actions.pin}>
-                      {actions.pinned ? <PinOff /> : <Pin />}
-                      {actions.pinned ? "Unpin" : "Pin document"}
-                    </button>
-                  )}
-                  {actions.reload && (
-                    <button onClick={actions.reload}>
-                      <RotateCw />
-                      {actions.reloadLabel ?? "Reload from disk…"}
-                    </button>
-                  )}
-                </>
-              )}
-              {notes && (
-                <>
+                <div className="md-menu-footer">
                   <hr />
                   <button
-                    aria-label={stickyLabel}
-                    onClick={() => addSticky.current?.()}
+                    aria-label="Settings"
+                    title="Settings (⌘,)"
+                    aria-keyshortcuts="Meta+,"
+                    onClick={actions.settings}
                   >
-                    <StickyNote />
-                    <span>{stickyLabel}</span>
+                    <Settings2 />
+                    <span>Settings…</span>
+                    {!compact && <kbd aria-hidden="true">⌘,</kbd>}
                   </button>
-                  <button onClick={toggleStickies}>
-                    {notes.scope ? <EyeOff /> : <Eye />}
-                    {notes.scope ? "Hide stickies" : "Show stickies"}
-                  </button>
-                  {notes.workspace && (
-                    <button onClick={toggleWorkspaceStickies}>
-                      {notes.scope === "Workspace" ? (
-                        <StickyNote />
-                      ) : (
-                        <Folder />
-                      )}
-                      {notes.scope === "Workspace"
-                        ? "Document stickies"
-                        : "Workspace stickies"}
-                    </button>
-                  )}
-                </>
-              )}
-              {fileActions && <hr />}
-              {fileActions}
-              {actions && (
-                <>
-                  {actions.extra}
-                  <div className="md-menu-footer">
-                    <hr />
-                    <button
-                      aria-label="Settings"
-                      title="Settings (⌘,)"
-                      aria-keyshortcuts="Meta+,"
-                      onClick={actions.settings}
-                    >
-                      <Settings2 />
-                      <span>Settings…</span>
-                      {!compact && <kbd aria-hidden="true">⌘,</kbd>}
-                    </button>
-                  </div>
-                </>
+                </div>
               )}
             </div>
           </div>

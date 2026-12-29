@@ -6,9 +6,9 @@ mod incoming;
 use incoming::Incoming;
 
 use serde_json::{Value, json};
-use std::{fs, io::Read, path::Path};
+use std::{fs, path::Path};
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_dialog::{DialogExt, FileAccessMode};
+use tauri_plugin_dialog::DialogExt;
 
 const EXTENSIONS: &[&str] = &["md", "markdown", "mdx", "csv"];
 
@@ -23,45 +23,6 @@ fn document_name(name: &str) -> Result<(), String> {
     } else {
         Err("Choose a .md, .markdown, .mdx or .csv file.".into())
     }
-}
-
-#[tauri::command]
-async fn import_documents(app: AppHandle) -> Result<Vec<(String, String)>, String> {
-    let Some(files) = app
-        .dialog()
-        .file()
-        .add_filter("Markdown, MDX and CSV", EXTENSIONS)
-        .set_file_access_mode(FileAccessMode::Copy)
-        .blocking_pick_files()
-    else {
-        return Ok(Vec::new());
-    };
-    if files.len() > 32 {
-        return Err("Choose up to 32 files at a time.".into());
-    }
-    files
-        .into_iter()
-        .map(|file| read_document(&file.into_path().map_err(|e| e.to_string())?))
-        .collect()
-}
-
-fn read_document(path: &Path) -> Result<(String, String), String> {
-    let name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .ok_or("Invalid file name")?;
-    document_name(name)?;
-    if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
-        return Err("Choose a regular file.".into());
-    }
-    let mut text = String::new();
-    fs::File::open(path)
-        .and_then(|f| f.take(512 * 1024 + 1).read_to_string(&mut text))
-        .map_err(|e| e.to_string())?;
-    if text.len() > 512 * 1024 || text.contains('\0') {
-        return Err("Choose a UTF-8 text file up to 512 KB.".into());
-    }
-    Ok((name.to_owned(), text))
 }
 
 #[tauri::command]
@@ -201,7 +162,6 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
-            import_documents,
             incoming_documents,
             export_document,
             mobile_github,

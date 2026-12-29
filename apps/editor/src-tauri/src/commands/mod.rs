@@ -51,6 +51,33 @@ pub async fn markdown_default(set: bool) -> Result<bool, String> {
     rx.recv().await.ok_or("macOS didn't confirm the change.")?
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn show_in_finder(
+    store: State<'_, FolderStore>,
+    id: String,
+    path: String,
+) -> Result<(), String> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::NSString;
+
+    let selected = if path.is_empty() {
+        store.root_path(&id)
+    } else {
+        store
+            .document_directory(&id, &path)
+            .map(|parent| parent.join(path.rsplit('/').next().unwrap()))
+    }
+    .map_err(|e| e.to_string())?;
+    let name = NSString::from_str(selected.to_str().ok_or("Invalid path")?);
+    if !NSWorkspace::sharedWorkspace()
+        .selectFile_inFileViewerRootedAtPath(Some(&name), &NSString::new())
+    {
+        return Err("Couldn’t show this item in Finder.".into());
+    }
+    Ok(())
+}
+
 fn document(path: &str) -> Result<(), String> {
     if beepky_folders::is_editor_file(path) {
         Ok(())
@@ -622,9 +649,34 @@ pub async fn move_folder_file(
     folder: String,
     directory: Option<bool>,
     destination_id: Option<String>,
+    new_name: Option<String>,
 ) -> Result<(), String> {
     store
-        .move_folder_entry(id, path, folder, directory.unwrap_or(false), destination_id)
+        .move_folder_entry(
+            id,
+            path,
+            folder,
+            directory.unwrap_or(false),
+            destination_id,
+            new_name,
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn delete_folder_file(
+    window: tauri::WebviewWindow,
+    store: State<'_, FolderStore>,
+    id: String,
+    path: String,
+    version: String,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Delete documents from the main window.".into());
+    }
+    store
+        .delete_folder_file(id, path, version)
         .await
         .map_err(|e| e.to_string())
 }

@@ -190,6 +190,12 @@ function navigationShortcuts(
       document.querySelector(".md-search-dialog[open]:not([data-go])")
     )
       return hide();
+    if (mobile && key === "o" && !event.ctrlKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) dispatch(event.shiftKey ? "add" : "open");
+      return hide();
+    }
     // Desktop's native menus already dispatch these actions. Use the actual
     // mobile buttons, including their disabled state and save/grant checks.
     if (event.key === "Meta" && !event.shiftKey) {

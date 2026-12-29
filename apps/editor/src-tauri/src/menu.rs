@@ -266,6 +266,101 @@ pub fn install(app: &App, bundled: bool) -> tauri::Result<()> {
     Ok(())
 }
 
+// WKWebView no longer has a user gesture after a native menu selection and disk read.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn copy_sidebar_text(window: WebviewWindow, text: String) -> Result<(), String> {
+    use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
+    use objc2_foundation::NSString;
+    if window.label() != "main" {
+        return Err("Copy from the main window.".into());
+    }
+    let board = NSPasteboard::generalPasteboard();
+    board.clearContents();
+    // SAFETY: the string pasteboard type is a constant provided by AppKit.
+    if !board.setString_forType(&NSString::from_str(&text), unsafe {
+        NSPasteboardTypeString
+    }) {
+        return Err("Couldn’t copy to the clipboard.".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn sidebar_context_menu(
+    window: WebviewWindow,
+    kind: String,
+    pinned: bool,
+) -> tauri::Result<()> {
+    if window.label() != "main" {
+        return Ok(());
+    }
+    let mut popup = MenuBuilder::new(&window);
+    let folder = matches!(kind.as_str(), "folder" | "location");
+    if folder {
+        popup = popup
+            .text("editor:sidebar:new", "New Document")
+            .text("editor:sidebar:new-csv", "New CSV…")
+            .separator();
+    } else {
+        popup = popup.text("editor:sidebar:open", "Open");
+        if kind != "draft" {
+            popup = popup.text(
+                "editor:sidebar:pin",
+                if pinned {
+                    "Unpin Document"
+                } else {
+                    "Pin Document"
+                },
+            );
+        }
+        popup = popup
+            .separator()
+            .text("editor:sidebar:copy", "Copy Contents");
+    }
+    if kind != "draft" {
+        popup = popup.text("editor:sidebar:path", "Copy Path");
+        #[cfg(target_os = "macos")]
+        {
+            popup = popup.text("editor:sidebar:finder", "Show in Finder");
+        }
+    }
+    if folder {
+        popup = if kind == "location" {
+            popup.text("editor:sidebar:settings", "Location Settings…")
+        } else {
+            popup.text("editor:sidebar:rename", "Rename Folder…")
+        };
+    } else {
+        if kind == "file" {
+            popup = popup
+                .text("editor:sidebar:duplicate", "Duplicate…")
+                .text("editor:sidebar:rename", "Rename…");
+        }
+        popup = popup
+            .separator()
+            .text("editor:sidebar:pdf", "Export to PDF…");
+        if kind == "file" {
+            popup = popup.separator().text(
+                "editor:sidebar:delete",
+                if cfg!(target_os = "macos") {
+                    "Move to Trash…"
+                } else {
+                    "Delete Permanently…"
+                },
+            );
+        } else if kind == "draft" {
+            popup = popup
+                .separator()
+                .text("editor:sidebar:close", "Close Draft…");
+        }
+    }
+    let popup = popup.build()?;
+    #[cfg(target_os = "macos")]
+    context_icons(&popup, &popup.items()?);
+    window.popup_menu(&popup)
+}
+
 #[tauri::command]
 pub fn document_context_menu(
     window: WebviewWindow,
@@ -333,6 +428,18 @@ fn context_icons(popup: &impl tauri::menu::ContextMenu, items: &[tauri::menu::Me
     debug_assert_eq!(items.len(), menu.numberOfItems() as usize);
     for (command, item) in items.iter().zip(menu.itemArray().iter()) {
         let symbol = match command.id().as_ref() {
+            "editor:sidebar:open" => "doc",
+            "editor:sidebar:finder" => "folder",
+            "editor:sidebar:new" => "doc.badge.plus",
+            "editor:sidebar:new-csv" => "tablecells",
+            "editor:sidebar:settings" => "gearshape",
+            "editor:sidebar:copy" => "doc.on.clipboard",
+            "editor:sidebar:path" => "link",
+            "editor:sidebar:duplicate" => "doc.on.doc",
+            "editor:sidebar:rename" => "pencil",
+            "editor:sidebar:pdf" => "square.and.arrow.up",
+            "editor:sidebar:delete" => "trash",
+            "editor:sidebar:close" => "xmark",
             "editor:copy-markdown" => "doc.plaintext",
             "editor:margin-note" => "text.bubble",
             "editor:authors" => "person.crop.circle",
@@ -340,8 +447,10 @@ fn context_icons(popup: &impl tauri::menu::ContextMenu, items: &[tauri::menu::Me
             "editor:stickies" if item.title().to_string() == "Hide Stickies" => "eye.slash",
             "editor:stickies" => "eye",
             "editor:table" => "tablecells",
-            "editor:pin" if item.title().to_string() == "Unpin Document" => "pin.slash",
-            "editor:pin" => "pin",
+            "editor:pin" | "editor:sidebar:pin" if item.title().to_string() == "Unpin Document" => {
+                "pin.slash"
+            }
+            "editor:pin" | "editor:sidebar:pin" => "pin",
             "editor:page-icon" => "face.smiling",
             "editor:metadata" => "slider.horizontal.3",
             "editor:source" if item.title().to_string() == "Return to Editor" => {

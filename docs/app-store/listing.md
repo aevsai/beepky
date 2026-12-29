@@ -36,7 +36,7 @@ Write and check the details
 • Edit a CSV grid alongside your notes. Formulas stay plain text.
 • Change the color palette, text size and page width. On wider screens, keep the Library beside your draft.
 
-Use Add location to edit files in place with a compatible Files provider, including iCloud Drive. Open files imports separate copies instead. Save drafts and copies before quitting. Beepky opens UTF-8 documents up to 512 KB each.
+Open a file or connect a folder to edit originals with a compatible Files provider, including iCloud Drive. Choose Save as… to make a copy. Save drafts and copies before quitting. Beepky opens UTF-8 documents up to 512 KB each.
 
 GitHub and assistant connections are optional and require internet access. Bring your own compatible assistant. Shared drafts pass through Beepky’s relay and may be retained by your assistant provider.
 

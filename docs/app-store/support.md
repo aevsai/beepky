@@ -4,13 +4,13 @@ Contact [support email] for help with Beepky. Include the app version, device, o
 
 ## Where did my edits go?
 
-Tap the path at the bottom to switch folders or choose **Add location…** to connect a folder in Files. Tap **+** to create a file in the current Files folder or beside an open Files document. Open a file from that location and use **⋯ → Save** to update the original. If the file changed elsewhere, use **Reload from Files…** to compare versions first.
+Tap the filename at the bottom, then the open folder below search to open a file. To browse a whole folder, choose **Add location** instead. Tap the disk beside the filename to save to the original. If the file changed elsewhere, use **Reload from Files…** to compare versions first.
 
-**Open files…** and opening a document from the Files preview bring in copies. Choose **Save copy** before quitting. **Share a copy…** sends a file but does not save it. Edited drafts normally recover on this device as unlinked copies. If you see a recovery storage warning, save your work before leaving the app.
+**Save as…** exports a copy without changing which file you’re editing. If another app sends a copy to Beepky’s Inbox, use **Save as…** to keep it in Files. **Share a copy…** sends a file but does not save it. Edited drafts normally recover on this device as unlinked copies. If you see a recovery storage warning, save your work before leaving the app.
 
 ## Why can’t I open a folder?
 
-Some Files providers only allow individual documents. Use **Open files…** and export with **Save copy**, or move a test copy to a folder on your device. Check that the document is UTF-8 Markdown, MDX or CSV and no larger than 512 KB. Download cloud files before working offline.
+Some Files providers only allow individual documents. Use **Open file**. If the provider won’t let you save changes, choose **Save as…** and save elsewhere. Check that the document is UTF-8 Markdown, MDX or CSV and no larger than 512 KB. Download cloud files before working offline.
 
 ## How do I read a folder as a book?
 

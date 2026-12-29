@@ -23,6 +23,12 @@ Choose **File actions (⋯) → Export to PDF…**. On desktop and the web, choo
 
 Export includes unsaved edits without saving the original. Use **Editor** for styled Markdown or a CSV grid. **Source** exports the literal text, including frontmatter. Load any remote images you want to include first. Private stickies and navigation stay out of the PDF.
 
+## Sidebar actions on desktop
+
+Right-click a document in **Locations**, **Pinned**, **Recent** or the book navigation to open it, pin or unpin it, copy its contents or path, or export it to PDF. **Export to PDF…** opens the selected document first. **Copy Contents** and **Duplicate…** include unsaved edits. On Mac, **Show in Finder** selects the file or folder.
+
+In connected locations, **Rename…** keeps the document extension and **Duplicate…** creates a separate file. Neither replaces existing files or rewrites links. Right-click a folder to rename it or create a document or CSV inside it. Deleting a document requires confirmation: **Move to Trash…** on Mac, **Delete Permanently…** on Windows and Linux. Files opened outside connected locations don’t offer rename, duplicate or delete.
+
 ## Writing and notes on desktop
 
 **Settings → Editor → App theme** sets the palettes and mode for the app. **Auto** follows your system, or choose **Light** or **Dark**.
