@@ -46,6 +46,7 @@ import {
   type OpenTarget,
   type Target,
 } from "./Workspace";
+import { DriveLogo } from "./DriveLogo";
 import { writingAttributes } from "./Writing";
 import type { mobileLibrary } from "./mobile-library";
 import { BranchActivity } from "./MobileGit";
@@ -100,16 +101,23 @@ export function LocationStyleDialog({
 export function OverviewMenu({
   label,
   trigger,
+  className,
   children,
 }: {
   label: string;
   trigger: ReactNode;
+  className?: string;
   children: ReactNode;
 }) {
   const id = useId();
   return (
     <>
-      <button aria-label={label} title={label} popoverTarget={id}>
+      <button
+        className={className}
+        aria-label={label}
+        title={label}
+        popoverTarget={id}
+      >
         {trigger}
       </button>
       <div
@@ -155,6 +163,7 @@ export function LocationPicker({
   newPage,
   pending,
   openFile,
+  connectCloud,
   currentPage,
   currentIcon,
   children,
@@ -176,6 +185,7 @@ export function LocationPicker({
   newPage?: (folder: Target) => void;
   pending?: (root: Location) => ReactNode;
   openFile?: () => void;
+  connectCloud?: () => void;
   currentPage?: string;
   currentIcon?: string;
   children: ReactNode;
@@ -319,7 +329,7 @@ export function LocationPicker({
     ? basename(parentFolder(folder).path) || folder.root.path
     : "Locations";
   return (
-    <>
+    <div className="md-go-locations">
       <nav
         className={
           folder ? "md-go-tools" : "md-go-tools md-go-locations-heading"
@@ -474,12 +484,15 @@ export function LocationPicker({
               {locations.map(({ id, path, branch }, i) =>
                 treeFolder({ root: { id, path, branch }, path: "" }, path, i),
               )}
-              {!locations.length && (
-                <p className="md-go-empty">No connected folders yet.</p>
+              {!locations.length && connectCloud && (
+                <button className="md-go-cloud" onClick={connectCloud}>
+                  <DriveLogo provider="iCloud Drive" />
+                  <span>Connect iCloud Drive…</span>
+                </button>
               )}
             </>
           )}
-    </>
+    </div>
   );
 }
 

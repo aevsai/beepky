@@ -22,7 +22,7 @@ Send feedback through TestFlight. Include device, OS, build, file type and provi
 
 ## App Review notes
 
-No Beepky account, purchase or sign-in is required for the editor. The app opens a blank note. Type a heading and a line of text or tap the top left button for Home. Home includes an editable welcome note on first use. Tap ⋯ beside the pencil for New CSV.
+No Beepky account, purchase or sign-in is required for the editor. The app opens a blank note. Type a heading and a line of text or tap the top left button for Home. Home includes an editable welcome note on first use. For New CSV, tap ⋯ beside the pencil on full-screen Home or open the editor’s ⋯ → File menu on wide screens (choose More actions… on a blank note).
 
 Local editing: Check a task in the welcome note. Choose ⋯ → Edit → Source, then ⋯ → Edit → Editor. Use Save as… to export to a new folder in Files. Use Home → Add location → Files folder… to select that folder. Open the file through the location and edit it. After a pause the original updates. Home → Open file also edits the original without connecting a folder. Unfinished Files saves recover as separate local drafts after relaunch. The sample data in the product images is illustrative, not preinstalled.
 

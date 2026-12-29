@@ -29,6 +29,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
   const browse = button("Browse files");
   const menu = async (name, section) => {
     await button("File actions").click();
+    if (await button("More actions…").isVisible()) await button("More actions…").click();
     if (section) await button(section).click();
     await page
       .getByLabel("File actions menu", { exact: true })
@@ -613,6 +614,33 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
     if (mobile) {
       const goTo = page.getByRole("complementary", { name: "Home" });
       const cards = goTo.locator(".md-home-group");
+      await button("Show sidebar").waitFor();
+      await button("Show sidebar").click();
+      assert.equal((await goTo.boundingBox()).width, 260);
+      await page.setViewportSize({ width: 466, height: 678 });
+      await goTo.waitFor({ state: "detached" });
+      await page.setViewportSize({ width: 951, height: 669 });
+      await goTo.waitFor();
+      assert.equal(await field.inputValue(), draft);
+      const more = button("File actions");
+      await more.click();
+      const menuBox = await page.getByLabel("File actions menu", { exact: true }).boundingBox();
+      const anchor = await more.boundingBox();
+      assert.ok(Math.abs(menuBox.x + menuBox.width - anchor.x - anchor.width) < 1);
+      assert.ok(menuBox.y >= anchor.y + anchor.height);
+      await page.keyboard.press("Escape");
+      await button("Close file").click();
+      await page.getByLabel("Document text").waitFor();
+      assert.equal(await page.locator(".md-capture-actions").count(), 0);
+      assert.equal(await goTo.locator('[aria-current="page"]').count(), 0);
+      await more.click();
+      const quick = page.locator(".md-quick-actions");
+      await quick.getByText("Open file…").waitFor();
+      assert.ok((await quick.boundingBox()).height < 200);
+      await page.keyboard.press("Escape");
+      await cards.getByText(/Long document name/).first().click();
+      await page.getByRole("heading", { name: "Unpublished" }).waitFor();
+      await button("Hide sidebar").click();
       await browse.click();
       await cards.getByText("Other.md").click();
       await page.getByRole("heading", { name: "Other" }).waitFor();
@@ -685,7 +713,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
                   ...bar.querySelectorAll(":scope > .md-bubble"),
                 ];
                 if (
-                  bubbles.length !== 2 ||
+                  bubbles.length !== 3 ||
                   bubbles.some((el) => {
                     const style = getComputedStyle(el);
                     return (
@@ -718,10 +746,18 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           .evaluate((el) => el.scrollTop);
         assert.ok(readingTop > 0);
         await browse.click();
-        await staysPut(
-          goTo.getByRole("button", { name: "Search notes" }),
-          goTo.locator(".md-go-list"),
-        );
+        const list = goTo.locator(".md-go-list");
+        await staysPut(goTo.getByRole("button", { name: "Search notes" }), list);
+        await staysPut(button("New note"), list);
+        assert.ok(await list.evaluate((panel) => {
+          const header = panel.querySelector(".md-home-group summary");
+          panel.scrollTop = 50;
+          const top = header.getBoundingClientRect().top;
+          const search = panel.parentElement.querySelector(".md-home-search");
+          const fade = getComputedStyle(header, "::before");
+          return panel.scrollTop > 0 && Math.abs(top - search.getBoundingClientRect().bottom) < 1 &&
+            fade.height === "16px" && fade.pointerEvents === "none";
+        }), "Recents sticks flush below Search with the same fade as the document");
         assert.equal(await page.locator(".md-library, .md-divider").count(), 0);
         await button("New note").click();
         await goTo.waitFor({ state: "detached" });
@@ -737,12 +773,13 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       }
       for (const [width, height] of [...sizes, [320, 568]]) {
         await page.setViewportSize({ width, height });
-        if (width < 1000) await browse.click();
+        const split = width >= 900 && height >= 540;
+        if (!(await goTo.isVisible())) await browse.click();
         await goTo.waitFor();
         const frame = page.locator(".md-mobile-frame");
-        assert.equal(await frame.isVisible(), width >= 1000);
+        assert.equal(await frame.isVisible(), split);
         assert.equal(await goTo.locator(".md-go-preview").count(), 0);
-        if (width >= 1000)
+        if (split)
           assert.ok(
             (await frame.boundingBox()).x >=
               (await goTo.boundingBox()).width - 1,
@@ -763,7 +800,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
                   b.scrollWidth <= b.clientWidth &&
                   (b.tagName === "H3" ||
                     (b.ariaLabel &&
-                      !b.innerText.trim() &&
+                      (!b.innerText.trim() || b.matches('.md-home-search')) &&
                       b.querySelector("svg,img") &&
                       b.offsetHeight >= 44 &&
                       b.offsetWidth >= 44)),
@@ -785,11 +822,15 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           .boundingBox();
         assert.ok(addMenu.x >= 0 && addMenu.x + addMenu.width <= width);
         await page.keyboard.press("Escape");
-        await button("New").click();
-        await goTo.getByRole("button", { name: "New CSV" }).waitFor();
-        const popup = await goTo
-          .locator(".md-go-menu:popover-open")
-          .boundingBox();
+        if (split) {
+          assert.equal(await goTo.locator(".md-home-compose > button").count(), 1);
+          await button("File actions").click();
+          if (await button("More actions…").isVisible()) await button("More actions…").click();
+        } else {
+          await button("New").click();
+        }
+        await button("New CSV").waitFor();
+        const popup = await page.locator(":popover-open").boundingBox();
         assert.ok(
           popup.x >= 0 &&
             popup.x + popup.width <= width &&
@@ -797,8 +838,8 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
             popup.y + popup.height <= height,
         );
         await page.keyboard.press("Escape");
-        await goTo.locator(":popover-open").waitFor({ state: "hidden" });
-        await button("Close navigation").click();
+        await page.locator(":popover-open").waitFor({ state: "hidden" });
+        await button(split ? "Hide sidebar" : "Close navigation").click();
         await goTo.waitFor({ state: "detached" });
         await frame.evaluate((el) =>
           Promise.all(el.getAnimations().map((a) => a.finished)),
@@ -1069,6 +1110,21 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await move("touchEnd");
       assert.equal((await paragraph.boundingBox()).x, original.x);
       await touch.detach();
+      await page.setViewportSize({ width: 951, height: 669 });
+      await button("Show sidebar").waitFor();
+      assert.ok((await paper.boundingBox()).x > 0);
+      await button("Show sidebar").click();
+      const tucked = await paper.boundingBox();
+      const railBox = await page.locator(".mobile-margins").boundingBox();
+      const peek = tucked.x + tucked.width - railBox.x;
+      assert.ok(peek > 0 && peek < 16, JSON.stringify({ tucked, railBox }));
+      await page.setViewportSize({ width: 1180, height: 820 });
+      await button("Show sidebar").waitFor();
+      await button("Show sidebar").click();
+      assert.equal((await goTo.boundingBox()).width, 304);
+      assert.ok((await paper.boundingBox()).x > 304);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await goTo.waitFor({ state: "detached" });
       await browse.click();
       await button("New note").click();
       await page.locator(".rich-editor-surface:focus").waitFor();
@@ -1110,7 +1166,8 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       };
       await tapGlass(await glassId("house"));
       const compose = await glassId("square.and.pencil", true);
-      await tapGlass(await glassId("note"));
+      await button("New").click();
+      await button("Stickies").click();
       await glassId("plus", true);
       await tapGlass(compose);
       assert.ok(

@@ -180,7 +180,11 @@ function pull(page: HTMLElement, rail: HTMLElement) {
   }
   function begin(event: PointerEvent) {
     if (pointer) return end();
-    if (!rail.firstElementChild || page.querySelector("[data-table-focus]"))
+    if (
+      !rail.firstElementChild ||
+      page.querySelector("[data-table-focus]") ||
+      getComputedStyle(rail).getPropertyValue("--margins-visible")
+    )
       return;
     skipClick = false;
     const target = event.target as Element;

@@ -339,6 +339,32 @@
   left: auto;
   right: 8px;
 }
+/* Use the editor width, not the device: opening Home can tuck the notes away. */
+@container (min-width: 810px) {
+  .md-mobile
+    .md-body:not(:has(.md-outline:not([hidden]) nav, [data-table-focus]))
+    > .md-prose:has(> .mobile-margins) {
+    --margins-visible: 1;
+    padding-inline: max(var(--inset), clamp(181px, 21.5cqi, 223px));
+  }
+  .md-mobile
+    .md-body:not(:has(.md-outline:not([hidden]) nav, [data-table-focus]))
+    .mobile-margins {
+    .mobile-sticky-paper {
+      width: clamp(141px, 17cqi, 176px);
+      padding: 14px 12px;
+      font-size: clamp(15px, 1.8cqi, 18px);
+    }
+    [data-side="left"] {
+      left: 16px;
+      right: auto;
+    }
+    [data-side="right"] {
+      left: auto;
+      right: 16px;
+    }
+  }
+}
 .md-mobile .mobile-pulling * {
   cursor: grabbing;
   user-select: none;

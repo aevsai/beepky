@@ -54,13 +54,14 @@
 }
 .md-mobile
   .md-go-list
-  :is(.md-go-root, .md-go-locations-heading h3 button)
+  :is(.md-go-root, .md-go-locations-heading h3 button, .md-home-group summary)
   > svg {
   width: 15px;
   height: 15px;
   color: var(--muted-foreground);
   stroke-width: 2;
 }
+.md-home-group[open] > summary > svg,
 .md-go-location [aria-expanded="true"] > svg,
 .md-go-locations-heading [aria-expanded="true"] > svg {
   rotate: 90deg;

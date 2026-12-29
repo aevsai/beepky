@@ -26,9 +26,11 @@ import {
   FileSpreadsheet,
   FileText,
   Folder,
+  FolderOpen,
   FolderPlus,
   FolderSync,
   Note as NoteIcon,
+  PanelLeft,
   Table,
   History,
   SquarePen,
@@ -47,6 +49,7 @@ import {
   Ellipsis,
   GitCommitHorizontal,
   Save,
+  FileMinus,
   Share,
   X,
 } from "lucide-react";
@@ -145,6 +148,7 @@ type Page = {
   reload?: number;
   pinned?: boolean;
   placeholder?: boolean;
+  quiet?: boolean;
   autoName?: boolean;
   folder?: Target;
   notes?: Note[];
@@ -208,20 +212,36 @@ export function MobileEditor() {
   const [settings, setSettings] = useState(false);
   const [styling, setStyling] = useState<LocationRef>();
   const [search, setSearch] = useState<SearchMode>();
-  const [wide, setWide] = useState(
-    () => matchMedia("(min-width: 1000px)").matches,
-  );
-  const [home, setHome] = useState(wide);
-  const overview = home && !wide;
+  const [media] = useState(() => ({
+    large: matchMedia("(min-width: 1000px)"),
+    medium: matchMedia("(min-width: 900px) and (min-height: 540px)"),
+  }));
+  function layout() {
+    if (media.large.matches) return "large" as const;
+    if (media.medium.matches) return "medium" as const;
+  }
+  const [rail, setRail] = useState(layout);
+  const [overview, setOverview] = useState(false);
+  const home = rail ? workspace.mobileSidebar[rail] : overview;
+  function setHome(open: boolean) {
+    if (!rail) return setOverview(open);
+    preferences({
+      mobileSidebar: { ...workspace.mobileSidebar, [rail]: open },
+    });
+  }
   useEffect(() => {
-    const media = matchMedia("(min-width: 1000px)");
     const resize = () => {
-      setWide(media.matches);
-      setHome(media.matches);
+      setRail(layout());
+      setOverview(false);
+      setBrowsing(undefined);
     };
-    media.addEventListener("change", resize);
-    return () => media.removeEventListener("change", resize);
-  }, []);
+    for (const query of Object.values(media))
+      query.addEventListener("change", resize);
+    return () => {
+      for (const query of Object.values(media))
+        query.removeEventListener("change", resize);
+    };
+  }, [media]);
   const [browsing, setBrowsing] = useState<
     Target & { top?: number; fresh?: boolean }
   >();
@@ -306,11 +326,13 @@ export function MobileEditor() {
   const icloud = roots.find(
     (root) => root.id === workspace.cloudLocation && !root.branch,
   );
+  const cloudFolder = icloud && { root: reference(icloud), path: "" };
   const selectedFolder =
-    browsing ??
+    browsing ?? current.folder ?? (linked && parentFolder(linked)) ?? cloudFolder;
+  // The pencil and launch capture stay local until the first confirmed Save.
+  const saveFolder =
     current.folder ??
-    (linked && parentFolder(linked)) ??
-    (icloud && { root: reference(icloud), path: "" });
+    (!file && current.autoName && draft.trim() ? cloudFolder : undefined);
   const destinationFolder = selectedFolder?.root.branch
     ? undefined
     : selectedFolder;
@@ -677,7 +699,7 @@ export function MobileEditor() {
   function select(next: number, anchor?: string, returning = false) {
     if (busy || sharing.review || review) return;
     setSearch(undefined);
-    if (!wide) setHome(false);
+    setOverview(false);
     if (!returning && (browsing || next !== index)) rememberView();
     setBrowsing(undefined);
     if (next !== index) sharing.switched();
@@ -692,7 +714,7 @@ export function MobileEditor() {
       | "export"
       | "pdf"
       | "share"
-      | "close"
+      | "forget"
       | "add"
       | "icloud"
       | "github"
@@ -1036,7 +1058,7 @@ export function MobileEditor() {
           });
         return;
       }
-      if (action === "close") {
+      if (action === "forget") {
         if (writes.current.has(current.id)) return;
         if (
           (dirty || (current.autoName && draft.trim())) &&
@@ -1365,6 +1387,12 @@ export function MobileEditor() {
     void run({ action: "read", target });
   const connected = (item: Target) =>
     roots.some((root) => root.id === item.root.id);
+  // Leave the page in Recents, including pending writes and single-file grants.
+  function closePage() {
+    if (busy || sharing.review || review || capture) return;
+    openPages([{ ...blank, id: nextId.current++, quiet: true }]);
+    if (!home || !rail) openOverview();
+  }
   function newDraft(folder?: Target) {
     if (busy || sharing.review || review) return;
     openPages([
@@ -1412,6 +1440,7 @@ export function MobileEditor() {
       <button
         key={pageKey(target)}
         title={fullPath(target)}
+        aria-current={pageKey(target) === documentPath ? "page" : undefined}
         data-nav-item=""
         onClick={() => openTarget(target)}
       >
@@ -1475,7 +1504,9 @@ export function MobileEditor() {
             disclosure.setExpanded(label, expanded);
         }}
       >
-        <summary>{label}</summary>
+        <summary>
+          {label} <ChevronRight />
+        </summary>
         {pins || allRecent ? rows : rows.slice(0, 3)}
         {!pins && rows.length > 3 && (
           <button
@@ -1596,11 +1627,11 @@ export function MobileEditor() {
   }
   const refresh = () => setRevision((value) => value + 1);
   function save() {
-    if (!current.folder) return void saveFile(current);
+    if (!saveFolder) return void saveFile(current);
     setError("");
-    setCreating({ ...current.folder, csv: false });
+    setCreating({ ...saveFolder, csv: false });
   }
-  const canSaveInPlace = !!current.folder || (!!file && !github);
+  const canSaveInPlace = !!saveFolder || (!!file && !github);
   function bar(menuId: string) {
     const status =
       recoveryFailed || current.saveError || current.stale
@@ -1620,13 +1651,15 @@ export function MobileEditor() {
       <nav className="md-mobile-bar" aria-label="Document navigation">
         <button
           className="md-bubble"
-          data-glass={capture ? "house" : "chevron.left"}
-          aria-label="Home"
-          title="Home"
+          data-glass={
+            rail ? "sidebar.left" : capture ? "house" : "chevron.left"
+          }
+          aria-label={rail ? (home ? "Hide sidebar" : "Show sidebar") : "Home"}
+          aria-expanded={rail ? home : undefined}
           aria-keyshortcuts="Meta+L Meta+E"
           onClick={home ? closeOverview : openOverview}
         >
-          {capture ? <House /> : <ChevronLeft />}
+          {rail ? <PanelLeft /> : capture ? <House /> : <ChevronLeft />}
         </button>
         <div className="md-mobile-path" {...locationLook}>
           <button
@@ -1640,20 +1673,24 @@ export function MobileEditor() {
             onClick={openOverview}
           >
             <span>
-              <small>
-                {github && file
-                  ? label(file.root)
-                  : (parentName ?? "On this device")}
-              </small>
+              {!capture && (
+                <small>
+                  {github && file
+                    ? label(file.root)
+                    : (parentName ?? "On this device")}
+                </small>
+              )}
               {capture ? "New note" : name}
             </span>
           </button>
         </div>
-        {current.folder ? (
+        {saveFolder ? (
           <button
             className="md-bubble"
             data-glass="document.badge.plus"
-            aria-label="Create file in folder"
+            aria-label={
+              current.folder ? "Create file in folder" : "Save to iCloud Drive"
+            }
             onClick={save}
           >
             <Save />
@@ -1683,6 +1720,17 @@ export function MobileEditor() {
         >
           <Ellipsis />
         </button>
+        {!capture && (
+          <button
+            className="md-bubble"
+            data-glass="xmark"
+            aria-label="Close file"
+            aria-keyshortcuts="Meta+W"
+            onClick={closePage}
+          >
+            <X />
+          </button>
+        )}
       </nav>
     );
   }
@@ -1733,10 +1781,32 @@ export function MobileEditor() {
       </nav>
     );
   }
+  const newFileActions = (
+    <>
+      <button onClick={() => createHere(true)}>
+        <FileSpreadsheet /> New CSV
+      </button>
+      {destinationFolder && (
+        <button onClick={() => newDraft()}>
+          <FileText /> Note without a folder
+        </button>
+      )}
+      {!!destinations.length && (
+        <button
+          onClick={() => {
+            if (overview) closeOverview();
+            setDaily(true);
+          }}
+        >
+          <CalendarDays /> Daily file…
+        </button>
+      )}
+    </>
+  );
   const saveAsNew = (
     <button
       aria-keyshortcuts={
-        !file && !current.folder && icloud ? "Meta+S" : undefined
+        !file && !saveFolder && icloud ? "Meta+S" : undefined
       }
       onClick={() => {
         setError("");
@@ -1908,6 +1978,7 @@ export function MobileEditor() {
       {home && (
         <aside
           className="md-home"
+          data-rail={rail}
           aria-label="Home"
           inert={restoring}
           onKeyDown={(event) => {
@@ -1919,31 +1990,26 @@ export function MobileEditor() {
           }}
         >
           <header className="md-home-bar">
+            {overview && (
+              <button
+                className="md-bubble"
+                data-glass="chevron.left"
+                aria-label="Close navigation"
+                aria-keyshortcuts="Meta+E Meta+L"
+                onClick={closeOverview}
+              >
+                <ChevronLeft />
+              </button>
+            )}
             <button
-              className="md-home-logo"
-              aria-label="Close navigation"
-              aria-keyshortcuts="Meta+E Meta+L"
-              onClick={closeOverview}
-            >
-              <img src={appIcon} alt="" />
-            </button>
-            <h1>Home</h1>
-            <button
-              className="md-bubble"
+              className="md-bubble md-home-search"
               data-glass="magnifyingglass"
               aria-label="Search notes"
+              aria-haspopup="dialog"
               aria-keyshortcuts="Meta+P"
               onClick={() => setSearch("files")}
             >
-              <Search />
-            </button>
-            <button
-              className="md-bubble"
-              data-glass="note"
-              aria-label="Stickies"
-              onClick={() => setStickies({ all: true })}
-            >
-              <StickyNote />
+              <Search /> Search
             </button>
             <button
               className="md-bubble"
@@ -1976,6 +2042,7 @@ export function MobileEditor() {
               openPage={openTarget}
               newPage={newDraft}
               openFile={() => void run("open")}
+              connectCloud={() => void run("icloud")}
               pending={(root) => {
                 const changes = pages.filter(
                   (page) =>
@@ -2073,38 +2140,27 @@ export function MobileEditor() {
               </>
             )}
           </div>
-          <footer className="md-home-compose">
-            <OverviewMenu label="New" trigger={<Ellipsis />}>
-              <strong>
-                {destinationFolder
-                  ? `Create in ${destinationFolder.path ? fullPath(destinationFolder) : destinationFolder.root.path}`
-                  : "Choose where to save later"}
-              </strong>
-              <button onClick={() => createHere()}>
-                <SquarePen />
-                New note
-              </button>
-              <button onClick={() => createHere(true)}>
-                <FileSpreadsheet />
-                New CSV
-              </button>
-              {destinationFolder && (
-                <button onClick={() => newDraft()}>
-                  <FileText /> Note without a folder
+          <div className="md-home-compose">
+            {overview && (
+              <OverviewMenu
+                className="md-bubble"
+                label="New"
+                trigger={<Ellipsis />}
+              >
+                <strong>
+                  {destinationFolder
+                    ? `Create in ${destinationFolder.path ? fullPath(destinationFolder) : destinationFolder.root.path}`
+                    : "Choose where to save later"}
+                </strong>
+                <button onClick={() => createHere()}>
+                  <SquarePen /> New note
                 </button>
-              )}
-              {!!destinations.length && (
-                <button
-                  onClick={() => {
-                    closeOverview();
-                    setDaily(true);
-                  }}
-                >
-                  <CalendarDays />
-                  Daily file…
+                {newFileActions}
+                <button onClick={() => setStickies({ all: true })}>
+                  <StickyNote /> Stickies
                 </button>
-              )}
-            </OverviewMenu>
+              </OverviewMenu>
+            )}
             <button
               className="md-bubble md-primary"
               data-glass="square.and.pencil"
@@ -2118,7 +2174,7 @@ export function MobileEditor() {
             >
               <SquarePen />
             </button>
-          </footer>
+          </div>
         </aside>
       )}
       {search && (
@@ -2476,7 +2532,24 @@ export function MobileEditor() {
               </>
             }
             breadcrumbs={bar}
-            capture={capture && !working ? shortcuts : undefined}
+            quickActions={
+              capture && (
+                <>
+                  <button onClick={() => setSearch("files")}>
+                    <Search /> Search notes
+                  </button>
+                  <button onClick={() => setStickies({ all: true })}>
+                    <StickyNote /> Stickies
+                  </button>
+                  <button onClick={() => run("open")}>
+                    <FolderOpen /> Open file…
+                  </button>
+                </>
+              )
+            }
+            capture={
+              capture && !working && !current.quiet ? shortcuts : undefined
+            }
             searchAction={
               <>
                 {navigationActions}
@@ -2533,13 +2606,20 @@ export function MobileEditor() {
                   >
                     <SquarePen /> New note
                   </button>
-                  <button
-                    disabled={current.saving}
-                    aria-keyshortcuts="Meta+W"
-                    onClick={() => run("close")}
-                  >
-                    <X /> Close page
-                  </button>
+                  {rail && newFileActions}
+                  {!capture && (
+                    <>
+                      <button onClick={closePage}>
+                        <X /> Close page
+                      </button>
+                      <button
+                        disabled={current.saving}
+                        onClick={() => run("forget")}
+                      >
+                        <FileMinus /> Forget page…
+                      </button>
+                    </>
+                  )}
                 </>
               ),
             }}
@@ -2561,6 +2641,9 @@ export function MobileEditor() {
                     <History /> Version history…
                   </button>
                 )}
+                <button onClick={() => setStickies({ all: true })}>
+                  <StickyNote /> All stickies
+                </button>
                 <button onClick={() => run("share")}>
                   <Share /> Share a copy…
                 </button>

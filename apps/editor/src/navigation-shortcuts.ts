@@ -62,7 +62,7 @@ function navigationRows(workspace: HTMLElement) {
     )
       continue;
     // A sticky folder can cover earlier rows that are still inside the scrollport.
-    if (panel.closest(".md-locations")) {
+    if (panel.closest(".md-locations, .md-home")) {
       const hit = document.elementFromPoint?.(row.left + row.width / 2, center);
       if (hit && !button.contains(hit)) continue;
     }

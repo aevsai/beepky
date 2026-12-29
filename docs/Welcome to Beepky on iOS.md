@@ -43,9 +43,11 @@ Beepky highlights the code without running it.
 
 Beepky opens a blank note at launch. Start typing to keep a note on this device. The first line suggests a filename: `# Trip plans` becomes `Trip plans.md`. Before you type, you can resume your last note, search, start a checklist or jot down a sticky.
 
-Tap the top left button for **Home**. Find your notes in **Recents** or **Pinned**, or tap the yellow pencil for a new one. Tap **⋯** beside the pencil to start a CSV or open a daily file.
+Tap the top left button for **Home**. Find your notes in **Recents** or **Pinned**, or tap the yellow pencil for a new one. To start a CSV or open a daily file, tap **⋯** beside the pencil on full-screen Home. With a sidebar, use **⋯ → File** in the editor. On a blank note, tap **More actions…** first.
 
-Open **Stickies** on Home to search or edit private notes. Use **⋯ → Edit → Add sticky** to attach one to a page. While reading, pull the page sideways to peek at its margins. Let go to return to the text. Stickies stay on this device, outside your files and GitHub commits.
+On a wide screen, the top left button toggles the sidebar. Tap **×** or press **⌘W** to close the page without losing your draft. Pick it again in Recents or Pinned. To discard a draft instead, choose **⋯ → File → Forget page…**.
+
+Choose **⋯ → Stickies** on a blank note or **⋯ → File → All stickies** on an open page to search or edit private notes. Use **⋯ → Edit → Add sticky** to attach one to a page. On wide pages, stickies sit beside the text. If they’re tucked away, pull the page sideways to peek at them and release to recenter. Stickies stay on this device, outside your files and GitHub commits.
 
 ## 📂 Work with Files
 
@@ -56,7 +58,7 @@ Open **Stickies** on Home to search or edit private notes. Use **⋯ → Edit �
 
 If a save fails, retry or compare versions. On restart, edits that didn’t reach Files recover as separate copies. Recovery never updates an original or pushes to GitHub.
 
-To sync without Git, choose **Home → Add location → Beepky in iCloud…**. In Files, choose or create `iCloud Drive/Beepky`. Connect the same folder on each device.
+Tap **Connect iCloud Drive…** under **Locations**, or choose **Add location → Beepky in iCloud…** if you already have folders. In Files, choose or create `iCloud Drive/Beepky` on each device. This becomes the default for new notes. Confirm the filename on first Save. Later edits save to that file automatically. Existing notes stay where they are.
 
 ## 📖 Find your way around
 

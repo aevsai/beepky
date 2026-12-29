@@ -125,6 +125,8 @@ test("iOS starts with capture and makes the welcome note available from Home", a
     screen.getByText(/automatically after a pause/),
   ).toBeTruthy();
   await act(async () => fireEvent.click(screen.getByText("Close page")));
+  expect(overview().getByLabelText("Welcome to Beepky.md")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Close navigation"));
   expect(confirm).not.toHaveBeenCalled();
   expect(screen.getByRole("region", { name: "Untitled.md" })).toBeTruthy();
   view.unmount();
@@ -211,7 +213,13 @@ test("iOS opens a file without its folder, protects edits and reopens the saved 
   expect(invoke).not.toHaveBeenCalledWith("mobile_location", {
     request: expect.objectContaining({ action: "list" }),
   });
-  await act(async () => fireEvent.click(screen.getByText("Close page")));
+  fireEvent.click(screen.getByLabelText("Close file"));
+  expect(screen.getByRole("complementary", { name: "Home" })).toBeTruthy();
+  expect(invoke).not.toHaveBeenCalledWith("mobile_location", {
+    request: { action: "remove", id },
+  });
+  fireEvent.click(screen.getByLabelText(name));
+  await act(async () => fireEvent.click(screen.getByText("Forget page…")));
   expect(invoke).toHaveBeenLastCalledWith("mobile_location", {
     request: { action: "remove", id },
   });
@@ -359,7 +367,7 @@ test("iOS exports the edited copy and keeps a cancelled save dirty", async () =>
     content: "After",
   });
   vi.mocked(confirm).mockResolvedValue(false);
-  await act(async () => fireEvent.click(screen.getByText("Close page")));
+  await act(async () => fireEvent.click(screen.getByText("Forget page…")));
   expect(confirm).toHaveBeenCalledOnce();
   expect(screen.getByDisplayValue("After")).toBe(field);
   fireEvent.click(screen.getByLabelText("Next page"));
@@ -412,7 +420,7 @@ test("iOS opens incoming copies after dialogs, retains dirty pages and never sav
   expect(localStorage.workspace).not.toContain("Inbox.md");
 });
 
-test("mobile Command keys use the same search, overview, save and discard actions as touch", async () => {
+test("mobile Command keys use the same search, overview, save and close actions as touch", async () => {
   vi.stubGlobal("innerWidth", 390);
   vi.mocked(invoke).mockImplementation(async (cmd, args) => {
     if (cmd === "incoming_documents") return noIncoming;
@@ -485,10 +493,10 @@ test("mobile Command keys use the same search, overview, save and discard action
     name: "Unsaved via keyboard.md",
     content: "Unsaved via keyboard",
   });
-  vi.mocked(confirm).mockResolvedValue(false);
   await act(async () => key("w"));
-  expect(confirm).toHaveBeenCalledOnce();
-  expect(screen.getByDisplayValue("Unsaved via keyboard")).toBeTruthy();
+  expect(confirm).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText("Unsaved via keyboard.md"));
+  expect(await screen.findByText("Unsaved via keyboard")).toBeTruthy();
 });
 
 test("mobile keeps local notes through capture launches and forgets closed notes", async () => {
@@ -522,7 +530,7 @@ test("mobile keeps local notes through capture launches and forgets closed notes
   fireEvent.click(screen.getByLabelText("Next page"));
   await screen.findByText("Second recovery");
   vi.mocked(confirm).mockResolvedValueOnce(true);
-  await act(async () => fireEvent.click(screen.getByText("Close page")));
+  await act(async () => fireEvent.click(screen.getByText("Forget page…")));
   reopened.unmount();
   render(<MobileEditor />);
   expect(screen.queryByText(/Recovered draft/)).toBeNull();
@@ -563,7 +571,7 @@ test("mobile reopens linked files from their provider alongside open copies", as
   fireEvent.click(screen.getByLabelText("Previous page"));
   await screen.findByText("Imported text");
   expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
-  await act(async () => fireEvent.click(screen.getByText("Close page")));
+  await act(async () => fireEvent.click(screen.getByText("Forget page…")));
   reopened.unmount();
   expect(JSON.stringify(localStorage)).not.toContain("Imported text");
 });
@@ -1731,6 +1739,48 @@ test("mobile search stops stale scans and reports incomplete results instead of 
   expect(invoke).toHaveBeenCalledTimes(8);
 });
 
+test("iOS connects iCloud from empty Locations and links a pencil note only on confirmed Save", async () => {
+  const cloud = { id: "cloud", name: "Beepky" };
+  const create = vi.fn();
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_documents") return noIncoming;
+    if (cmd !== "mobile_location") return;
+    const { request } = args as { request: { action: string } };
+    if (request.action === "icloud") return { entries: [cloud], added: cloud.id };
+    if (request.action === "create") {
+      create(request);
+      return { version: "one" };
+    }
+    return { entries: [] };
+  });
+  render(<MobileEditor />);
+  const nav = overview();
+  const connect = await nav.findByText("Connect iCloud Drive…");
+  vi.mocked(confirm).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await act(async () => fireEvent.click(connect));
+  expect(invoke).not.toHaveBeenCalledWith("mobile_location", { request: { action: "icloud" } });
+  await act(async () => fireEvent.click(connect));
+  fireEvent.click(await nav.findByLabelText("Back to Locations"));
+  fireEvent.click(nav.getByLabelText("New note"));
+  fireEvent.click(screen.getByText("Source"));
+  fireEvent.change(screen.getByLabelText("Markdown source"), { target: { value: "# Lisbon" } });
+  fireEvent.click(screen.getByLabelText("Save to iCloud Drive"));
+  expect(screen.getByDisplayValue("Lisbon.md")).toBeTruthy();
+  expect(create).not.toHaveBeenCalled();
+  const dialog = within(screen.getByRole("dialog", { name: "New document" }));
+  fireEvent.click(dialog.getByText("Cancel"));
+  fireEvent.keyDown(window, { key: "s", metaKey: true });
+  await act(async () => fireEvent.click(screen.getByText("Create file")));
+  expect(create).toHaveBeenCalledWith({
+    action: "create",
+    id: cloud.id,
+    path: ["Lisbon.md"],
+    content: "# Lisbon",
+  });
+  expect(screen.queryByLabelText("Save to iCloud Drive")).toBeNull();
+  expect(overview().getAllByLabelText(/Lisbon\.md$/)).toHaveLength(1);
+});
+
 test("iOS remembers the approved iCloud folder for new files and linked copies", async () => {
   const local = { id: "local", name: "Beepky" };
   const cloud = { id: "cloud", name: "Beepky" };
@@ -1879,7 +1929,7 @@ test("the phone location bar browses, creates siblings, and returns to a draft w
       "Cancel",
     ),
   );
-  await act(async () => fireEvent.click(screen.getByText("Close page")));
+  await act(async () => fireEvent.click(screen.getByText("Forget page…")));
   fireEvent.click(overview().getByText("New CSV"));
   expect(screen.getByText("Notes / Plans")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Filename"), {

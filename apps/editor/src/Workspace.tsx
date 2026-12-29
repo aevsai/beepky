@@ -164,6 +164,7 @@ export const defaultWorkspace = {
   activeDocument: "",
   books: [] as Bookmark[],
   sidebar: false,
+  mobileSidebar: { medium: false, large: true },
   expanded: {} as Record<string, boolean>,
   sidebarOrder: {} as Record<string, string[]>,
   sidebarWidth: 272,

@@ -455,6 +455,7 @@ function DocumentSession({
   zen,
   toggleZen,
   compact = false,
+  quickActions,
   capture,
   view,
   position,
@@ -486,6 +487,7 @@ function DocumentSession({
   zen: boolean;
   toggleZen: () => void;
   compact?: boolean;
+  quickActions?: ReactNode;
   capture?: (checklist: () => void) => ReactNode;
   view?: React.RefObject<DocumentView>;
   position?: { key: string; top: number; save: (top: number) => void };
@@ -765,7 +767,9 @@ function DocumentSession({
   });
   const menuSearch = compact || actions?.narrow;
   const sections = ["File", "Edit", "View"] as const;
-  const [section, setSection] = useState<(typeof sections)[number]>("File");
+  const [section, setSection] = useState<(typeof sections)[number] | "Quick">(
+    "File",
+  );
   const group = (name: typeof section, items: ReactNode) =>
     compact ? <div hidden={section !== name}>{items}</div> : items;
   const outlineButton = canToggleOutline && (
@@ -889,16 +893,40 @@ function DocumentSession({
               popover="auto"
               aria-label="File actions menu"
               onBeforeToggle={(event) => {
-                if (event.newState !== "open") return;
+                if (event.newState !== "open") {
+                  if (section === "Quick") setSection("File");
+                  return;
+                }
                 if (compact) {
-                  setSection("File");
-                  event.currentTarget.scrollTop = 0;
+                  const menu = event.currentTarget;
+                  const anchor = menu.closest("header")
+                    ?.querySelector(".md-mobile-bar [popovertarget]")
+                    ?.getBoundingClientRect();
+                  if (anchor) {
+                    menu.style.setProperty("--anchor-bottom", `${anchor.bottom + 8}px`);
+                    menu.style.setProperty("--anchor-right", `${anchor.right}px`);
+                  }
+                  setSection(quickActions && !source && !zen ? "Quick" : "File");
+                  menu.scrollTop = 0;
                 }
                 setInTable(!!editor?.isActive("table"));
               }}
               onClick={(event) => event.currentTarget.hidePopover?.()}
             >
-              {compact && (
+              {section === "Quick" ? (
+                <div className="md-quick-actions">
+                  {quickActions}
+                  <button
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setSection("File");
+                      event.currentTarget.closest("[popover]")!.scrollTop = 0;
+                    }}
+                  >
+                    <Ellipsis /> More actions…
+                  </button>
+                </div>
+              ) : compact && (
                 <div
                   className="md-menu-sections"
                   role="group"
@@ -1061,7 +1089,7 @@ function DocumentSession({
                   {actions?.extra}
                 </>,
               )}
-              {actions && (
+              {actions && section !== "Quick" && (
                 <div className="md-menu-footer">
                   <hr />
                   <button
