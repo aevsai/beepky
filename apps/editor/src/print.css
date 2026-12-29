@@ -13,7 +13,7 @@
   .md-body[hidden],
   .md-body > :not(.md-prose),
   .md-prose > :not(.rich-editor, .md-heading-icon),
-  .md-page :is(.editor-mermaid-header, .editor-mermaid-expand-icon, .file-image button),
+  .md-page :is(.editor-mermaid-header, .editor-mermaid-expand-icon, .file-image button, .file-media-bar, .file-video :is(button, iframe, video)),
   .md-page .is-editor-empty::before {
     display: none !important;
   }

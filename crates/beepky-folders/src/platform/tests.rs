@@ -316,6 +316,20 @@ async fn loose_file_never_authorizes_its_parent_or_siblings() -> io::Result<()> 
         docs.join("images")
     );
     fs::write(docs.join("images/photo.PNG"), [0, 255, 1])?;
+    fs::write(docs.join("images/clip.MP4"), b"clip")?;
+    assert_eq!(
+        store
+            .read_image(folder.clone(), "images/clip.MP4".into())
+            .await?,
+        b"clip"
+    );
+    assert!(
+        store
+            .read_image(id.clone(), "images/clip.MP4".into())
+            .await
+            .is_err()
+    );
+    File::create(docs.join("large.webm"))?.set_len(100 * 1024 * 1024 + 1)?;
     fs::write(docs.join("images/notes.md"), "not an icon")?;
     let images = store.folder_images(folder.clone(), "images".into()).await?;
     assert_eq!(images["entries"].as_array().unwrap().len(), 1);
@@ -349,6 +363,7 @@ async fn loose_file_never_authorizes_its_parent_or_siblings() -> io::Result<()> 
         "link.png",
         "other.md",
         "large.jpg",
+        "large.webm",
     ] {
         assert!(
             store.read_image(folder.clone(), path.into()).await.is_err(),

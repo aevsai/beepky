@@ -44,6 +44,7 @@ import {
   editorHtmlToMarkdown,
   editorMarkdownToHtml,
 } from "./lib/editor-markdown";
+import { mediaEmbed } from "./lib/media-embed";
 
 export type RichEditorInstance = Editor;
 
@@ -160,8 +161,25 @@ export function RichEditor({
         if (!preserveSource || view.state.selection.$from.parent.type.spec.code)
           return false;
         const source = event.clipboardData?.getData("text/plain");
+        const raw = (
+          source || event.clipboardData?.getData("text/html")
+        )?.trimEnd();
+        const { schema, tr, selection } = view.state;
+        const paragraph = selection.$from.parent;
+        const standalone =
+          paragraph.type.name === "paragraph" &&
+          selection.$from.sameParent(selection.$to) &&
+          selection.to - selection.from === paragraph.content.size;
+        if (
+          raw &&
+          (standalone || /^ {0,3}<iframe\s/i.test(raw)) &&
+          mediaEmbed(raw)
+        ) {
+          const block = schema.node("fileHtmlBlock", { raw, html: raw });
+          view.dispatch(tr.replaceSelectionWith(block, false).scrollIntoView());
+          return true;
+        }
         if (!source) return false;
-        const { schema, tr } = view.state;
         const node = fencedScript(source.replace(/\r\n?/g, "\n"), schema);
         if (!node) return false;
         view.dispatch(tr.replaceSelectionWith(node, false).scrollIntoView());

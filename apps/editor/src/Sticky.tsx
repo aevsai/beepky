@@ -1,8 +1,11 @@
 import { useEffect, useId, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { find } from "linkifyjs";
+import { openNoteLink } from "./web-link";
 import {
   Ellipsis,
   ExternalLink,
+  Link2,
   PictureInPicture2,
   Pin,
   PinOff,
@@ -150,8 +153,42 @@ export function Paper({
   function update(change: Partial<Note>) {
     return storeNote({ ...note, ...change }, unsaved ? undefined : stored);
   }
+  // Plain-text stickies can split a URL across sheets. Scan the original text.
+  const links = find(noteText(note), "url", { defaultProtocol: "https" })
+    .filter(({ value }) => /^(?:https?:\/\/|www\.)/i.test(value))
+    .map(({ href, start }) => (
+      <button
+        key={start}
+        style={{ overflowWrap: "anywhere" }}
+        onClick={() => openNoteLink(href)}
+      >
+        Open {href}
+      </button>
+    ));
   const controls = desktop ? (
-    <header data-tauri-drag-region>{children}</header>
+    <header data-tauri-drag-region>
+      {links.length > 0 && (
+        <>
+          <button
+            aria-label="Note links"
+            title="Note links"
+            popoverTarget={menuId}
+          >
+            <Link2 />
+          </button>
+          <div
+            id={menuId}
+            popover="auto"
+            className="note-menu"
+            style={{ top: 40, right: 8, maxHeight: "calc(100dvh - 48px)" }}
+            onClick={(event) => event.currentTarget.hidePopover?.()}
+          >
+            {links}
+          </div>
+        </>
+      )}
+      {children}
+    </header>
   ) : (
     <div className="note-actions">
       {handle}
@@ -187,7 +224,11 @@ export function Paper({
           const menu = event.currentTarget;
           const rect = menu.previousElementSibling!.getBoundingClientRect();
           const height = handle ? 144 : 272;
-          menu.style.top = `${Math.max(6, Math.min(rect.bottom, window.innerHeight - height))}px`;
+          const top = Math.max(6, Math.min(rect.bottom, window.innerHeight - height));
+          menu.style.top = `${top}px`;
+          menu.style.maxHeight = links.length && !menu.closest(".md-mobile")
+            ? `calc(100dvh - ${top + 6}px)`
+            : "";
           menu.style.right = `${Math.max(6, Math.min(window.innerWidth - rect.right, window.innerWidth - 230))}px`;
         }}
         onClick={(event) => {
@@ -195,6 +236,7 @@ export function Paper({
             event.currentTarget.hidePopover?.();
         }}
       >
+        {links}
         {!handle && (
           <label>
             Font

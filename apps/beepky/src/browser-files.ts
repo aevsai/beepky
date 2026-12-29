@@ -1,4 +1,4 @@
-import { splitMarkdownFrontmatter } from "@beepky/ui/editor-markdown";
+import { splitMarkdownFrontmatter, videoType } from "@beepky/ui/editor-markdown";
 import { iconPrefixSize, readPageIcon } from "../../editor/src/Metadata";
 import { folderLibrary } from "../../editor/src/mobile-library";
 import type { LibrarySource } from "../../editor/src/Workspace";
@@ -151,6 +151,8 @@ export function browserLibrary(roots: BrowserRoot[]): LibrarySource {
         if (!response.ok) throw Error("Guide image unavailable");
         return response.arrayBuffer();
       }
+      // Keep video file-backed so seeking doesn't copy the entire file into JS.
+      if (videoType(path)) return snapshot(await lookup(root(id), path));
       if (!/\.(?:png|jpe?g|gif|webp|avif|svg)$/i.test(path)) throw Error("Unsupported image type");
       const image = await snapshot(await lookup(root(id), path));
       if (image.size > 10 * 1024 * 1024) throw Error("Image exceeds 10 MB.");

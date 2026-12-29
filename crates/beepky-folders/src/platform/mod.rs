@@ -968,27 +968,28 @@ impl FolderStore {
         self.entries(id, path, None, Listing::Images).await
     }
 
-    /// Image previews require a folder grant, never a loose document grant.
+    /// Media previews require a folder grant, never a loose document grant.
     pub async fn read_image(&self, id: String, path: String) -> io::Result<Vec<u8>> {
-        const MAX_IMAGE: u64 = 10 * 1024 * 1024;
         let store = self.clone();
         run(move || {
             let root = store.folder(&id, None)?;
             let (dir, name) = root.parent(&path)?;
-            if !matches!(
-                name.rsplit_once('.')
-                    .map(|(_, ext)| ext.to_ascii_lowercase())
-                    .as_deref(),
-                Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "svg")
-            ) {
-                return Err(io::Error::other("Unsupported image type"));
-            }
+            let (kind, mib) = match name
+                .rsplit_once('.')
+                .map(|(_, ext)| ext.to_ascii_lowercase())
+                .as_deref()
+            {
+                Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "svg") => ("Image", 10),
+                Some("mp4" | "mov" | "m4v" | "webm") => ("Video", 100),
+                _ => return Err(io::Error::other("Unsupported media type")),
+            };
+            let limit = mib * 1024 * 1024;
             let file = child(&dir.dir, name, false)?;
             let mut bytes = Vec::new();
-            if file.metadata()?.len() > MAX_IMAGE
-                || file.take(MAX_IMAGE + 1).read_to_end(&mut bytes)? as u64 > MAX_IMAGE
+            if file.metadata()?.len() > limit
+                || file.take(limit + 1).read_to_end(&mut bytes)? as u64 > limit
             {
-                return Err(io::Error::other("Image exceeds 10 MiB"));
+                return Err(io::Error::other(format!("{kind} exceeds {mib} MiB")));
             }
             Ok(bytes)
         })

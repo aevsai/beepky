@@ -1,6 +1,8 @@
 import { Marked, type MarkedExtension } from "marked";
 import TurndownService from "turndown";
 import { mapMarkdownProse, separateTableProse } from "./markdown-tables";
+import { mediaEmbed } from "./media-embed";
+export { videoType } from "./media-embed";
 
 // Keep the raw header out of Markdown parsing: a closing --- is also a Setext underline.
 // Only recognize unfenced post metadata when title is followed by another known field.
@@ -147,6 +149,22 @@ function embed(raw: string, html = raw, block = false) {
 
 const fileParser = new Marked(editorSyntax, {
   renderer: {
+    paragraph({ tokens }) {
+      // A soft line break needn't separate Markdown paragraphs. Only replace
+      // whole bare links, never Markdown link labels or URLs inside code.
+      if (!tokens.some((token) => token.type === "br")) return false;
+      const parts = tokens.map((token, index) => {
+        if (
+          token.type === "link" &&
+          (!index || tokens[index - 1]?.type === "br") &&
+          (index === tokens.length - 1 || tokens[index + 1]?.type === "br") &&
+          mediaEmbed(token.raw)
+        )
+          return embed(token.raw);
+        return this.parser.parseInline([token]);
+      });
+      return `<p>${parts.join("")}</p>\n`;
+    },
     image({ raw, href, text, title }) {
       return embed(
         raw,
@@ -253,6 +271,15 @@ export function fileMarkdownBlocks(
   }
   const hasDefinitions = Object.keys(tokens.links).length > 0;
   return tokens.flatMap((token) => {
+    if (
+      (token.type === "paragraph" || token.type === "html") &&
+      mediaEmbed(token.raw)
+    ) {
+      const text = token.raw.replace(/\n+$/, "");
+      return [
+        { raw: token.raw, literal: false, html: embed(text, text, true) },
+      ];
+    }
     const literal =
       token.type === "def" ||
       (token.type === "html" &&

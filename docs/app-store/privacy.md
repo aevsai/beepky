@@ -16,6 +16,10 @@ If you connect a repository, Beepky requests files, version history and related 
 
 Text search downloads documents in batches and matches your query on this device. Disconnecting a branch removes its local credentials, not private notes or unsaved recovery copies. Revoke the app authorization or a personal access token on GitHub separately. Disconnecting does not remove published content. See the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
+## Embedded content
+
+YouTube embeds load automatically as they approach the visible part of a note, even if you don’t press Play. This contacts beepky.app and YouTube’s privacy-enhanced player. Other embeds contact the named provider (Vimeo, Loom, Figma, Spotify, SoundCloud, Google Maps, CodePen or CodeSandbox) when you choose **Load**. Providers receive the requested content identifier or map query and network information such as your IP address, not the rest of the note. Their privacy policies apply. Code previews can run third-party code in a sandbox.
+
 ## Optional assistant access
 
 Starting a connection contacts Beepky’s relay, hosted by Cloudflare. After you approve access, the client can request the open draft, including its filename, unsaved edits and selected text. It cannot browse other pages or folders through that connection. Depending on your permission, it may suggest changes or edit the draft directly.

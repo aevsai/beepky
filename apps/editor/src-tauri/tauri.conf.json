@@ -29,7 +29,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'",
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; media-src blob:; frame-src https://www.youtube-nocookie.com/embed/ https://beepky.app/youtube/ https://player.vimeo.com/video/ https://www.loom.com/embed/ https://embed.figma.com https://open.spotify.com/embed/ https://w.soundcloud.com/player/ https://www.google.com/maps https://www.google.com/maps/embed https://codepen.io https://codesandbox.io/embed/ https://codesandbox.io/p/embed/; base-uri 'none'",
       "capabilities": [
         {
           "identifier": "editor",
@@ -46,6 +46,16 @@
             "updater:allow-check",
             "updater:allow-download",
             "updater:allow-install"
+          ]
+        },
+        {
+          "identifier": "web-links",
+          "windows": ["main", "sticky-*"],
+          "permissions": [
+            {
+              "identifier": "opener:allow-open-url",
+              "allow": [{ "url": "https://*" }, { "url": "http://*" }]
+            }
           ]
         },
         {

@@ -247,7 +247,7 @@ enum GitHub {
             var data = Data()
             for try await byte in bytes.prefix(limit) { data.append(byte) }
             if image {
-                guard data.count <= maxImageBytes else { throw LocationError("Image exceeds 10 MiB.") }
+                guard data.count <= maxImageBytes else { throw LocationError("Media exceeds 10 MiB.") }
                 return Reply(content: data.base64EncodedString())
             }
             return Reply(content: String(decoding: data, as: UTF8.self))

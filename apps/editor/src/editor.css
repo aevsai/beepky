@@ -2815,6 +2815,84 @@ body:has(.md-page) :is(.selection-menu, .table-menu) > div {
 .md-page div.file-embed {
   overflow-x: auto;
 }
+.md-page .file-media {
+  display: block;
+  margin-inline: auto;
+  font: var(--type-ui-size)/var(--type-ui-line) var(--font-body);
+  color: var(--muted-foreground);
+}
+.md-page .file-media-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding-block: 4px;
+}
+.md-page .file-media-bar > span {
+  margin-right: auto;
+}
+.md-page .file-media-bar button {
+  min-height: 28px;
+}
+@media (pointer: coarse) {
+  .md-page .file-media-bar button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+.md-page .file-media[data-code] {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.md-page .file-media[data-code] .file-media-bar {
+  padding-inline: 12px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.md-page .file-embed .file-media[data-code] textarea {
+  display: block;
+  margin: 0;
+  padding: 12px;
+  scroll-padding: 12px;
+  mask-image: none;
+  resize: vertical;
+  field-sizing: content;
+  max-height: 50dvh;
+  font-family: var(--font-mono);
+  background: transparent;
+}
+.md-page .file-embed .file-media textarea:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.md-page .file-media [role="status"] {
+  display: block;
+  padding: 8px 12px;
+}
+.md-page .file-video {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  text-align: center;
+  gap: 6px;
+  font: var(--type-ui-size)/var(--type-ui-line) var(--font-body);
+  color: var(--muted-foreground);
+}
+.md-page .file-video button {
+  height: auto;
+  padding: 16px;
+  white-space: normal;
+  color: var(--foreground);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+}
+.md-page .file-video :is(iframe, video) {
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  max-height: 100dvh;
+  border: 0;
+}
 .md-page .file-embed summary {
   display: list-item;
   padding: 0;

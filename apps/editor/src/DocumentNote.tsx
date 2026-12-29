@@ -10,6 +10,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
+import { openNoteLink } from "./web-link";
 
 // Only the two views of this tab know the channel name. No file paths or draft
 // contents go into window URLs, workspace preferences or the private inbox.
@@ -179,8 +180,10 @@ export function DocumentPaper({
             className="md-prose editor-document-scroll"
             onScroll={scrollFade}
             onClick={(event) => {
-              if ((event.target as Element).closest("a"))
-                event.preventDefault();
+              const link = (event.target as Element).closest("a");
+              if (!link || event.defaultPrevented) return;
+              event.preventDefault();
+              openNoteLink(link.getAttribute("href") ?? "");
             }}
           >
             <Suspense fallback={null}>

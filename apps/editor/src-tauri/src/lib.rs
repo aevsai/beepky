@@ -165,6 +165,11 @@ pub fn run() {
         .manage(Incoming::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
+        .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("locations")
                 .setup(|app, api| {
                     app.manage(api.register_ios_plugin(init_beepky_locations)?);

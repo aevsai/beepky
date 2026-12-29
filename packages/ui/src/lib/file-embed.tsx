@@ -1,5 +1,9 @@
 import { Node as Extension, InputRule, nodePasteRule } from "@tiptap/core";
 import { fileMarkdownToHtml } from "./editor-markdown";
+import { mediaEmbed, videoType } from "./media-embed";
+import { closeHistory } from "@tiptap/pm/history";
+import { Selection } from "@tiptap/pm/state";
+import { Play, Trash2 } from "lucide-react";
 import { flushSync } from "react-dom";
 import {
   NodeViewWrapper,
@@ -38,6 +42,14 @@ export async function prepareFileImages(page: HTMLElement) {
   );
 }
 
+function localFile(src: string) {
+  return !!src && !/^(?:[a-z][\w+.-]*:|[\\/])/i.test(src);
+}
+
+function localVideo(src: string) {
+  return localFile(src) && !!videoType(src.split(/[?#]/)[0]!);
+}
+
 function ImagePreview({
   src,
   alt,
@@ -61,9 +73,11 @@ function ImagePreview({
   const embedded = /^data:image\/(?:png|jpeg|gif|webp|avif|svg\+xml)[;,]/i.test(
     src,
   );
-  const local = !!src && !/^(?:[a-z][\w+.-]*:|[\\/])/i.test(src);
+  const local = localFile(src);
+  const video = localVideo(src);
+  const [requested, setRequested] = useState(false);
   useEffect(() => {
-    if (!local || !load) return;
+    if (!local || !load || (video && !requested)) return;
     const element = slot.current!;
     let active = true;
     let printing = false;
@@ -87,11 +101,12 @@ function ImagePreview({
       observer?.disconnect();
       return (pending ??= read());
     };
-    localImages.set(element, () => {
-      printing = true;
-      return start();
-    });
-    if (typeof IntersectionObserver !== "undefined") {
+    if (!video)
+      localImages.set(element, () => {
+        printing = true;
+        return start();
+      });
+    if (!video && typeof IntersectionObserver !== "undefined") {
       observer = new IntersectionObserver(
         (entries) => {
           if (entries.some((entry) => entry.isIntersecting)) void start();
@@ -106,13 +121,40 @@ function ImagePreview({
       observer?.disconnect();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [src, local, load]);
+  }, [src, local, load, video, requested]);
   const label = alt || (embedded ? "Image" : src.split("/").pop()) || "Image";
   const reason =
     error ||
     (local && !load
-      ? "Add this document’s folder as a location to see local images."
+      ? `Add this document’s folder as a location to see local ${video ? "videos" : "images"}.`
       : undefined);
+  if (video)
+    return (
+      <span ref={slot} className="file-video">
+        {reason ? (
+          <span role="status">{reason}</span>
+        ) : url ? (
+          <video
+            controls
+            playsInline
+            src={url}
+            aria-label={label}
+            onError={() =>
+              setError("Video unavailable or unsupported by this device.")
+            }
+          />
+        ) : (
+          <button
+            type="button"
+            disabled={requested}
+            onClick={() => setRequested(true)}
+          >
+            <Play /> {requested ? "Loading video…" : "Load local video"}
+          </button>
+        )}
+        <span>{label}</span>
+      </span>
+    );
   return (
     <span ref={slot} className="file-image" data-alt={label}>
       {reason ? (
@@ -155,6 +197,59 @@ function ImagePreview({
   );
 }
 
+function MediaPreview({
+  provider,
+  src,
+  href,
+  title,
+  width,
+  height,
+  link,
+}: NonNullable<ReturnType<typeof mediaEmbed>>) {
+  const [loaded, setLoaded] = useState(provider === "YouTube");
+  const video = ["YouTube", "Vimeo", "Loom"].includes(provider);
+  const audio = provider === "Spotify" || provider === "SoundCloud";
+  const code = provider === "CodePen" || provider === "CodeSandbox";
+  return (
+    <span className="file-video">
+      {loaded ? (
+        <iframe
+          src={src}
+          title={title}
+          width={width}
+          height={height}
+          style={
+            video
+              ? { aspectRatio: `${width} / ${height}`, minHeight: 200 }
+              : { height }
+          }
+          loading="lazy"
+          referrerPolicy="strict-origin-when-cross-origin"
+          sandbox="allow-scripts allow-same-origin allow-presentation"
+          allow={
+            video
+              ? "encrypted-media; picture-in-picture"
+              : audio
+                ? "encrypted-media"
+                : undefined
+          }
+          allowFullScreen={video || provider === "Figma"}
+        />
+      ) : (
+        <button type="button" onClick={() => setLoaded(true)}>
+          {video || audio ? <Play /> : null}
+          {video
+            ? `Load video from ${provider}`
+            : `Load ${provider}${code ? " (runs code)" : ""}`}
+        </button>
+      )}
+      <a href={link ?? href}>
+        {link ?? `${title} · ${video ? "Watch" : "Open"} on ${provider}`}
+      </a>
+    </span>
+  );
+}
+
 const tags = new Set(
   "a abbr article b blockquote br caption center code dd del details div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p picture pre s section small span strike strong sub summary sup table tbody td tfoot th thead time tr u ul".split(
     " ",
@@ -162,6 +257,13 @@ const tags = new Set(
 );
 
 function preview(html: string, raw: string) {
+  const media = mediaEmbed(raw);
+  if (media)
+    return {
+      content: <MediaPreview key={raw} {...media} />,
+      label: media.provider,
+      width: media.width,
+    };
   // Template contents are inert. Never adopt their nodes or spread attributes:
   // build only known elements, text, safe presentation and scoped links.
   const template = document.createElement("template");
@@ -179,7 +281,7 @@ function preview(html: string, raw: string) {
     if (tag === "img")
       return (
         <ImagePreview
-          key={key}
+          key={`${key}:${attr("src")}`}
           src={attr("src").trim()}
           alt={attr("alt")}
           title={title}
@@ -214,19 +316,130 @@ function preview(html: string, raw: string) {
     );
   }
   const children = Array.from(template.content.childNodes, render);
-  return children.some(Boolean) ? children : raw;
+  const first = template.content.firstElementChild;
+  const src =
+    first?.matches("img:only-child") && first.getAttribute("src")?.trim();
+  return {
+    content: children.some(Boolean) ? children : raw,
+    label: src && localVideo(src) ? "Local video" : undefined,
+    width: undefined,
+  };
 }
 
-function Preview({ node }: NodeViewProps) {
+function Preview({ node, editor, getPos, updateAttributes }: NodeViewProps) {
   const { raw, html } = node.attrs;
-  const content = useMemo(() => preview(html, raw), [html, raw]);
+  const { content, label, width } = useMemo(
+    () => preview(html, raw),
+    [html, raw],
+  );
+  const [original, setOriginal] = useState<typeof node.attrs>();
+  const editing = !!original;
+  function remove() {
+    const pos = getPos();
+    if (!editor.isEditable || pos === undefined) return;
+    const $pos = editor.state.doc.resolve(pos);
+    // Don't leave an empty paragraph after removing a standalone Markdown video.
+    const whole =
+      $pos.depth === 1 &&
+      $pos.parent.type.name === "paragraph" &&
+      $pos.parent.childCount === 1;
+    const from = whole ? $pos.before() : pos;
+    const to = whole ? $pos.after() : pos + node.nodeSize;
+    const tr = closeHistory(editor.state.tr).delete(from, to);
+    editor.view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(from))));
+    editor.view.focus();
+  }
+  function cancel() {
+    if (original && editor.isEditable && raw !== original.raw)
+      updateAttributes(original);
+    setOriginal(undefined);
+  }
   return (
     <NodeViewWrapper
       as={node.isInline ? "span" : "div"}
       className="file-embed"
       contentEditable={false}
     >
-      {content}
+      {label || editing ? (
+        <span
+          className="file-media"
+          data-code={editing || undefined}
+          style={{ maxWidth: editing ? undefined : width }}
+        >
+          <span className="file-media-bar">
+            {editing && <span>{label ?? "Embed"}</span>}
+            {editing && raw !== original.raw && (
+              <button type="button" onClick={cancel}>
+                Revert
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={editing && !label}
+              onClick={() => setOriginal(editing ? undefined : node.attrs)}
+            >
+              {editing ? "Show preview" : "Show code"}
+            </button>
+            {editor.isEditable && (
+              <button
+                type="button"
+                aria-label="Remove embed"
+                title="Remove embed"
+                onClick={remove}
+              >
+                <Trash2 aria-hidden="true" />
+              </button>
+            )}
+          </span>
+          {editing ? (
+            <>
+              <textarea
+                aria-label="Embed code"
+                aria-invalid={!label}
+                data-sensitive=""
+                autoFocus
+                rows={raw.trimStart().startsWith("<") ? 6 : 2}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                readOnly={!editor.isEditable}
+                value={raw}
+                onChange={(event) => {
+                  if (!editor.isEditable) return;
+                  const text = event.currentTarget.value;
+                  // Keep saves and undo in the document, even mid-edit. Only the
+                  // validated preview can mount a player, never this source text.
+                  if (text === original.raw) return updateAttributes(original);
+                  const attrs = text.startsWith("![") && imageAttrs(text);
+                  updateAttributes(attrs || { raw: text, html: text });
+                }}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return;
+                  if (event.key === "Escape") cancel();
+                  else if (
+                    event.key === "Enter" &&
+                    (event.metaKey || event.ctrlKey) &&
+                    label
+                  )
+                    setOriginal(undefined);
+                  else return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                }}
+              />
+              {!label && (
+                <span role="status">
+                  No preview. Enter a supported URL, iframe or local video.
+                </span>
+              )}
+            </>
+          ) : (
+            content
+          )}
+        </span>
+      ) : (
+        content
+      )}
     </NodeViewWrapper>
   );
 }
@@ -306,7 +519,7 @@ export const FileEmbed = Extension.create({
     ReactNodeViewRenderer(Preview, {
       stopEvent: ({ event }) =>
         event.target instanceof Element &&
-        !!event.target.closest("button,summary,a"),
+        !!event.target.closest("button,summary,a,video,textarea"),
     }),
 });
 export const FileHtmlBlock = FileEmbed.extend({

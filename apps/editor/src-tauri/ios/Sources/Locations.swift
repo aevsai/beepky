@@ -66,8 +66,8 @@ struct Request: Decodable {
         else { throw LocationError("Invalid document or folder.") }
         if action == .image {
             let ext = ((path.last ?? "") as NSString).pathExtension.lowercased()
-            guard ["png", "jpg", "jpeg", "gif", "webp", "avif", "svg"].contains(ext) else {
-                throw LocationError("Unsupported image type.")
+            guard ["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "mp4", "mov", "m4v", "webm"].contains(ext) else {
+                throw LocationError("Unsupported media type.")
             }
         } else if !listing && !(path.last.map(isDocument) ?? false) {
             throw LocationError("Choose a Markdown, MDX or CSV file.")
@@ -198,9 +198,9 @@ private func accessFolder(_ root: URL, path: [String], request: Request) throws 
             let size = try handle.seekToEnd()
             try handle.seek(toOffset: 0)
             if request.action == .image {
-                guard size <= maxImageBytes else { throw LocationError("Image exceeds 10 MiB.") }
+                guard size <= maxImageBytes else { throw LocationError("Media exceeds 10 MiB.") }
                 let data = try handle.read(upToCount: maxImageBytes + 1) ?? Data()
-                guard data.count == size else { throw LocationError("Image unavailable.") }
+                guard data.count == size else { throw LocationError("Media unavailable.") }
                 return Reply(content: data.base64EncodedString())
             }
             guard size <= maxBytes else { throw LocationError("This file exceeds 512 KB.") }

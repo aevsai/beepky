@@ -13,7 +13,8 @@ import {
   editorListConformanceFixtures,
   editorMarkdownConformanceFixture,
 } from "@beepky/ui/editor-markdown-conformance";
-import type { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { isTauri, type invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { resolveLink } from "./Workspace";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import { getVersion } from "@tauri-apps/api/app";
 import { check, type Update } from "@tauri-apps/plugin-updater";
@@ -47,7 +48,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: Parameters<typeof tauriInvoke>) =>
     args[0] === "focus_capture" ? Promise.resolve() :
       args[0] === "update_menu" ? updateMenu(args[1]) : invoke(...args),
-  isTauri: () => true,
+  isTauri: vi.fn(() => true),
   Channel: class {
     constructor(public onmessage: (message: unknown) => void) {}
   },
@@ -2748,6 +2749,279 @@ test("inline images and HTML render without activating file markup or changing t
   expect(change).toHaveBeenLastCalledWith("Now " + initial);
 });
 
+const lecture =
+  '<iframe width="560" height="315" style="width: 100%; max-width: 560px; height: auto; aspect-ratio: 16 / 9; border: 0;" src="https://www.youtube-nocookie.com/embed/Unzc731iCUY" title="How to Speak — Patrick Winston" loading="lazy" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe>';
+
+test("YouTube embeds load lazily without a click and leave the Markdown intact", async () => {
+  const change = vi.fn();
+  const source = [
+    "Notes",
+    lecture,
+    lecture.replace("youtube-nocookie.com", "youtube-nocookie.com.example.org"),
+    lecture.replace("/embed/", "/redirect/"),
+    `\`\`\`html\n${lecture}\n\`\`\``,
+  ].join("\n\n");
+  const follow = vi.fn();
+  render(
+    <DocumentEditor
+      name="Class.md"
+      value={source}
+      onChange={change}
+      onLink={follow}
+    />,
+  );
+  const frame = await screen.findByTitle<HTMLIFrameElement>(
+    "How to Speak — Patrick Winston",
+  );
+  expect(frame.getAttribute("loading")).toBe("lazy");
+  expect(screen.queryByText("Load video from YouTube")).toBeNull();
+  expect(document.querySelectorAll("iframe")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("link", { name: /Watch on YouTube/ }));
+  expect(follow).toHaveBeenCalledWith(
+    "https://www.youtube.com/watch?v=Unzc731iCUY",
+  );
+  expect(frame.src).toBe("https://www.youtube-nocookie.com/embed/Unzc731iCUY");
+  expect(frame.style.aspectRatio).toBe("560 / 315");
+  expect(frame.allowFullscreen).toBe(true);
+  expect(frame.getAttribute("allow")).toBe(
+    "encrypted-media; picture-in-picture",
+  );
+  expect(change).not.toHaveBeenCalled();
+  const { editor } = screen.getByLabelText("Document text") as HTMLElement & {
+    editor: import("@beepky/ui/rich-editor").RichEditorInstance;
+  };
+  act(() => {
+    editor.commands.insertContentAt(1, "My ");
+  });
+  expect(change).toHaveBeenLastCalledWith("My " + source);
+});
+
+test("Remove embed targets one player or local video and supports undo", async () => {
+  const change = vi.fn();
+  const video = "![Lecture](./videos/lecture.mp4)";
+  const value = `Before\n\n${lecture}\n\n${video}\n\nAfter`;
+  render(<DocumentEditor name="Media.md" value={value} onChange={change} />);
+  const surface = screen.getByLabelText("Document text") as HTMLElement & {
+    editor: import("@beepky/ui/rich-editor").RichEditorInstance;
+  };
+  surface.editor.view.setProps({ handleScrollToSelection: () => true });
+  const buttons = () =>
+    within(surface).getAllByRole("button", { name: "Remove embed" });
+  await waitFor(() => expect(buttons()).toHaveLength(2));
+  fireEvent.click(buttons()[0]);
+  expect(change).toHaveBeenLastCalledWith(`Before\n\n${video}\n\nAfter`);
+  expect(surface.querySelector("iframe")).toBeNull();
+  fireEvent.click(screen.getByText("Show code"));
+  fireEvent.click(buttons()[0]);
+  expect(change).toHaveBeenLastCalledWith("Before\n\nAfter");
+  act(() => {
+    surface.editor.commands.undo();
+  });
+  expect(change).toHaveBeenLastCalledWith(`Before\n\n${video}\n\nAfter`);
+  act(() => {
+    surface.editor.commands.undo();
+  });
+  expect(change).toHaveBeenLastCalledWith(value);
+});
+
+test.each([
+  [lecture, ""],
+  ["![Lecture](video.mp4)", ""],
+  ["A![Lecture](video.mp4)B", "AB"],
+])("removing media preserves surrounding text: %s", async (value, expected) => {
+  const change = vi.fn();
+  render(<DocumentEditor name="Media.md" value={value} onChange={change} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Remove embed" }));
+  expect(change).toHaveBeenLastCalledWith(expected);
+});
+
+test("Show code edits only the chosen embed and keeps unsupported frames inert", async () => {
+  const change = vi.fn();
+  const value = `# Class\n\n${lecture}\n\nAfter`;
+  render(<DocumentEditor name="Class.md" value={value} onChange={change} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Show code" }));
+  const code = screen.getByLabelText<HTMLTextAreaElement>("Embed code");
+  expect(code.value).toBe(lecture);
+  expect(document.activeElement).toBe(code);
+  expect(document.querySelector("iframe")).toBeNull();
+  expect(change).not.toHaveBeenCalled();
+  const edited = lecture.replace("Unzc731iCUY", "Unzc731iCUY?start=60");
+  const pos = lecture.indexOf('" title=');
+  code.setSelectionRange(pos, pos);
+  await userEvent.keyboard("?start=60");
+  expect(code.value).toBe(edited);
+  expect(document.activeElement).toBe(code);
+  expect(change).toHaveBeenLastCalledWith(value.replace(lecture, edited));
+  fireEvent.click(screen.getByText("Show preview"));
+  const frame = await screen.findByTitle<HTMLIFrameElement>(
+    "How to Speak — Patrick Winston",
+  );
+  expect(frame.src).toBe(
+    "https://www.youtube-nocookie.com/embed/Unzc731iCUY?start=60",
+  );
+  fireEvent.click(screen.getByText("Show code"));
+  const field = screen.getByLabelText<HTMLTextAreaElement>("Embed code");
+  expect(field.value).toBe(edited);
+  fireEvent.change(field, {
+    target: { value: '<iframe src="https://other.invalid/"></iframe>' },
+  });
+  expect(
+    screen
+      .getByRole("button", { name: "Show preview" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+  expect(document.querySelector("iframe")).toBeNull();
+  fireEvent.click(screen.getByText("Revert"));
+  expect(change).toHaveBeenLastCalledWith(value.replace(lecture, edited));
+  expect(screen.getByTitle("How to Speak — Patrick Winston")).toBeTruthy();
+});
+
+test("embed code switches providers and edits local video Markdown in place", async () => {
+  const change = vi.fn();
+  const url = "https://vimeo.com/123456";
+  const video = "![Lecture](./videos/lecture.mp4)";
+  render(
+    <DocumentEditor
+      name="Media.md"
+      value={`${url}\n\n${video}`}
+      onChange={change}
+    />,
+  );
+  await waitFor(() => expect(screen.getAllByText("Show code")).toHaveLength(2));
+  fireEvent.click(screen.getAllByText("Show code")[0]);
+  const field = screen.getByLabelText<HTMLTextAreaElement>("Embed code");
+  expect(field.value).toBe(url);
+  const next = "https://www.loom.com/share/demo";
+  fireEvent.change(field, { target: { value: next } });
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  expect(screen.getByText("Load video from Loom")).toBeTruthy();
+  fireEvent.click(screen.getAllByText("Show code")[1]);
+  const local = screen.getByLabelText<HTMLTextAreaElement>("Embed code");
+  expect(local.value).toBe(video);
+  const file = "![Second](./videos/second.mp4)";
+  fireEvent.change(local, { target: { value: file } });
+  fireEvent.click(screen.getByText("Show preview"));
+  expect(screen.getByText("Second")).toBeTruthy();
+  expect(change).toHaveBeenLastCalledWith(`${next}\n\n${file}`);
+});
+
+test("pasting a YouTube iframe rebuilds a restricted player, not the supplied HTML", async () => {
+  vi.stubGlobal("location", new URL("tauri://localhost/"));
+  const change = vi.fn();
+  render(<DocumentEditor name="Notes.md" value="" onChange={change} />);
+  const source =
+    '<iframe src="https://www.youtube.com/embed/Unzc731iCUY?start=12&autoplay=1" srcdoc="bad" onload="bad()" allow="camera" style="position:fixed"></iframe>';
+  fireEvent.paste(screen.getByLabelText("Document text"), {
+    clipboardData: {
+      getData: (type: string) => (type === "text/plain" ? source : ""),
+    },
+  });
+  const frame = await screen.findByTitle<HTMLIFrameElement>("YouTube video");
+  expect(frame.src).toBe("https://beepky.app/youtube/#Unzc731iCUY?start=12");
+  expect(frame.matches("[srcdoc],[onload],[allow*=camera]")).toBe(false);
+  expect(frame.style.position).toBe("");
+  expect(change).toHaveBeenLastCalledWith(source);
+});
+
+test("only YouTube loads automatically for supported media links and iframe snippets", async () => {
+  const cases = [
+    [
+      "https://youtu.be/Unzc731iCUY?t=20",
+      "https://www.youtube-nocookie.com/embed/Unzc731iCUY?start=20",
+    ],
+    ["https://vimeo.com/123456", "https://player.vimeo.com/video/123456?dnt=1"],
+    ["https://www.loom.com/share/demo", "https://www.loom.com/embed/demo"],
+    [
+      "https://www.figma.com/design/abc/Design?node-id=1-2",
+      "https://embed.figma.com/design/abc/Design?embed-host=share&node-id=1-2",
+    ],
+    [
+      "https://open.spotify.com/episode/demo?si=123",
+      "https://open.spotify.com/embed/episode/demo",
+    ],
+    [
+      "https://soundcloud.com/user/demo",
+      "https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Fuser%2Fdemo&auto_play=false",
+    ],
+    [
+      "https://www.google.com/maps/place/New+York",
+      "https://www.google.com/maps?q=New%20York&output=embed",
+    ],
+    ["https://codepen.io/user/pen/abc", "https://codepen.io/user/embed/abc"],
+    ["https://codesandbox.io/s/demo", "https://codesandbox.io/embed/demo"],
+  ];
+  const content = [
+    ...cases.flatMap(([url, player], i) => [
+      i === 1 ? `Before\n${url}\nAfter` : url,
+      `<iframe src="${player}" allow="camera"></iframe>`,
+    ]),
+    "See https://vimeo.com/123456 for more.",
+    "[Demo](https://www.loom.com/share/demo)",
+    "`https://www.loom.com/share/demo`",
+    "https://codepen.io.example.org/user/pen/abc",
+    "https://user@vimeo.com/123456",
+    '<iframe src="https://www.figma.com/embed?url=https://example.com/design/abc"></iframe>',
+    '<iframe src="https://w.soundcloud.com/player/?url=https://example.com/user/demo"></iframe>',
+  ].join("\n\n");
+  const change = vi.fn();
+  render(<DocumentEditor name="Media.md" value={content} onChange={change} />);
+  const surface = screen.getByLabelText("Document text");
+  await waitFor(() =>
+    expect(surface.querySelectorAll(".file-video")).toHaveLength(cases.length * 2),
+  );
+  const buttons = within(surface).getAllByRole("button", { name: /^Load / });
+  expect(Array.from(surface.querySelectorAll("iframe"), (frame) => frame.src))
+    .toEqual([cases[0][1], cases[0][1]]);
+  for (const button of buttons) fireEvent.click(button);
+  const frames = Array.from(surface.querySelectorAll("iframe"));
+  expect(frames.map((frame) => frame.src)).toEqual(
+    cases.flatMap(([, src]) => [src, src]),
+  );
+  expect(
+    frames.every(
+      (frame) =>
+        frame.hasAttribute("sandbox") &&
+        !frame.getAttribute("allow")?.includes("camera"),
+    ),
+  ).toBe(true);
+  expect(change).not.toHaveBeenCalled();
+});
+
+test("pasting a standalone media URL keeps the original text, including after reload", async () => {
+  const change = vi.fn();
+  const url = "https://vimeo.com/123456?share=copy";
+  const view = render(
+    <DocumentEditor name="Media.md" value="" onChange={change} />,
+  );
+  fireEvent.paste(screen.getByLabelText("Document text"), {
+    clipboardData: {
+      getData: (type: string) => (type === "text/plain" ? url : ""),
+    },
+  });
+  await screen.findByText("Load video from Vimeo");
+  expect(change).toHaveBeenLastCalledWith(url);
+  view.rerender(
+    <DocumentEditor name="Media.md" value={url} onChange={change} />,
+  );
+  fireEvent.click(screen.getByText("Source"));
+  expect(screen.getByDisplayValue(url)).toBeTruthy();
+  fireEvent.click(screen.getByText("Editor"));
+  await screen.findByText("Load video from Vimeo");
+  const surface = screen.getByLabelText("Document text") as HTMLElement & {
+    editor: import("@beepky/ui/rich-editor").RichEditorInstance;
+  };
+  act(() => {
+    surface.editor.commands.setContent("<p>See </p>");
+  });
+  fireEvent.paste(surface, {
+    clipboardData: {
+      getData: (type: string) => (type === "text/plain" ? url : ""),
+    },
+  });
+  expect(surface.textContent).toContain(url);
+  expect(screen.queryByText("Load video from Vimeo")).toBeNull();
+});
+
 test("focusing a document ending in HTML keeps the first click selection valid", async () => {
   const change = vi.fn();
   render(
@@ -2855,6 +3129,59 @@ test("images resolve only against an added location and release blob URLs on mod
   expect(frame().getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(frame());
   expect(frame().getAttribute("aria-pressed")).toBe("false");
+});
+
+test("local videos load on demand within a folder grant and release their blob on exit", async () => {
+  const revoke = vi.fn();
+  const create = vi.fn(() => "blob:video");
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL = create;
+      static revokeObjectURL = revoke;
+    },
+  );
+  const content =
+    "![Lecture](./videos/lecture.mp4)\n\n![Outside](../outside.mp4)";
+  const root = { id: "folder", path: "/project" };
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_files") return [{ root, path: "Class.md" }];
+    if (cmd === "open_folder") return root;
+    if (cmd === "read_image") return new ArrayBuffer(16);
+    if (cmd === "folder_files")
+      return (args as { read: boolean }).read
+        ? { content, version: "1" }
+        : { entries: [] };
+    throw Error(cmd);
+  });
+  render(<App />);
+  await screen.findAllByText(
+    /Add this document’s folder as a location to see local videos/,
+  );
+  addLocation();
+  await waitFor(() =>
+    expect(screen.getAllByText("Load local video")).toHaveLength(2),
+  );
+  const buttons = screen.getAllByText("Load local video");
+  expect(invoke).not.toHaveBeenCalledWith("read_image", expect.anything());
+  fireEvent.click(buttons[1]);
+  await screen.findByText(/outside the current location/);
+  expect(invoke).not.toHaveBeenCalledWith("read_image", expect.anything());
+  fireEvent.click(buttons[0]);
+  const video = await screen.findByLabelText<HTMLVideoElement>("Lecture");
+  expect(invoke).toHaveBeenCalledWith("read_image", {
+    id: "folder",
+    path: "videos/lecture.mp4",
+  });
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ type: "video/mp4" }),
+  );
+  expect(video.controls && video.playsInline).toBe(true);
+  fireEvent.click(screen.getByText("Source"));
+  expect(revoke).toHaveBeenCalledWith("blob:video");
+  expect(
+    screen.getByLabelText<HTMLTextAreaElement>("Markdown source").value,
+  ).toBe(content);
 });
 
 test("typing a colon after a footnote never replaces preceding prose", async () => {
@@ -3034,6 +3361,40 @@ function openDocument(
     }
   };
 }
+
+test.each(shells)("%s: web links open outside the note", async (platform) => {
+  const url = "https://www.youtube.com/watch?v=abc123&t=42#chapter";
+  openDocument(
+    platform,
+    "Video.md",
+    `[Watch](${url})\n\n${url}\n\n[Other](ftp://example.org/a)`,
+  );
+  const watch = await screen.findByRole("link", { name: "Watch" });
+  for (const link of [watch, screen.getByRole("link", { name: url })]) {
+    vi.mocked(invoke).mockResolvedValueOnce(undefined);
+    await act(async () => {
+      expect(fireEvent.click(link)).toBe(false);
+    });
+    expect(invoke).toHaveBeenLastCalledWith("plugin:opener|open_url", { url });
+  }
+  await act(async () => fireEvent.click(screen.getByText("Other")));
+  expect(
+    vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "plugin:opener|open_url"),
+  ).toHaveLength(2);
+  expect(screen.getByText("Watch")).toBe(watch);
+});
+
+test("browser notes open web links in an isolated tab", async () => {
+  const open = vi.fn();
+  vi.stubGlobal("open", open);
+  vi.mocked(isTauri).mockReturnValueOnce(false);
+  const url = "https://youtu.be/abc?t=20";
+  await resolveLink(url, undefined);
+  expect(open).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer");
+  await expect(resolveLink("file:///private.md", undefined)).rejects.toThrow();
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(invoke).not.toHaveBeenCalled();
+});
 
 test.each(shells)(
   "%s: PDF export keeps unsaved edits and leaves remote images opt-in",
@@ -3592,6 +3953,22 @@ test("margin notes track text edits, and extraction replaces the selection only 
   ).toBe("Zero One [[Other.md]]");
 });
 
+test("private stickies offer web links without changing the saved text", () => {
+  const id = crypto.randomUUID();
+  const url = "https://youtu.be/abc?t=30";
+  const text = `Watch (${url}).`;
+  localStorage.setItem(
+    `beepky.note.${id}`,
+    JSON.stringify({ id, scope: "Inbox", text, more: ["https://example.org/next"] }),
+  );
+  render(<FloatingNote label={`sticky-${id}`} />);
+  fireEvent.click(screen.getByLabelText("Note links"));
+  fireEvent.click(screen.getByText(`Open ${url}`));
+  expect(invoke).toHaveBeenCalledWith("plugin:opener|open_url", { url });
+  expect(screen.getByText("Open https://example.org/next")).toBeTruthy();
+  expect(screen.getByDisplayValue(text)).toBeTruthy();
+});
+
 test("new floating notes focus immediately and only save on edit", () => {
   const id = crypto.randomUUID();
   const label = `sticky-${id}`;
@@ -3876,7 +4253,7 @@ test("a floating document follows its own live draft across edits, tab switches 
 
 test("floating Markdown edits preserve frontmatter, formatting and the original file grant", async () => {
   const content =
-    "---\r\ntitle: 'Plan' # keep\r\n---\r\n\r\n# Original\r\n\r\n- **Check** [this](./page.md)\r\n";
+    "---\r\ntitle: 'Plan' # keep\r\n---\r\n\r\n# Original\r\n\r\n- **Check** [this](./page.md) [video](https://youtu.be/abc)\r\n";
   const save = openDocument("desktop", "plan.md", content);
   await screen.findByRole("heading", { name: "Original" });
   const surface = screen.getByLabelText("Document text") as HTMLElement & {
@@ -3891,6 +4268,11 @@ test("floating Markdown edits preserve frontmatter, formatting and the original 
   expect(field.textContent).not.toContain("Plan");
   expect(field.querySelector("li strong")?.textContent).toBe("Check");
   expect(field.querySelector("a")?.textContent).toBe("this");
+  vi.mocked(invoke).mockResolvedValueOnce(undefined);
+  fireEvent.click(paper.getByText("video"));
+  expect(invoke).toHaveBeenCalledWith("plugin:opener|open_url", {
+    url: "https://youtu.be/abc",
+  });
   act(() => {
     field.editor.commands.insertContentAt({ from: 1, to: 9 }, "Title");
   });

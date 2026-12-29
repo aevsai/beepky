@@ -17,6 +17,12 @@ Open several files at once with **File → Open Files…** (⌘O). Choose a file
 
    Local images resolve relative to the document inside an added location (PNG, JPEG, GIF, WebP, AVIF or SVG, up to 10 MiB each). If you opened a loose file, add the containing folder to view its images. Embedded image data works offline. HTTPS images show a **Load image** button with the destination host; opening a document doesn’t fetch them.
 
+   Paste a supported HTTPS link or iframe into an empty paragraph, or put it between blank lines in Source. Beepky recognizes YouTube, Vimeo, Loom, Figma, Spotify, SoundCloud, Google Maps (full URLs), CodePen and CodeSandbox. YouTube players load automatically near the viewport without starting playback. For other providers, choose **Load**. Follow the link below any preview to open it separately. Code previews can run third-party code inside their sandbox. Links in sentences stay links. Beepky keeps the original Markdown and ignores custom iframe scripts, styling, permissions and autoplay. Other iframe providers stay as source.
+
+   Choose **Show code** above a media preview to edit just its URL, iframe or local video Markdown. Edits update the draft as you type. Choose **Show preview** (⌘Enter or Ctrl+Enter) to return, or **Revert** (Escape) to undo edits since opening the code. Unsupported embeds stay in code view until corrected. Choose **Remove embed** (trash icon) to remove just that embed from the note. Undo with ⌘Z or Ctrl+Z. This never deletes the linked file.
+
+   For a local video, use `![Lecture](./videos/lecture.mp4)` inside a connected folder and choose **Load local video**. MP4, M4V, MOV and WebM playback depends on device codecs. Desktop previews are limited to 100 MiB, iOS to 10 MiB. The web editor uses the browser’s file directly. Videos are not included in PDF exports.
+
 ## Export to PDF
 
 Choose **File actions (⋯) → Export to PDF…**. On desktop and the web, choose **Save as PDF** in the print dialog (on Mac, **PDF → Save as PDF**; on Linux, **Print to File → PDF**). On iPhone and iPad, choose **Save to Files** or share the PDF.

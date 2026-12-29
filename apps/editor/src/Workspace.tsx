@@ -23,6 +23,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { useUpdater } from "./useUpdater";
 import type { useSidebarDrops } from "./file-drag";
 import { isCsv } from "@beepky/ui/csv";
+import { videoType } from "@beepky/ui/editor-markdown";
 import { SelectField } from "@beepky/ui/select";
 import {
   defaultWriting,
@@ -32,6 +33,7 @@ import {
   type Writing,
 } from "./Writing";
 import { useNotes } from "./Sticky";
+import { openWebLink } from "./web-link";
 import { defaultTheme, useTheme } from "./theme";
 import {
   Avatar,
@@ -1037,7 +1039,7 @@ export function documentLink(href: string, document?: string) {
     !/\.(md|markdown|mdx|csv)$/i.test(path)
   )
     throw Error(
-      "Only relative Markdown, MDX, CSV and heading links can be opened here.",
+      "Only web links, relative Markdown, MDX, CSV and heading links can be opened here.",
     );
   if (!document)
     throw Error(
@@ -1229,7 +1231,7 @@ export type LibrarySource = {
     wikiFrom?: string;
     signal?: AbortSignal;
   }) => Promise<Listing>;
-  image: (id: string, path: string) => Promise<ArrayBuffer>;
+  image: (id: string, path: string) => Promise<ArrayBuffer | Blob>;
   images: (id: string, path: string) => Promise<Listing>;
   list: (
     id: string,
@@ -1296,10 +1298,15 @@ export function useFileImages(file?: Target, source = desktopLibrary) {
         decodeURIComponent(src.split(/[?#]/)[0]),
       );
       const ext = path.split(".").pop()!.toLowerCase();
+      const video = videoType(path);
+      // An encoded suffix must not bypass the video's click-to-load control.
+      if (video && !videoType(src.split(/[?#]/)[0]))
+        throw Error("Use an unescaped video extension.");
       const type =
-        ext === "svg"
+        video ??
+        (ext === "svg"
           ? "image/svg+xml"
-          : `image/${ext === "jpg" ? "jpeg" : ext}`;
+          : `image/${ext === "jpg" ? "jpeg" : ext}`);
       return new Blob([await source.image(id, path)], { type });
     };
   }, [id, documentPath, source]);
@@ -1311,6 +1318,7 @@ export async function resolveLink(
   file?: Target,
   source = desktopLibrary,
 ) {
+  if (!wiki && (await openWebLink(href))) return {};
   const { anchor, path, target } = documentLink(href, file?.path);
   if (!file || !path || !target) return { anchor };
   let resolved = target;

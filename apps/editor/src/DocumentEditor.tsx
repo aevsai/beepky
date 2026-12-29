@@ -1202,8 +1202,11 @@ function DocumentSession({
                 }
               }}
               onClickCapture={(event) => {
-                if ((event.target as Element).closest(".file-image button"))
-                  return;
+                if (
+                  (event.target as Element).closest(
+                    ".file-image button, .file-media :is(button, textarea, video)",
+                  )
+                ) return;
                 const link = (event.target as Element).closest("a");
                 const href =
                   link?.dataset.mdTarget ?? link?.getAttribute("href");

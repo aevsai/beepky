@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="robots" content="noindex">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <title>YouTube video</title>
+    <style>body { margin: 0 } iframe { display: block; width: 100%; height: 100vh; border: 0 }</style>
+  </head>
+  <body>
+    <iframe title="YouTube video" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe>
+    <script>
+      // The WebView sends only the video ID and optional start time, never the note URL.
+      const video = location.hash.slice(1);
+      if (/^[\w-]{11}(?:\?start=\d{1,8})?$/.test(video)) {
+        document.querySelector('iframe').src = 'https://www.youtube-nocookie.com/embed/' + video;
+      }
+    </script>
+  </body>
+</html>

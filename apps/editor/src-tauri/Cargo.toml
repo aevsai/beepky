@@ -18,6 +18,8 @@ tauri-utils = { version = "2.9", features = ["build-2"] }
 beepky-folders.workspace = true
 tauri = { version = "2.11.5", features = [] }
 tauri-plugin-dialog = "=2.7.1"
+# 2.6+ requires a Tauri runtime that bypasses our patched Tao.
+tauri-plugin-opener = "~2.5.5"
 
 [target.'cfg(target_os = "ios")'.dependencies]
 serde.workspace = true
