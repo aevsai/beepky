@@ -3,6 +3,7 @@ import { ImagePlus, X } from "lucide-react";
 import { locationEmoji, locationLogo } from "@beepky/ui/location-icon";
 import { glyph, pageColors, pageIcons } from "./page-icons";
 import { setPageIcon } from "./Metadata";
+import type { Board } from "./canvas";
 
 export function PageIcon({ icon }: { icon: string }) {
   const badge = glyph(icon);
@@ -84,11 +85,13 @@ function IconInput({ icon, save, autoFocus, page = false }: Options) {
 
 export function PageIconDialog({
   value,
+  board,
   icon,
   apply,
   close,
 }: {
   value: string;
+  board?: Board;
   icon?: string;
   apply: (next: string) => void;
   close: () => void;
@@ -100,7 +103,7 @@ export function PageIconDialog({
   }, []);
   function save(next?: string) {
     try {
-      apply(setPageIcon(value, next));
+      apply(setPageIcon(value, next, board));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -121,8 +124,8 @@ export function PageIconDialog({
       <div className="md-preference-body">
         <IconOptions page icon={icon} save={save} />
         <p>
-          Saved in the file’s YAML frontmatter. Images are embedded as small
-          PNGs.
+          {board ? "Saved in the Canvas file." : "Saved in the file’s YAML frontmatter."}{" "}
+          Images are embedded as small PNGs.
         </p>
         {error && <p role="alert">{error}</p>}
       </div>

@@ -1,10 +1,12 @@
 import {
   type CSSProperties,
+  type Ref,
   memo,
   useContext,
   useEffect,
   useEffectEvent,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -20,6 +22,7 @@ import {
   isCanvas,
   reorder,
   route,
+  serializeCanvas,
   snapCard,
   type Stroke,
   type Board,
@@ -108,6 +111,7 @@ const initial = { x: 0, y: 0, scale: 1 };
 const id = () => crypto.randomUUID().replaceAll("-", "").slice(0, 16);
 
 export default function CanvasEditor({
+  commitRef,
   theme,
   codeBlock,
   board,
@@ -115,6 +119,7 @@ export default function CanvasEditor({
   onChange,
   onLink,
 }: {
+  commitRef: Ref<(next: string) => void>;
   theme?: { blueprint: boolean; toggle: () => void; sketch: boolean; toggleSketch: () => void };
   codeBlock: RichEditorProps["codeBlock"];
   board: Board;
@@ -301,6 +306,11 @@ export default function CanvasEditor({
     onChange(previous);
   }
   function save(changes: Partial<Board>, combine = false) {
+    commit(serializeCanvas(value, { ...board, ...changes }), combine);
+  }
+  // File actions (page icon) share the board's undo stack.
+  useImperativeHandle(commitRef, () => commit);
+  function commit(next: string, combine = false) {
     if (!combine) {
       past.push(value);
       // Bound snapshots for large local boards as well as many small edits.
@@ -308,14 +318,7 @@ export default function CanvasEditor({
       while (past.length > 1 && (past.length > 50 || size > 8_000_000)) size -= past.shift()!.length;
     }
     future.length = 0;
-    const indent = value.match(/\n([ \t]+)"/)?.[1];
-    const json = JSON.stringify({ ...board, ...changes }, null, indent);
-    const newline = value.includes("\r\n") ? "\r\n" : "\n";
-    onChange(
-      (value.startsWith("\uFEFF") ? "\uFEFF" : "") +
-        json.replaceAll("\n", newline) +
-        (value.endsWith("\n") ? newline : ""),
-    );
+    onChange(next);
   }
   function update(patch: Stroke & Partial<Pick<Card, "text" | "file" | "url" | "label">>, combine = false) {
     if (!selection.size && drawingTool) {

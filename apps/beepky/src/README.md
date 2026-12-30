@@ -2,7 +2,7 @@
 
 # Beepky
 
-Edit local Markdown and CSV files right here. Choose **File actions (⋯) → Open file** for a document or **+** beside **Locations** for a folder.
+Edit local Markdown, CSV and Canvas files right here. Choose **File actions (⋯) → Open file** for a document or **+** beside **Locations** for a folder.
 
 ## Browse a folder like a book
 
@@ -31,7 +31,7 @@ Try **Editorial** for essays, **Handwritten** for your journal or **Technical** 
 
 ## Features
 
-**Browser and desktop** · [Local folders](Features/local-folders.md) · [Book view](Features/book-view.md) · [Rich text](Features/rich-text.md) · [Writing styles](Features/writing-styles.md) · [Diagrams](Features/diagrams.md) · [CSV tables](Features/csv-tables.md)
+**Browser and desktop** · [Local folders](Features/local-folders.md) · [Book view](Features/book-view.md) · [Rich text](Features/rich-text.md) · [Writing styles](Features/writing-styles.md) · [Diagrams](Features/diagrams.md) · [Canvas](Features/canvas.canvas) · [CSV tables](Features/csv-tables.md)
 
 **Desktop only** · [Git history](Features/git-history.md) · [Floating notes](Features/floating-notes.md) · [MCP tools](Features/mcp-tools.md)
 

@@ -406,6 +406,16 @@ async fn loose_file_never_authorizes_its_parent_or_siblings() -> io::Result<()> 
             .await
             .is_err()
     );
+    let board = format!(
+        r#"{{"nodes":[],"extra":"{}","beepkyIcon":"place:teal"}}"#,
+        "x".repeat(33000)
+    );
+    fs::write(docs.join("Map.CANVAS"), &board)?;
+    let icon = store
+        .file_icon_header(folder.clone(), "Map.CANVAS".into())
+        .await?;
+    assert_eq!(icon.as_deref(), Some("place:teal"));
+    assert_eq!(document_preview("Map.CANVAS", board.as_bytes()).2, icon);
     store.disconnect_folder(folder).await?;
     assert!(store.root_path(&location).is_err());
     store

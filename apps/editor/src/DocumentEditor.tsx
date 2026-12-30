@@ -517,6 +517,8 @@ function DocumentSession({
   const canvas = isCanvas(name);
   const board = useMemo(() => canvas ? parseCanvas(value) : undefined, [canvas, value]);
   const invalidCanvas = canvas && !board;
+  const commitCanvas = useRef<((next: string) => void) | null>(null);
+  const canChangeIcon = !csv && !invalidCanvas && !review;
   const markdown = !csv && !canvas;
   const [grid, setGrid] = useState(() => (csv ? csvTable(value) : undefined));
   const [rich, setRich] = useState(() => richSource(!markdown || mdx ? "" : value));
@@ -594,8 +596,8 @@ function DocumentSession({
     (metadataButton.current ?? fileActionsButton.current)?.focus();
   }
   function applyMetadata(next: string) {
-    if (!mdx) setRich(richSource(next));
-    onChange(next);
+    if (markdown && !mdx) setRich(richSource(next));
+    (commitCanvas.current ?? onChange)(next);
     if (compact || inspector === "icon") setInspector(undefined);
   }
   const [inTable, setInTable] = useState(false);
@@ -779,7 +781,7 @@ function DocumentSession({
         actions.toggleFocus,
       ],
     metadata: markdown && (() => setInspector("metadata")),
-    "page-icon": markdown && (() => setInspector("icon")),
+    "page-icon": canChangeIcon && (() => setInspector("icon")),
     sticky: notes && [
       workspaceSticky ? "Add Workspace Sticky" : "Add Sticky",
       () => addSticky.current?.(),
@@ -855,7 +857,7 @@ function DocumentSession({
         }}
       >
         <header data-tauri-drag-region>
-          {!compact && source && pageIcon && !review && (
+          {!compact && (source || canvas) && pageIcon && canChangeIcon && (
             <button
               aria-label="Change page icon"
               aria-haspopup="dialog"
@@ -1019,7 +1021,7 @@ function DocumentSession({
                   {compact && writing && focus && (
                     <button onClick={actions?.exitFocus}>Exit focus</button>
                   )}
-                  {markdown && (
+                  {canChangeIcon && (
                     <button
                       aria-haspopup="dialog"
                       onClick={() => setInspector("icon")}
@@ -1221,6 +1223,7 @@ function DocumentSession({
             <Suspense fallback={<span role="status">Loading canvas…</span>}>
               <CanvasEditor
                 key={noteRevision}
+                commitRef={commitCanvas}
                 theme={canvasTheme}
                 codeBlock={scripts}
                 board={board}
@@ -1427,9 +1430,10 @@ function DocumentSession({
           apply={applyMetadata}
         />
       )}
-      {inspector === "icon" && (
+      {inspector === "icon" && canChangeIcon && (
         <PageIconDialog
           value={value}
+          board={board}
           icon={pageIcon}
           close={() => setInspector(undefined)}
           apply={applyMetadata}

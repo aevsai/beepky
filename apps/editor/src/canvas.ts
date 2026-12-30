@@ -49,7 +49,15 @@ export type Edge = Stroke & {
   beepkyLayer?: number;
   label?: string;
 };
-export type Board = { nodes: Card[]; edges: Edge[] };
+export type Board = { nodes: Card[]; edges: Edge[]; beepkyIcon?: string };
+
+export function serializeCanvas(value: string, board: Board) {
+  const indent = value.match(/\n([ \t]+)"/)?.[1];
+  const json = JSON.stringify(board, null, indent);
+  const newline = value.includes("\r\n") ? "\r\n" : "\n";
+  return (value.startsWith("\uFEFF") ? "\uFEFF" : "") +
+    json.replaceAll("\n", newline) + (value.endsWith("\n") ? newline : "");
+}
 
 function validStroke(s: Stroke) {
   return (

@@ -3478,6 +3478,11 @@ test.each(shells)("%s: Canvas edits preserve extension fields, links and layout"
   const stage = within(await screen.findByLabelText("Canvas"));
   expect(stage.getByText("Next")).toBeTruthy();
   expect(screen.queryByText("Metadata…")).toBeNull();
+  fireEvent.click(screen.getByText("Page icon…"));
+  fireEvent.click(screen.getByLabelText("purple"));
+  fireEvent.click(screen.getByLabelText("book"));
+  Object.assign(board, { beepkyIcon: "book:purple" });
+  expect(readPageIcon(serialize(), "Trip.CANVAS")).toBe("book:purple");
   fireEvent.click(stage.getByText("Start"));
   fireEvent.click(screen.getByLabelText("Edit", { selector: ".canvas-editor button" }));
   fireEvent.change(screen.getByLabelText("Card text"), { target: { value: "**Go**" } });
@@ -3507,6 +3512,8 @@ test("invalid Canvas stays editable as complete source until repaired", async ()
   const value = '{"nodes":[{"id":"partial"}]}';
   openDocument("desktop", "Board.canvas", value);
   const field = await screen.findByLabelText("Canvas source");
+  expect(screen.queryByText("Page icon…")).toBeNull();
+  expect(readPageIcon('{"beepkyIcon":"https://example.org/a.png"}', "Board.canvas")).toBeUndefined();
   expect(screen.getByDisplayValue(value)).toBe(field);
   fireEvent.click(screen.getByTitle("Return to editor"));
   expect(screen.queryByLabelText("Canvas")).toBeNull();

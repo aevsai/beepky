@@ -100,6 +100,8 @@ Add the vault folder as a location for file links and local image previews. File
 
 Until the first save, the first nonempty text card or text label supplies the filename. For example, `# Trip plan` on the first line suggests `Trip plan.canvas`. Editing a saved board never renames it. **Documentation view** uses that same first line as the display title, without Markdown heading markers. If there’s no text, it falls back to the filename.
 
+Choose **File actions → Page icon…** to give the board a colored icon, emoji or image. Beepky saves it in the Canvas file’s `beepkyIcon` field. **Reset icon** removes that field and restores the whiteboard icon.
+
 **Source** edits the complete JSON, including colors and arrow settings. Invalid or unsupported boards open in Source rather than a partial view. Canvas files aren’t shared through MCP.
 
 ## Markdown in Finder

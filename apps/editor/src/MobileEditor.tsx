@@ -343,7 +343,7 @@ export function MobileEditor() {
     : selectedFolder;
   const documentPath = linked && pageKey(linked);
   const documentKey = documentPath ?? `draft:${current.id}`;
-  const pageIcon = usePageIcon(isCsv(name) || isCanvas(name) ? "" : draft);
+  const pageIcon = usePageIcon(isCsv(name) ? "" : draft, name);
   const locationId = linked?.root.id ?? current.folder?.root.id;
   const writing = writingStyle(workspace, locationId, documentPath);
   const github = file?.root.branch;
@@ -1363,7 +1363,7 @@ export function MobileEditor() {
       page.file && !singleFile(page.file.root.id)
         ? targetOf(page.file)
         : undefined;
-    const custom = !isCsv(page.name) && !isCanvas(page.name) && readPageIcon(page.draft);
+    const custom = !isCsv(page.name) && readPageIcon(page.draft, page.name);
     return (
       <button
         key={page.id}

@@ -119,7 +119,8 @@ export function browserLibrary(roots: BrowserRoot[]): LibrarySource {
       async preview(id, path) {
         if (isCanvas(path)) {
           const file = await snapshot(await lookup(root(id), path));
-          return { title: canvasTitle(await read(file)) || null, modified: file.lastModified };
+          const text = await read(file);
+          return { title: canvasTitle(text) || null, icon: readPageIcon(text, path), modified: file.lastModified };
         }
         const { text, modified } = await prefix(id, path);
         const { body } = splitMarkdownFrontmatter(text);

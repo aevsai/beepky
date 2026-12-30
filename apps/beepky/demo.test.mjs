@@ -98,6 +98,7 @@ test('the welcome document is readable before JS and keeps its place when editin
       assert.equal(await page.locator('.md-page').evaluate(background), expected);
       assert.equal(await page.locator('html').evaluate(background), expected);
       assert.equal(await welcome.getByRole('link', { name: 'What is Git?' }).getAttribute('href'), '/editor/use-cases/what-is-git/');
+      assert.equal(await welcome.getByRole('link', { name: 'Canvas' }).getAttribute('href'), '/editor/features/canvas/');
       assert.equal(await page.locator('[contenteditable=true]').count(), 0);
       await welcome.evaluate(async el => { await document.fonts.ready; el.scrollTop = 135; });
       const before = await heading.boundingBox();
@@ -1076,7 +1077,7 @@ test('the feature guides and their relative links resolve in a local checkout', 
   }
 });
 
-test('the README links to nine editable feature guides with icons and a writing style comparison', async (t) => {
+test('the README links to editable feature guides and a live Canvas example', async (t) => {
   const server = await preview({ server: { host: '127.0.0.1', port: 0 } });
   t.after(() => server.stop());
   const browser = await chromium.launch();
@@ -1088,9 +1089,13 @@ test('the README links to nine editable feature guides with icons and a writing 
   const nav = page.getByRole('navigation', { name: 'Locations' });
   const prose = page.locator('.md-prose');
   await nav.getByRole('button', { name: 'Collapse Features' }).waitFor();
-  await nav.locator('.md-page-icon svg').nth(8).waitFor();
+  await nav.locator('.md-page-icon svg').nth(9).waitFor();
   const icons = await nav.locator('.md-page-icon svg').evaluateAll(images => images.map(image => image.innerHTML));
-  assert.equal(new Set(icons).size, 9);
+  assert.equal(new Set(icons).size, 10);
+  const board = page.locator('.canvas-stage');
+  await nav.getByRole('button', { name: 'Canvas', exact: true }).click();
+  await board.getByText('← All features').click();
+  await page.waitForURL(url + '#features');
   for (const title of [
     'Local folders', 'Book view', 'Rich text', 'Writing styles', 'Diagrams',
     'CSV tables', 'Git history', 'Floating notes', 'MCP tools',
@@ -1133,6 +1138,20 @@ test('the README links to nine editable feature guides with icons and a writing 
     await prose.getByText('← All features').click();
     await page.waitForURL(url + '#features');
   }
+  await prose.getByText('Canvas', { exact: true }).click();
+  await page.waitForURL(url + 'editor/features/canvas/');
+  await page.reload();
+  await board.getByText('Ferry').waitFor();
+  const icon = page.getByRole('button', { name: 'Change page icon' });
+  await icon.locator('.lucide-map-pin').waitFor();
+  await icon.click();
+  await page.getByRole('button', { name: 'Reset icon' }).click();
+  assert.equal(await icon.count(), 0);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await icon.locator('.lucide-map-pin').waitFor();
+  assert.equal(await board.getByRole('button', { name: 'Connection' }).count(), 4);
+  await board.getByText('Beach').dblclick();
+  assert.equal(await board.getByLabel('Card text').inputValue(), 'Beach');
 });
 
 test('page icons follow saved Markdown through the sidebar, pins, recent files and reloads', async (t) => {

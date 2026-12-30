@@ -1,9 +1,10 @@
 ---
 import Editor from '../../index.astro';
-import { features } from '../../../features';
 
 export function getStaticPaths() {
-  return features.map(({ slug }) => ({ params: { slug } }));
+  return Object.keys(import.meta.glob('../../../Features/*.{md,canvas}')).map(path => ({
+    params: { slug: path.split('/').pop()!.split('.')[0] },
+  }));
 }
 ---
 <Editor />

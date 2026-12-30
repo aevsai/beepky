@@ -495,7 +495,7 @@ export function App() {
       })),
     });
   }, [tabs, current, session]);
-  const pageIcon = usePageIcon(home || isCsv(name) || isCanvas(name) ? "" : draft);
+  const pageIcon = usePageIcon(home || isCsv(name) ? "" : draft, name);
   const shortcuts = useRef({ captureShortcut: false, floatingShortcut: false });
   useEffect(() => {
     if (!isTauri()) return;

@@ -262,7 +262,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
   if (position && session === firstSession && initial.draft === home && welcomeTop)
     position.top = welcomeTop;
   const id = file?.root.id;
-  const pageIcon = usePageIcon(isCsv(draft.name) || isCanvas(draft.name) ? "" : draft.text);
+  const pageIcon = usePageIcon(isCsv(draft.name) ? "" : draft.text, draft.name);
   const root = roots.find((item) => item.id === id);
   const stickies = useStickies(id, root?.handle ? id : undefined);
   const locationInfo = locations.find((item) => item.id === id);

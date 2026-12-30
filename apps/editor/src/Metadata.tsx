@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { locationEmoji } from "@beepky/ui/location-icon";
 import { glyph } from "./page-icons";
+import { isCanvas, serializeCanvas, type Board } from "./canvas";
 import { isMap, isScalar, parseDocument, stringify } from "yaml";
 import { FileSliders, Plus, Trash2, X } from "lucide-react";
 import { splitMarkdownFrontmatter } from "@beepky/ui/editor-markdown";
@@ -53,8 +54,10 @@ function parseIcon(yaml: string) {
   if (!yaml) return;
   const doc = parseDocument(yaml, { prettyErrors: false });
   if (doc.errors.length || !isMap(doc.contents)) return;
-  const value = doc.get(iconKey);
-  if (typeof value !== "string") return;
+  return validPageIcon(doc.get(iconKey));
+}
+export function validPageIcon(value: unknown) {
+  if (typeof value !== "string" || value.length > iconPrefixSize) return;
   if (
     glyph(value) ||
     /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(value)
@@ -67,15 +70,27 @@ function parseIcon(yaml: string) {
   )
     return value;
 }
-export function readPageIcon(value: string) {
-  return parseIcon(iconHeader(value));
+export function readPageIcon(value: string, name = "") {
+  if (!isCanvas(name)) return parseIcon(iconHeader(value));
+  if (!value.includes("beepkyIcon")) return;
+  try {
+    return validPageIcon(JSON.parse(value.replace(/^\uFEFF/, ""))?.beepkyIcon);
+  } catch {
+    return; // Incomplete JSON while editing Source.
+  }
 }
-export function usePageIcon(value: string) {
-  const header = iconHeader(value);
-  return useMemo(() => parseIcon(header), [header]);
+export function usePageIcon(value: string, name: string) {
+  const canvas = isCanvas(name);
+  const header = canvas ? value : iconHeader(value);
+  return useMemo(() => canvas ? readPageIcon(header, name) : parseIcon(header), [canvas, header, name]);
 }
 
-export function setPageIcon(value: string, icon?: string) {
+export function setPageIcon(value: string, icon?: string, board?: Board) {
+  if (board) {
+    if (icon !== undefined && !validPageIcon(icon))
+      throw Error("Choose an emoji, a built-in icon or a small image.");
+    return serializeCanvas(value, { ...board, beepkyIcon: icon });
+  }
   const { yaml, eol, apply } = metadata(value);
   const doc = parseDocument(yaml, { prettyErrors: false });
   const map = doc.contents;

@@ -18,7 +18,7 @@ import { LocationIcon, locationLogo } from "@beepky/ui/location-icon";
 import { IconOptions, PageIcon } from "./PageIcon";
 import { PaletteMenu } from "./PaletteMenu";
 import { DriveLogo } from "./DriveLogo";
-import { readPageIcon } from "./Metadata";
+import { readPageIcon, validPageIcon } from "./Metadata";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import type { useUpdater } from "./useUpdater";
@@ -1245,6 +1245,7 @@ export function documentLabel(path: string, title?: string | null) {
 
 export type PagePreview = {
   title: string | null;
+  icon?: string | null;
   date?: string | null;
   modified?: number;
 };
@@ -1445,6 +1446,7 @@ export const desktopLibrary: LibrarySource = {
       id,
       path,
     });
+    if (isCanvas(path)) return validPageIcon(prefix);
     return prefix ? readPageIcon(prefix) : undefined;
   },
   image: (id, path) => invoke<ArrayBuffer>("read_image", { id, path }),
@@ -1905,8 +1907,11 @@ export function FileIcon({
   const marker = useRef<HTMLElement>(null);
   const [stored, setStored] = useState<string>();
   useEffect(() => {
-    const load = source.pageIcon;
-    if (!load || csv || isCanvas(path) || active) return;
+    // Browser and mobile already cache the parsed Canvas preview for the title.
+    const load = isCanvas(path) && source.preview
+      ? async () => validPageIcon((await source.preview!(id, path)).icon)
+      : source.pageIcon;
+    if (!load || csv || active) return;
     let cancelled = false;
     const observer = whenVisible(marker.current?.parentElement ?? null, () => {
       void load(id, path)

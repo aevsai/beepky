@@ -616,7 +616,7 @@ impl Folder {
                     {
                         entry["modified"] = json!(age.as_millis());
                     }
-                    let (label, date) = document_preview(name, file);
+                    let (label, date, _) = document_preview(name, file);
                     title = label;
                     if let Some(date) = date {
                         entry["date"] = Value::String(date);
@@ -769,21 +769,38 @@ fn has_title(name: &str) -> bool {
     wiki_stem(&name).is_some() || name.ends_with(".canvas")
 }
 
-// A Canvas title may follow drawings, so parse the bounded document, not a JSON prefix.
-pub fn document_preview(name: &str, file: impl Read) -> (Option<String>, Option<String>) {
+// Canvas titles and icons may follow drawings, so parse the bounded document once.
+pub fn document_preview(
+    name: &str,
+    file: impl Read,
+) -> (Option<String>, Option<String>, Option<String>) {
     if !name.to_ascii_lowercase().ends_with(".canvas") {
-        return page_preview(file);
+        let (title, date) = page_preview(file);
+        return (title, date, None);
     }
-    (canvas_title(file), None)
+    let Some(board) = canvas_board(file) else {
+        return (None, None, None);
+    };
+    (canvas_title(&board), None, canvas_icon(&board))
 }
 
-fn canvas_title(file: impl Read) -> Option<String> {
+fn canvas_board(file: impl Read) -> Option<Value> {
     let mut body = String::new();
     file.take(MAX as u64 + 1).read_to_string(&mut body).ok()?;
     if body.len() > MAX {
         return None;
     }
-    let board: Value = serde_json::from_str(body.trim_start_matches('\u{feff}')).ok()?;
+    serde_json::from_str(body.trim_start_matches('\u{feff}')).ok()
+}
+
+fn canvas_icon(board: &Value) -> Option<String> {
+    board["beepkyIcon"]
+        .as_str()
+        .filter(|s| s.len() <= 32 * 1024)
+        .map(str::to_owned)
+}
+
+fn canvas_title(board: &Value) -> Option<String> {
     let text = board["nodes"].as_array()?.iter().find_map(|node| {
         if node["type"] != "text"
             || !(node["beepkyShape"].is_null() || node["beepkyShape"] == "text")
@@ -1047,7 +1064,11 @@ impl FolderStore {
         run(move || {
             let root = store.folder(&id, Some(&path))?;
             let (dir, name) = root.parent(&path)?;
-            let text = page_prefix(child(&dir.dir, name, false)?)?;
+            let file = child(&dir.dir, name, false)?;
+            if name.to_ascii_lowercase().ends_with(".canvas") {
+                return Ok(canvas_board(file).as_ref().and_then(canvas_icon));
+            }
+            let text = page_prefix(file)?;
             let Some((opening, body)) = text.split_once('\n') else {
                 return Ok(None);
             };

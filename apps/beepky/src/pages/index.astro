@@ -1,6 +1,7 @@
 ---
 import { parseFrontmatter } from 'astro/markdown';
 import { features } from '../features';
+import canvas from '../Features/canvas.canvas?raw';
 import { guidePath } from '../guide-path';
 import { compiledContent } from '../README.md';
 import type { Guides } from '../web-navigation';
@@ -11,7 +12,7 @@ import '../web.css';
 
 // Only render the bundled README here, never a shared or local document.
 const welcome = Astro.url.pathname === '/' && (await compiledContent())
-  .replace(/href="((?:Features|Use%20cases)\/[\w-]+\.md)"/g, (_, path) => `href="${guidePath(decodeURIComponent(path))}"`)
+  .replace(/href="((?:Features|Use%20cases)\/[\w-]+\.(?:md|canvas))"/g, (_, path) => `href="${guidePath(decodeURIComponent(path))}"`)
   .replace(/<img [^>]+>/, '<div><span class="file-image">$&</span></div>');
 
 // Load Markdown without importing the marketing layout and its global styles.
@@ -26,8 +27,9 @@ for (const { slug, icon, content } of features) {
   const body = content.replaceAll('../pages/use-cases/', '../Use%20cases/').replaceAll('../../public/', '');
   guides[`Features/${slug}.md`] = `---\nbeepky-icon: "${icon}"\n---\n\n${body.trim()}\n`;
 }
+guides['Features/canvas.canvas'] = canvas;
 ---
-<Site description="Browse local folders by page title, search notes and edit Markdown and CSV files in Beepky. The desktop app adds Git history and support for Claude, Codex and Pi.">
+<Site description="Browse local folders by page title, search notes and edit Markdown, CSV and Canvas files in Beepky. The desktop app adds Git history and support for Claude, Codex and Pi.">
   <script slot="theme" is:inline>
     // Match useWorkspace before the browser paints the static document.
     {
