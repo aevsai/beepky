@@ -1,0 +1,715 @@
+.md-page:has(.canvas-editor) {
+  isolation: isolate;
+}
+.md-page:has(.canvas-editor) > header {
+  z-index: 1;
+  background: transparent;
+}
+.canvas-editor {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  isolation: isolate;
+  font-size: 13px;
+  color: var(--foreground);
+}
+.canvas-stage {
+  position: absolute;
+  /* Pan a single surface under the title bar without moving the toolbars. */
+  inset: calc(-1 * var(--bar-height, var(--titlebar-height))) 0 0;
+  overflow: clip;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: crosshair;
+  background-color: var(--background);
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: var(--canvas-step) var(--canvas-step);
+}
+[data-typeface="Source Serif 4"] .canvas-stage {
+  background-image: none;
+}
+[data-typeface="Geist Mono"] .canvas-stage {
+  --rule: color-mix(in srgb, var(--border) 55%, transparent) 1px, transparent 1px;
+  background-image: linear-gradient(var(--rule)), linear-gradient(90deg, var(--rule));
+}
+.canvas-editor[data-blueprint],
+.md-page:has(.canvas-editor[data-blueprint]) > header,
+.md-workspace:has(.canvas-editor[data-blueprint]):not(:has(.md-locations)) > .md-tools {
+  color-scheme: dark;
+  color: var(--foreground);
+  --background: #104580;
+  --foreground: #f3fbff;
+  --blueprint-line: 194 229 255;
+  --muted-foreground: rgb(var(--blueprint-line));
+  --ring: var(--muted-foreground);
+  --border: rgb(var(--blueprint-line) / 45%);
+  --hover: rgb(var(--blueprint-line) / 12%);
+  --surface-1: color-mix(in srgb, var(--background) 94%, white);
+  --surface-2: color-mix(in srgb, var(--background) 88%, white);
+  --muted: var(--surface-2);
+  --text-tertiary: var(--muted-foreground);
+  .dark & {
+    --background: #000;
+    --foreground: #fafafa;
+    --blueprint-line: 204 204 204;
+  }
+}
+.md-page:has(.canvas-editor[data-blueprint]) > header :is(.md-path, strong, .md-mobile-name) {
+  font-family: var(--writing-font);
+}
+[data-accent="Auto"] .canvas-editor[data-blueprint] {
+  --link-accent: var(--muted-foreground);
+}
+.canvas-editor[data-blueprint] .canvas-stage {
+  --major-step: calc(5 * var(--canvas-step));
+  --minor: rgb(var(--blueprint-line) / 5%) 1px, transparent 1px;
+  --major: rgb(var(--blueprint-line) / 6%) 1px, transparent 1px;
+  background-image:
+    linear-gradient(var(--major)), linear-gradient(90deg, var(--major)), linear-gradient(var(--minor)),
+    linear-gradient(90deg, var(--minor));
+  background-size:
+    var(--major-step) var(--major-step),
+    var(--major-step) var(--major-step),
+    var(--canvas-step) var(--canvas-step),
+    var(--canvas-step) var(--canvas-step);
+}
+.canvas-plane {
+  position: absolute;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+.canvas-card {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  padding: 0.85em;
+  border: 1px solid var(--card-color, var(--border));
+  border-radius: 12px;
+  --card-paper: color-mix(in srgb, var(--card-color, var(--surface-1)) 12%, var(--surface-1));
+  background: var(--card-paper);
+  box-shadow:
+    0 1px 2px #0001,
+    0 4px 12px #0001;
+}
+[data-typeface="Source Serif 4"] .canvas-card {
+  border-radius: 4px;
+  padding: 1em;
+}
+[data-typeface="Shantell Sans"] .canvas-card {
+  border-radius: 15px 9px 18px 7px / 8px 17px 9px 14px;
+  border-width: 2px;
+}
+[data-typeface="Geist Mono"] .canvas-card {
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0.65em;
+}
+.canvas-card[data-type="group"] {
+  border-style: dashed;
+  border-color: var(--card-color, color-mix(in srgb, var(--foreground) 36%, transparent));
+  background: color-mix(in srgb, var(--card-color, var(--muted-foreground)) 8%, transparent);
+  box-shadow: none;
+}
+.canvas-editor .canvas-card[data-sketch] {
+  border-color: transparent;
+  border-radius: 12px;
+  box-shadow: none;
+  --ink: color-mix(in srgb, var(--foreground) 78%, transparent);
+}
+.canvas-editor .canvas-card[data-sketch][data-type="group"] {
+  --ink: color-mix(in srgb, var(--foreground) 55%, transparent);
+}
+.canvas-editor .canvas-ink,
+.canvas-editor .canvas-shape,
+.canvas-editor .canvas-stroke {
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--card-color, var(--ink));
+  stroke-width: var(--stroke-width, 1.5);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.canvas-ink [data-hatch] {
+  stroke: color-mix(in srgb, var(--card-color, var(--foreground)) 70%, var(--foreground));
+  opacity: 0.13;
+}
+.canvas-card[data-preview],
+.canvas-card[data-preview] * {
+  pointer-events: none !important;
+}
+.canvas-editor [data-erasing] {
+  opacity: 0.22;
+}
+.canvas-editor
+  .canvas-card:is([data-shape="text"], [data-shape="diamond"], [data-shape="ellipse"], :has(.canvas-stroke)) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.canvas-editor .canvas-card[data-shape="text"] {
+  color: var(--card-color, var(--foreground));
+  padding: 2px;
+  border: none;
+  border-radius: 2px;
+}
+.md-app .canvas-editor .canvas-card[data-shape="text"]
+  :is(.canvas-inline, .canvas-measure, .canvas-caption > span, .rich-editor-surface, h1, h2, h3, h4, h5, h6) {
+  font-family: var(--writing-font, var(--font-body));
+}
+/* A wider writing font can outgrow the saved bounds. Reflow without modifying the file. */
+.canvas-card[data-shape="text"][data-auto]:not(:has(.canvas-inline)) {
+  min-width: max-content;
+  min-height: max-content;
+}
+.canvas-card[data-shape="text"][data-auto] .canvas-caption:not(:has(.canvas-inline)) {
+  max-width: 42ch;
+  overflow: visible;
+}
+.canvas-measure {
+  position: absolute;
+  visibility: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  width: max-content;
+  max-width: 42ch;
+  padding: inherit;
+  border: inherit;
+}
+.canvas-editor .canvas-card:has(.canvas-stroke) {
+  padding: 0;
+  border: none;
+  pointer-events: none;
+}
+.canvas-editor .canvas-stroke {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  stroke: var(--card-color, var(--foreground));
+  stroke-width: var(--stroke-width, 2.5);
+  pointer-events: stroke;
+}
+.canvas-stroke ~ .canvas-resize {
+  pointer-events: auto;
+}
+.canvas-editor .canvas-shape {
+  fill: var(--card-paper);
+  stroke: var(--card-color, var(--foreground));
+}
+.canvas-card[data-sketch] .canvas-shape {
+  stroke: none;
+}
+.canvas-card:is([data-shape="ellipse"], [data-shape="diamond"], [data-shape="rectangle"]) {
+  justify-content: center;
+  text-align: center;
+}
+.canvas-card[data-shape="diamond"] .canvas-caption {
+  margin-inline: 16%;
+}
+.canvas-card[data-shape="ellipse"] .canvas-caption {
+  margin-inline: 8%;
+}
+.canvas-card[data-shape] .canvas-caption > span {
+  width: 100%;
+}
+.canvas-editor .canvas-card[data-shape="note"] {
+  --paper: var(--card-color, #ffea62);
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+}
+.canvas-card > .sticky-sheet {
+  height: 100%;
+  --foreground: currentColor;
+  --muted-foreground: color-mix(in srgb, currentColor 65%, transparent);
+}
+.canvas-card > .sticky-sheet .canvas-inline {
+  caret-color: currentColor;
+}
+.canvas-image ~ .canvas-ink [data-hatch] {
+  display: none;
+}
+.canvas-card .canvas-ink path:last-child,
+.canvas-card .canvas-shape path {
+  stroke-dasharray: var(--stroke-dash);
+}
+.canvas-image {
+  flex: 1;
+  min-height: 0;
+  background-position: center;
+}
+.canvas-card[data-type="group"] .canvas-image {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.canvas-caption {
+  position: relative;
+  display: flex;
+  gap: 0.45em;
+  align-items: baseline;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.canvas-caption > svg {
+  color: var(--card-color, var(--muted-foreground));
+  align-self: flex-start;
+  margin-top: calc(0.5lh - 7px);
+}
+.canvas-caption:has(> .rich-editor) {
+  overflow: auto;
+  scrollbar-width: thin;
+  white-space: normal;
+  min-width: 0;
+}
+.canvas-card .rich-editor {
+  min-width: 0;
+}
+.canvas-card[data-auto] .rich-editor {
+  flex: none;
+  width: max-content;
+  max-width: 42ch;
+}
+.md-page .canvas-editor .canvas-card .rich-editor-surface {
+  --foreground: currentColor;
+  min-height: 0;
+  font: inherit;
+  color: inherit;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.canvas-card .rich-editor-surface > p:last-child:has(> br.ProseMirror-trailingBreak:only-child) {
+  display: none;
+}
+.canvas-card[data-type="file"] .canvas-caption {
+  font-weight: 600;
+}
+.canvas-image ~ .canvas-caption {
+  font-size: 0.875em;
+}
+[data-accent] .canvas-card[data-type="link"] .canvas-caption span {
+  text-decoration: underline 2px var(--card-color, var(--link-accent));
+  text-underline-offset: 3px;
+}
+.canvas-card[data-type="group"] .canvas-caption {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: 0;
+  max-width: 100%;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.canvas-card[data-type="group"] .canvas-caption span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.canvas-card:is([aria-pressed="true"], :focus-visible) {
+  outline: 2px solid var(--link-accent, var(--foreground));
+  outline-offset: 3px;
+}
+.canvas-card[data-snap] {
+  outline: 3px solid var(--link-accent, var(--foreground));
+  outline-offset: 4px;
+}
+.canvas-binding {
+  fill: none;
+  stroke: var(--link-accent, var(--foreground));
+  stroke-width: 2;
+}
+.canvas-resize {
+  position: absolute;
+  right: -14px;
+  bottom: -14px;
+  padding: 9px;
+  cursor: nwse-resize;
+}
+.canvas-resize::after {
+  content: "";
+  display: block;
+  width: 10px;
+  height: 10px;
+  background: var(--link-accent, var(--foreground));
+  border-radius: 50%;
+}
+.canvas-editor[data-tool="selection"] .canvas-stage {
+  cursor: default;
+}
+.canvas-editor[data-tool="selection"] .canvas-card[aria-pressed="true"]:active {
+  cursor: move;
+}
+.canvas-marquee,
+.canvas-bend,
+.canvas-plane .canvas-edge-input {
+  z-index: 2147483647;
+}
+.canvas-bend {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--link-accent, var(--foreground));
+  background: var(--surface-1);
+  border-radius: 50%;
+  cursor: move;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+}
+.canvas-marquee {
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid var(--link-accent, var(--foreground));
+  background: color-mix(in srgb, var(--link-accent, var(--foreground)) 14%, transparent);
+}
+.canvas-editor[data-tool="hand"] .canvas-stage {
+  cursor: grab;
+}
+.canvas-editor[data-tool="hand"] .canvas-stage:active {
+  cursor: grabbing;
+}
+.canvas-editor[data-tool="text"] .canvas-stage {
+  cursor: text;
+}
+.canvas-editor[data-tool="eraser"] .canvas-stage {
+  cursor: cell;
+}
+.canvas-edges {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+.canvas-edges g {
+  cursor: pointer;
+  pointer-events: visiblePainted;
+}
+.canvas-edges text {
+  fill: var(--foreground);
+  stroke: var(--background);
+  stroke-width: 6px;
+  paint-order: stroke;
+  font-size: 0.9375em;
+}
+.canvas-hint {
+  position: absolute;
+  inset: calc(var(--bar-height, var(--titlebar-height)) + 72px) 20px auto;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  text-align: center;
+  pointer-events: none;
+}
+.canvas-hint kbd {
+  padding: 0 3px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+  font-family: var(--font-mono);
+}
+.canvas-tools {
+  background: var(--background);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 8px #0001;
+  border-radius: 13px;
+  padding: 4px;
+  position: absolute;
+  display: flex;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 12px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.canvas-selection {
+  top: 66px;
+}
+.canvas-history,
+.canvas-zoom {
+  top: auto;
+  bottom: 16px;
+  left: 12px;
+  transform: none;
+}
+.canvas-history {
+  left: auto;
+  right: 12px;
+}
+@container (width < 380px) {
+  .canvas-zoom {
+    left: 4px;
+  }
+  .canvas-history {
+    right: 4px;
+  }
+  .md-app .canvas-editor :is(.canvas-zoom, .canvas-history) button {
+    min-width: 28px;
+    padding: 0 4px;
+  }
+}
+.md-app .canvas-editor button {
+  flex: none;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 8px;
+  gap: 5px;
+  border-radius: 8px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.canvas-editor button svg {
+  width: 16px;
+  height: 16px;
+}
+.md-app .canvas-tools button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--muted-foreground) 22%, transparent);
+}
+.canvas-editor button:disabled {
+  opacity: 0.35;
+}
+.canvas-palette > .canvas-tools {
+  background: var(--surface-2);
+  align-items: center;
+  gap: 4px;
+  border: none;
+  border-radius: 9px;
+}
+.canvas-palette i {
+  flex: none;
+  height: 24px;
+  width: 1px;
+  margin: 0 3px;
+  background: var(--border);
+}
+.md-app .canvas-palette button {
+  position: relative;
+  min-width: 36px;
+  height: 36px;
+}
+.md-app .canvas-palette button svg {
+  width: 17px;
+  height: 17px;
+}
+.md-app .canvas-palette button[aria-pressed="true"] {
+  background: #e2e0ff;
+  color: #39357c;
+}
+:is(.dark, [data-blueprint]) .canvas-palette button[aria-pressed="true"] {
+  color: #e1dfff;
+  background: #44416e;
+}
+.canvas-palette kbd {
+  position: absolute;
+  bottom: 2px;
+  right: 3px;
+  font: 9px/1 var(--font-body);
+  opacity: 0.72;
+}
+.canvas-palette .canvas-more {
+  z-index: 2;
+  top: 62px;
+  left: min(calc(50% + 132px), 100% - 162px);
+  width: 154px;
+  transform: none;
+  align-items: stretch;
+  flex-direction: column;
+}
+.md-app .canvas-more button {
+  justify-content: flex-start;
+}
+.canvas-card:has(.canvas-inline),
+.canvas-edge-input {
+  z-index: 1;
+}
+.canvas-caption:has(.canvas-inline) {
+  height: 100%;
+  align-items: flex-start;
+}
+.canvas-card:is([data-shape="ellipse"], [data-shape="diamond"], [data-shape="rectangle"]) .canvas-caption {
+  align-items: center;
+}
+.canvas-image ~ .canvas-caption:has(.canvas-inline) {
+  height: 1lh;
+  flex: none;
+}
+.canvas-card[data-type="group"] .canvas-caption:has(.canvas-inline) {
+  width: 100%;
+  height: 1lh;
+}
+.canvas-edge-input {
+  position: absolute;
+  width: 190px;
+  transform: translate(-50%, -50%);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px;
+}
+.md-app .md-page .canvas-editor textarea.canvas-inline {
+  display: block;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  scrollbar-gutter: auto;
+  mask-image: none;
+  font: inherit;
+  field-sizing: content;
+  min-height: 1lh;
+  max-height: 100%;
+  text-align: inherit;
+  background: transparent;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: auto;
+  cursor: text;
+  scroll-padding: 0;
+}
+.canvas-inline::placeholder {
+  color: var(--muted-foreground);
+}
+.canvas-properties {
+  position: absolute;
+  top: 66px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 138px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  background: var(--surface-2);
+  box-shadow: 0 2px 10px #0002;
+  border-radius: 10px;
+  padding: 5px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.canvas-properties[data-right] {
+  left: auto;
+  right: 12px;
+}
+.canvas-properties:has([role="group"]) {
+  width: 205px;
+  padding: 13px;
+}
+.canvas-properties:not(:has([role="group"])) {
+  display: flex;
+  align-items: center;
+}
+.canvas-properties .canvas-input {
+  display: flex;
+}
+.md-app .canvas-properties .canvas-input button {
+  min-width: 24px;
+  padding: 0 3px;
+}
+.canvas-properties > [role="group"] + [role="group"] {
+  margin-top: 13px;
+}
+.canvas-properties > [role="group"] > div,
+.canvas-properties form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 7px;
+}
+.md-app .canvas-properties button {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.md-app .canvas-properties > button[aria-label="Hide properties"] {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  background: transparent;
+}
+.md-app .canvas-properties button:hover {
+  background: var(--hover);
+}
+.md-app .canvas-properties button[aria-pressed="true"] {
+  background: #e2e0ff;
+  color: #39357c;
+}
+:is(.dark, [data-blueprint]) .canvas-properties button[aria-pressed="true"] {
+  background: #44416e;
+  color: #e1dfff;
+}
+.canvas-properties > [aria-label="Stroke"] > div {
+  gap: 5px;
+}
+.md-app .canvas-properties [aria-label="Stroke"] button,
+.canvas-properties input[type="color"] {
+  width: 18px;
+  height: 22px;
+  min-width: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: currentColor;
+  color: var(--foreground);
+  cursor: pointer;
+}
+.canvas-properties [aria-label="Stroke"] button[aria-pressed="true"] {
+  outline: 1px solid var(--foreground);
+  outline-offset: 1px;
+}
+.canvas-properties input[type="color"] {
+  background: transparent;
+}
+.canvas-properties input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.canvas-properties input[type="color"]::-webkit-color-swatch {
+  border-radius: 4px;
+  border: 1px solid var(--border);
+}
+.canvas-properties [aria-label="Opacity"] > div {
+  justify-content: space-between;
+  gap: 0;
+}
+.canvas-properties input[type="range"] {
+  accent-color: #8580cd;
+  width: 100%;
+  margin: 0;
+  height: 20px;
+}
+.canvas-properties small {
+  font-size: 11px;
+}
+.canvas-properties form input {
+  min-width: 0;
+  flex: 1;
+  background: var(--background);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px;
+}
+.md-app .canvas-input button {
+  min-width: 28px;
+  padding: 0 5px;
+}
+.canvas-input button:empty::after {
+  content: "";
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.canvas-input button[aria-pressed="true"] {
+  outline: 1px solid var(--foreground);
+  outline-offset: -1px;
+}
+.md-app .canvas-input .canvas-done {
+  margin-left: auto;
+  background: var(--surface-2);
+}

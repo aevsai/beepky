@@ -1,4 +1,5 @@
 import { diffWordsWithSpace } from "diff";
+import { isCanvas } from "./canvas";
 import { csvTable, isCsv } from "@beepky/ui/csv";
 import { editorMarkdownToHtml } from "@beepky/ui/editor-markdown";
 import { isMdx, richSource } from "./DocumentEditor";
@@ -53,6 +54,7 @@ export function publicationSummary({
   before: string;
   after: string;
 }) {
+  if (isCanvas(path)) return <p>{before ? "Updates the canvas." : "Adds a new canvas."}</p>;
   if (isCsv(path)) {
     const old = csvTable(before),
       next = csvTable(after);

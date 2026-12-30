@@ -9,7 +9,6 @@ export const defaultWriting = {
   typeface: "Geist Sans",
   spacing: "Comfortable",
   accent: "Auto",
-  blueprint: false,
 };
 export type Writing = typeof defaultWriting;
 
@@ -21,13 +20,12 @@ const accents = new Map(
 );
 
 export function writingAttributes(style: Writing, pageIcon?: string) {
-  const { typeface, spacing, accent, blueprint } = style;
+  const { typeface, spacing, accent } = style;
   const color =
     accent === "Auto"
-      ? "var(--icon-accent, var(--page-accent, #efa51a))"
+      ? "var(--icon-accent, #efa51a)"
       : accents.get(accent);
   return {
-    "data-blueprint": blueprint || undefined,
     "data-typeface": typeface,
     "data-spacing": spacing,
     "data-accent": color ? accent : undefined,
@@ -99,12 +97,6 @@ export function WritingOptions({
         <span>Morning train</span>
         Meet me at <u>Gate 4</u>.
       </div>
-      {field(
-        "Space theme",
-        value.blueprint ? "Blueprint" : "Match app",
-        ["Match app", "Blueprint"],
-        (theme) => change({ blueprint: theme === "Blueprint" }),
-      )}
       {field(
         "Writing style",
         preset ?? "Custom",

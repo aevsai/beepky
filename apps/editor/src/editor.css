@@ -2607,13 +2607,13 @@ textarea,
   --content-max-width: 960px;
 }
 .md-app[data-size="Small"]
-  :is(.md-prose, textarea, .md-source-match, .editor-mermaid-expanded, .writing-sample) {
+  :is(.md-prose, textarea, .md-source-match, .editor-mermaid-expanded, .writing-sample, .canvas-editor) {
   --type-body-size: 13px;
   --type-body-line: 22px;
   --type-ui-size: 12px;
 }
 .md-app[data-size="Large"]
-  :is(.md-prose, textarea, .md-source-match, .editor-mermaid-expanded, .writing-sample) {
+  :is(.md-prose, textarea, .md-source-match, .editor-mermaid-expanded, .writing-sample, .canvas-editor) {
   --type-body-size: 18px;
   --type-body-line: 30px;
   --type-ui-size: 16px;

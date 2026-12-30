@@ -709,6 +709,16 @@ fn folder_scope_ignores_links_and_saves_only_reviewed_versions() -> io::Result<(
     fs::hard_link(root.join("docs/visible.md"), root.join("linked.md"))?;
     assert!(open()?.read("linked.md").is_err());
     fs::remove_file(root.join("linked.md"))?;
+    let canvas = "empty/Board.CANVAS";
+    let board = json!({"nodes": [
+        {"type":"text", "beepkyShape":"note", "text":"x".repeat(5000)},
+        {"type":"text", "beepkyShape":"text", "text":"# Route / Map\nDay 1"}
+    ]})
+    .to_string();
+    open()?.save(canvas, &board, None)?;
+    assert_eq!(open()?.read(canvas)?["content"], board);
+    assert!(crate::is_editor_file(canvas));
+    assert!(!crate::is_assistant_file(canvas));
     let csv = "# Name,Total\r\nFerry,42\r\n";
     open()?.save("empty/list.CSV", csv, None)?;
     assert_eq!(open()?.read("empty/list.CSV")?["content"], csv);
@@ -720,11 +730,20 @@ fn folder_scope_ignores_links_and_saves_only_reviewed_versions() -> io::Result<(
     open()?.scan(&mut scan, false)?;
     assert!(scan.results.iter().any(|e| e["path"] == "empty"));
     scan.results.clear();
+    scan.bytes = 32 * 1024;
+    scan.query = "route".into();
+    open()?.scan(&mut scan, false)?;
+    assert_eq!(scan.results[0]["title"], "Route / Map");
+    scan.results.clear();
     scan.query = "ferry".into();
     open()?.scan(&mut scan, false)?;
     assert_eq!(scan.results[0]["path"], "empty/list.CSV");
     assert!(scan.results[0].get("title").is_none());
     scan.kind = Listing::FileNames { titles: true };
+    scan.query = ".canvas".into();
+    scan.results.clear();
+    open()?.scan(&mut scan, false)?;
+    assert_eq!(scan.results[0]["title"], "Route / Map");
     scan.query = ".csv".into();
     scan.results.clear();
     open()?.scan(&mut scan, false)?;

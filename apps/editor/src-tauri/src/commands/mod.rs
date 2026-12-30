@@ -82,7 +82,7 @@ fn document(path: &str) -> Result<(), String> {
     if beepky_folders::is_editor_file(path) {
         Ok(())
     } else {
-        Err("Choose a .md, .markdown, .mdx or .csv file.".into())
+        Err("Choose a .md, .markdown, .mdx, .csv or .canvas file.".into())
     }
 }
 
@@ -414,7 +414,7 @@ async fn file_target(store: &FolderStore, file: PathBuf) -> Result<Value, String
     let path = file
         .file_name()
         .and_then(|s| s.to_str())
-        .ok_or("Choose a Markdown, MDX or CSV file.")?
+        .ok_or("Choose a Markdown, MDX, CSV or Canvas file.")?
         .to_owned();
     document(&path)?;
     let root = store.remember_file(file).await.map_err(|e| e.to_string())?;
@@ -471,7 +471,10 @@ pub async fn open_file(
     let files = app
         .dialog()
         .file()
-        .add_filter("Markdown, MDX and CSV", &["md", "markdown", "mdx", "csv"])
+        .add_filter(
+            "Markdown, MDX, CSV and Canvas",
+            &["md", "markdown", "mdx", "csv", "canvas"],
+        )
         .blocking_pick_files()
         .unwrap_or_default();
     let mut targets = Vec::with_capacity(files.len());
@@ -496,6 +499,8 @@ pub async fn save_destination(
     let lower = name.to_ascii_lowercase();
     let (label, extensions): (_, &[&str]) = if lower.ends_with(".csv") {
         ("CSV", &["csv"])
+    } else if lower.ends_with(".canvas") {
+        ("JSON Canvas", &["canvas"])
     } else if lower.ends_with(".mdx") {
         ("MDX", &["mdx"])
     } else {

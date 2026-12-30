@@ -1,3 +1,4 @@
+import { blankCanvas } from "../../editor/src/canvas";
 import { blankCsv } from "../../editor/src/DocumentEditor";
 import type { OpenTarget, Target } from "../../editor/src/Workspace";
 import { sharedCopy, type LocalFile } from "./browser-files";
@@ -8,6 +9,7 @@ export const beepky = { id: "beepky", path: "Beepky" };
 export const intro = { root: beepky, path: "README.md" };
 export const home = { name: intro.path, target: intro, text: readme };
 export const untitled = { name: "Untitled.md", text: "" };
+export const canvas = { name: blankCanvas.name, text: blankCanvas.content, autoName: true };
 export const table = { name: blankCsv.name, text: blankCsv.content };
 export type Draft = {
   name: string;
@@ -15,6 +17,7 @@ export type Draft = {
   handle?: FileSystemFileHandle;
   target?: OpenTarget;
   shared?: boolean;
+  autoName?: boolean;
 };
 
 export type Guides = Record<string, string>;
@@ -30,6 +33,7 @@ export function webNavigation(guides: Guides) {
     if (location.hash.startsWith("#local="))
       throw Error("This local file is no longer connected. Open it again from this device.");
     if (location.hash === "#new=md") return { draft: untitled };
+    if (location.hash === "#new=canvas") return { draft: canvas };
     if (location.hash === "#new=csv") return { draft: table };
     const anchor = decodeURIComponent(location.hash.slice(1));
     if (location.pathname === "/") return { draft: home, anchor };
@@ -79,7 +83,7 @@ export function webNavigation(guides: Guides) {
         const hash = previous?.[0] ?? `#local=${crypto.randomUUID()}`;
         local.set(hash, { item, target: target && { root: target.root, path: target.path } });
         push(`/${hash}`, replace);
-      } else push(draft === table ? "/#new=csv" : "/#new=md");
+      } else push(draft === canvas ? "/#new=canvas" : draft === table ? "/#new=csv" : "/#new=md");
     },
     heading: (anchor: string) => push(location.pathname + fragment(anchor)),
     disconnect(id: string) {

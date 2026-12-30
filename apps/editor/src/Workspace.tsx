@@ -24,6 +24,7 @@ import { confirm } from "@tauri-apps/plugin-dialog";
 import type { useUpdater } from "./useUpdater";
 import type { useSidebarDrops } from "./file-drag";
 import { isCsv } from "@beepky/ui/csv";
+import { isCanvas } from "./canvas";
 import { videoType } from "@beepky/ui/editor-markdown";
 import { SelectField } from "@beepky/ui/select";
 import {
@@ -62,6 +63,7 @@ import {
   FolderSync,
   History,
   Plus,
+  Whiteboard,
 } from "@beepky/ui/icons";
 import {
   ArrowDownAZ,
@@ -171,6 +173,8 @@ export const inCloudStorage = (path: string) =>
 const editorDefaults = {
   ...defaultTheme,
   ...defaultWriting,
+  blueprint: false,
+  canvasSketch: true,
   writingFocus: "",
   size: "Standard",
   width: "Standard",
@@ -413,6 +417,12 @@ export function useWorkspace(
   return {
     workspace,
     update,
+    canvasTheme: {
+      blueprint: workspace.blueprint,
+      toggle: () => update({ blueprint: !workspace.blueprint }),
+      sketch: workspace.canvasSketch,
+      toggleSketch: () => update({ canvasSketch: !workspace.canvasSketch }),
+    },
     remember,
     arrange(key: string, names: string[]) {
       set((current) => ({
@@ -498,7 +508,7 @@ export function writingStyle(
   locationPath?: string,
   documentPath?: string,
 ): Writing {
-  const { typeface, spacing, accent, blueprint } = {
+  const { typeface, spacing, accent } = {
     ...workspace,
     ...(locationPath && workspace.locationStyles[locationPath]),
     ...(documentPath && workspace.pageStyles[documentPath]),
@@ -507,7 +517,6 @@ export function writingStyle(
     typeface: writingTypeface(typeface),
     spacing,
     accent,
-    blueprint: !!blueprint,
   };
 }
 
@@ -879,13 +888,13 @@ export function Settings({
       name: "Writing space",
       Icon: PenLine,
       keywords:
-        "edit for location document app defaults space theme blueprint writing style typeface font spacing accent color links editorial technical handwritten",
+        "edit for location document app defaults writing style typeface font spacing accent color links editorial technical handwritten",
       controls: writingEnabled && (
         <WritingSettings
           workspace={workspace}
           update={update}
           documentPath={documentPath}
-          locationPath={documentPath ? locationPath : undefined}
+          locationPath={locationPath}
         />
       ),
     },
@@ -1193,7 +1202,7 @@ export function Breadcrumbs({
 const landingPage = /^(readme|index)\.(md|markdown|mdx)$/i;
 const pageLabel = (name: string) =>
   name
-    .replace(/\.(md|markdown|mdx)$/i, "")
+    .replace(/\.(md|markdown|mdx|canvas)$/i, "")
     .replace(/^\d+[-_ ]+(?=\D)/, "")
     .replace(/[-_]+/g, " ");
 
@@ -1217,16 +1226,17 @@ export function documentLink(href: string, document?: string) {
   const path = decodeURIComponent(relative.split("?")[0]);
   if (
     /^(?:[a-z][a-z\d+.-]*:|\/)/i.test(path) ||
-    !/\.(md|markdown|mdx|csv)$/i.test(path)
+    !/\.(md|markdown|mdx|csv|canvas)$/i.test(path)
   )
     throw Error(
-      "Only web links, relative Markdown, MDX, CSV and heading links can be opened here.",
+      "Only web links, relative Markdown, MDX, CSV, Canvas and heading links can be opened here.",
     );
   if (!document)
     throw Error(
       "Add this document’s folder as a location to follow links to other files.",
     );
-  return { anchor, path, target: relativePath(document, path) };
+  // Canvas file cards use location-root paths, even in nested boards.
+  return { anchor, path, target: relativePath(isCanvas(document) ? "" : document, path) };
 }
 
 export function documentLabel(path: string, title?: string | null) {
@@ -1475,7 +1485,7 @@ export function useFileImages(file?: Target, source = desktopLibrary) {
     if (!id || !documentPath) return;
     return async (src: string) => {
       const path = relativePath(
-        documentPath,
+        isCanvas(documentPath) ? "" : documentPath,
         decodeURIComponent(src.split(/[?#]/)[0]),
       );
       const ext = path.split(".").pop()!.toLowerCase();
@@ -1503,7 +1513,7 @@ export async function resolveLink(
   const { anchor, path, target } = documentLink(href, file?.path);
   if (!file || !path || !target) return { anchor };
   let resolved = target;
-  if (wiki && !path.includes("/") && target !== file.path) {
+  if (wiki && !isCanvas(path) && !path.includes("/") && target !== file.path) {
     const page = wiki.slice(2, -2).split(/[|#]/)[0].trim();
     const { entries, truncated } = await source.search({
       id: file.root.id,
@@ -1560,7 +1570,7 @@ export function useBook(
     () =>
       !!saved ||
       (cached?.listing.entries.filter(
-        (entry) => !entry.directory && !isCsv(entry.path),
+        (entry) => !entry.directory && !isCsv(entry.path) && !isCanvas(entry.path),
       ).length ?? 0) >= 4,
     [cached, saved],
   );
@@ -1896,7 +1906,7 @@ export function FileIcon({
   const [stored, setStored] = useState<string>();
   useEffect(() => {
     const load = source.pageIcon;
-    if (!load || csv || active) return;
+    if (!load || csv || isCanvas(path) || active) return;
     let cancelled = false;
     const observer = whenVisible(marker.current?.parentElement ?? null, () => {
       void load(id, path)
@@ -1914,7 +1924,7 @@ export function FileIcon({
   return (
     <>
       <i ref={marker} hidden />
-      {icon ? <PageIcon icon={icon} /> : (children ?? (csv ? <Table /> : <Note />))}
+      {icon ? <PageIcon icon={icon} /> : (children ?? (isCanvas(path) ? <Whiteboard /> : csv ? <Table /> : <Note />))}
     </>
   );
 }
@@ -2079,7 +2089,7 @@ function Directory({
             <button onClick={nav.toggleChanges}>Clear filter</button>
           </>
         ) : !listing.entries.length ? (
-          <p>No Markdown, MDX or CSV files</p>
+          <p>No Markdown, MDX, CSV or Canvas files</p>
         ) : null}
         {listing.truncated && <p>Partial results</p>}
       </div>
@@ -3422,7 +3432,7 @@ export function Sidebar({
                       title={
                         workspace.hideEmpty
                           ? "Show all folders"
-                          : "Hide folders without Markdown, MDX or CSV files"
+                          : "Hide folders without Markdown, MDX, CSV or Canvas files"
                       }
                       aria-pressed={workspace.hideEmpty}
                       onClick={() => update({ hideEmpty: !workspace.hideEmpty })}

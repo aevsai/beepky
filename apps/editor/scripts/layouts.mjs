@@ -518,49 +518,24 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           .locator(selector)
           .evaluate((el) => getComputedStyle(el).backgroundColor);
       await choose("Edit for", "This location");
-      await choose("Space theme", "Blueprint");
+      assert.equal(await page.getByRole("combobox", { name: "Space theme" }).count(), 0);
       await choose("Writing style", "Technical");
       for (const scheme of ["Light", "Dark"]) {
         await button("App theme").click();
         await button(scheme).click();
         await button("Writing space").click();
-        const dark = scheme === "Dark";
-        const paper = dark ? "rgb(0, 0, 0)" : "rgb(16, 69, 128)";
-        const title = await page
-          .locator(".md-page header strong")
-          .evaluate((el) => {
-            const { color, fontFamily } = getComputedStyle(el);
-            return { color, fontFamily };
-          });
-        assert.equal(
-          title.color,
-          dark ? "rgb(250, 250, 250)" : "rgb(243, 251, 255)",
+        assert.equal(await background(".md-page"), await background(".md-app"));
+        assert.match(
+          await page.locator(".writing-sample").evaluate(el => getComputedStyle(el).fontFamily),
+          /Geist Mono/,
         );
-        assert.match(title.fontFamily, /Geist Mono/);
-        assert.equal(await background(".md-tools"), "rgba(0, 0, 0, 0)");
-        for (const selector of [".md-page", ".writing-sample"]) {
-          assert.equal(await background(selector), paper);
-          const grid = await page
-            .locator(selector)
-            .evaluate((el) => getComputedStyle(el).backgroundImage);
-          assert.match(grid, /linear-gradient/);
-        }
-        for (const selector of [".md-docs", ".md-outline"]) {
-          const color = await page
-            .locator(selector)
-            .evaluate((el) => getComputedStyle(el).color);
-          assert.equal(
-            color,
-            dark ? "rgb(204, 204, 204)" : "rgb(194, 229, 255)",
-          );
-        }
       }
       await button("App theme").click();
       await button("Auto").click();
       await button("Writing space").click();
       await page.emulateMedia({ colorScheme: "light" });
       await page.locator("html:not(.dark)").waitFor();
-      assert.equal(await background(".md-page"), "rgb(16, 69, 128)");
+      assert.equal(await background(".md-page"), "rgb(255, 255, 255)");
       await button("Use app defaults").click();
       assert.equal(await page.locator("[data-blueprint]").count(), 0);
       await button("Close settings").hover();
@@ -931,8 +906,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       assert.ok(await goTo.locator(".md-go-list").evaluate((el) => el.scrollWidth <= el.clientWidth));
       await button("Browse options").click();
       await goTo.getByRole("button", { name: "Style for Notes" }).click();
-      await page.getByRole("combobox", { name: "Space theme" }).click();
-      await page.getByRole("option", { name: "Blueprint" }).click();
+      assert.equal(await page.getByRole("combobox", { name: "Space theme" }).count(), 0);
       const styles = page.getByRole("combobox", { name: "Writing style" });
       await styles.click();
       const options = page.getByRole("listbox", { name: "Writing style" });
@@ -1044,11 +1018,11 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         await diagram.locator(".editor-mermaid-expand-icon").isVisible(),
         false,
       );
-      assert.match(
+      assert.equal(
         await page
           .locator(".md-page")
           .evaluate((el) => getComputedStyle(el).backgroundImage),
-        /linear-gradient/,
+        "none",
       );
       await page.emulateMedia({ media: "screen" });
       await diagram.hover();

@@ -17,9 +17,10 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { isCanvas } from "./canvas";
 import { isCsv } from "@beepky/ui/csv";
 import { PaletteMenu } from "./PaletteMenu";
-import { BookSearch } from "@beepky/ui/icons";
+import { BookSearch, Whiteboard } from "@beepky/ui/icons";
 import { findMatches } from "@beepky/ui/editor-search";
 import {
   basename,
@@ -438,7 +439,7 @@ export function SearchDialog({
                     disabled={pending}
                     onClick={page.open}
                   >
-                    {isCsv(page.name) ? <FileSpreadsheet /> : <FileText />}
+                    {isCanvas(page.name) ? <Whiteboard /> : isCsv(page.name) ? <FileSpreadsheet /> : <FileText />}
                     <span className="md-result-label">
                       {matchedText(page.name, needle)}
                     </span>
@@ -453,7 +454,7 @@ export function SearchDialog({
             <p>
               {files
                 ? "Type a filename or path"
-                : "Type to search Markdown, MDX and CSV files"}
+                : "Type to search Markdown, MDX, CSV and Canvas files"}
             </p>
           ) : !groups.length && pending ? (
             <p>Searching…</p>
@@ -488,7 +489,7 @@ export function SearchDialog({
                   const label = docs
                     ? documentLabel(path, title)
                     : basename(path);
-                  const Icon = isCsv(path)
+                  const Icon = isCanvas(path) ? Whiteboard : isCsv(path)
                     ? FileSpreadsheet
                     : /\.mdx$/i.test(path)
                       ? FileCode

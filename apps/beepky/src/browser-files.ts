@@ -1,9 +1,10 @@
 import { splitMarkdownFrontmatter, videoType } from "@beepky/ui/editor-markdown";
 import { iconPrefixSize, readPageIcon } from "../../editor/src/Metadata";
+import { canvasTitle, isCanvas } from "../../editor/src/canvas";
 import { folderLibrary } from "../../editor/src/mobile-library";
 import type { LibrarySource } from "../../editor/src/Workspace";
 
-export const extensions = [".md", ".markdown", ".mdx", ".csv"];
+export const extensions = [".md", ".markdown", ".mdx", ".csv", ".canvas"];
 export const documentName = (name: string) =>
   extensions.some((ext) => name.toLowerCase().endsWith(ext));
 export const pickers = window as Window & {
@@ -16,7 +17,7 @@ export const pickers = window as Window & {
   }) => Promise<FileSystemFileHandle>;
 };
 export const types = [
-  { description: "Markdown, MDX and CSV", accept: { "text/plain": extensions } },
+  { description: "Markdown, MDX, CSV and Canvas", accept: { "text/plain": extensions } },
 ];
 export type LocalFile = File | FileSystemFileHandle;
 export type Directory = { name: string; list: () => Promise<(Directory | LocalFile)[]> };
@@ -116,6 +117,10 @@ export function browserLibrary(roots: BrowserRoot[]): LibrarySource {
           .map((item) => ({ name: item.name, directory: "list" in item }));
       },
       async preview(id, path) {
+        if (isCanvas(path)) {
+          const file = await snapshot(await lookup(root(id), path));
+          return { title: canvasTitle(await read(file)) || null, modified: file.lastModified };
+        }
         const { text, modified } = await prefix(id, path);
         const { body } = splitMarkdownFrontmatter(text);
         const header = text.slice(0, text.length - body.length);
@@ -132,10 +137,14 @@ export function browserLibrary(roots: BrowserRoot[]): LibrarySource {
           null;
         return { title, date, modified };
       },
-      async match(id, path, query) {
+      async match(id, path, query, titles) {
         const text = await read(await lookup(root(id), path));
         const at = text.toLowerCase().indexOf(query.toLowerCase());
-        return at < 0 ? {} : { snippet: text.slice(Math.max(0, at - 50), at + query.length + 80) };
+        if (at < 0) return {};
+        return {
+          snippet: text.slice(Math.max(0, at - 50), at + query.length + 80),
+          title: titles && isCanvas(path) ? canvasTitle(text) : undefined,
+        };
       },
     }),
     expandRoots: true,
@@ -164,7 +173,7 @@ export function browserLibrary(roots: BrowserRoot[]): LibrarySource {
 export const snapshot = (file: LocalFile) => (file instanceof File ? file : file.getFile());
 export async function read(file: LocalFile) {
   const data = await snapshot(file);
-  if (!documentName(data.name)) throw Error("Choose a Markdown, MDX or CSV file.");
+  if (!documentName(data.name)) throw Error("Choose a Markdown, MDX, CSV or Canvas file.");
   if (data.size > 10 * 1024 * 1024) throw Error("Choose a file under 10 MB.");
   // Retain a leading BOM and reject invalid UTF-8 rather than overwriting it with replacement characters.
   const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(

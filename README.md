@@ -46,6 +46,7 @@ Download for [macOS on Apple silicon](https://beepky.app/download/mac), [Windows
 
 - **Browse your folders.** Search across projects, pin notes, or [read a folder like a book](docs/screenshots/book.webp) with chapters and an outline.
 - **Write in rich text or [Markdown source](docs/screenshots/source.webp).** Follow wiki links, add images, and preview Mermaid diagrams without leaving the document. Open `.mdx` in Source mode to edit text and JSX without running code.
+- **Edit [JSON Canvas](docs/editor.md#json-canvas) files.** Open an Obsidian `.canvas` board or create one with text, links, files, groups and connections.
 - **Edit tables.** Work with Markdown tables or open a [CSV grid](docs/screenshots/csv.webp). Formulas stay plain text.
 - **Review changes with Git.** [Compare versions](docs/screenshots/changes.webp), restore an earlier draft, or review GitHub pull requests. Saving a file doesn’t commit or publish it.
 - **Connect an assistant if you want to.** One `beepky` MCP connection covers all folders you add to Beepky. On macOS and Linux, it can read the open draft, including unsaved edits. [Review proposed edits](docs/screenshots/review.webp) before saving.

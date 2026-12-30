@@ -2,8 +2,8 @@
 
 mod platform;
 pub use platform::{
-    FolderStore, absolute_path, open_absolute, page_preview, page_title, search_snippet,
-    update_text_file,
+    FolderStore, absolute_path, document_preview, open_absolute, page_preview, page_title,
+    search_snippet, update_text_file,
 };
 
 pub fn is_ignored_name(name: &str) -> bool {
@@ -25,12 +25,12 @@ pub fn is_ignored_name(name: &str) -> bool {
 
 pub fn is_editor_file(path: &str) -> bool {
     is_assistant_file(path)
-        || path
-            .rsplit_once('.')
-            .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("mdx"))
+        || path.rsplit_once('.').is_some_and(|(_, ext)| {
+            ext.eq_ignore_ascii_case("mdx") || ext.eq_ignore_ascii_case("canvas")
+        })
 }
 
-// Existing MCP location grants cover saved Markdown and CSV, not MDX source.
+// Existing MCP location grants cover saved Markdown and CSV, not MDX or Canvas.
 pub fn is_assistant_file(path: &str) -> bool {
     path.rsplit_once('.').is_some_and(|(_, ext)| {
         ["md", "markdown", "csv"]

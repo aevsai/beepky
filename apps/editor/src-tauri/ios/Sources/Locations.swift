@@ -49,7 +49,10 @@ struct Request: Decodable {
     var base: String?
 
     var listing: Bool { action == .list || action == .images }
-    var prefixBytes: Int { action == .icon ? 32 * 1024 : 4096 }
+    var prefixBytes: Int {
+        if action == .title, path?.last?.lowercased().hasSuffix(".canvas") == true { return maxBytes }
+        return action == .icon ? 32 * 1024 : 4096
+    }
 
     func includes(_ name: String) -> Bool {
         if action == .images {
@@ -70,7 +73,7 @@ struct Request: Decodable {
                 throw LocationError("Unsupported media type.")
             }
         } else if !listing && !(path.last.map(isDocument) ?? false) {
-            throw LocationError("Choose a Markdown, MDX or CSV file.")
+            throw LocationError("Choose a Markdown, MDX, CSV or Canvas file.")
         }
         if action == .save || action == .create {
             guard let content, content.utf8.count <= maxBytes, !content.contains("\0"),
@@ -81,7 +84,7 @@ struct Request: Decodable {
     }
 }
 
-private let documentExtensions = ["md", "markdown", "mdx", "csv"]
+private let documentExtensions = ["md", "markdown", "mdx", "csv", "canvas"]
 func isDocument(_ name: String) -> Bool {
     documentExtensions.contains((name as NSString).pathExtension.lowercased())
 }

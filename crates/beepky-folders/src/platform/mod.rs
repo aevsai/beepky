@@ -525,7 +525,7 @@ impl Folder {
             if editor && !directory && !allowed_file(name) {
                 continue;
             }
-            let titles = titles && !name.to_ascii_lowercase().ends_with(".csv");
+            let titles = titles && has_title(name);
             if probe && !directory {
                 return Ok(Some(self.path.clone()));
             }
@@ -586,7 +586,7 @@ impl Folder {
                         if let Ok(body) = child(&self.dir, name, false).and_then(|f| text(f, MAX)) {
                             snippet = search_snippet(&body, &scan.query, editor);
                             if titles && snippet.is_some() {
-                                title = page_title(body.as_bytes());
+                                title = document_preview(name, body.as_bytes()).0;
                             }
                         }
                     }
@@ -603,7 +603,7 @@ impl Folder {
             if let Some(target) = compact {
                 entry["compactPath"] = json!(display_path(&target));
             }
-            // Path matches only need a prefix for their label in documentation view.
+            // Only read previews for visible entries or matching paths.
             if titles
                 && !directory
                 && (scan.query.is_empty() || names_only)
@@ -616,13 +616,13 @@ impl Folder {
                     {
                         entry["modified"] = json!(age.as_millis());
                     }
-                    let (label, date) = page_preview(file);
+                    let (label, date) = document_preview(name, file);
                     title = label;
                     if let Some(date) = date {
                         entry["date"] = Value::String(date);
                     }
                 } else {
-                    title = page_title(file);
+                    title = document_preview(name, file).0;
                 }
             }
             if let Some(title) = title {
@@ -637,15 +637,16 @@ impl Folder {
         let dir = &parent.dir;
         if body.len() > MAX
             || body.contains('\0')
-            || !matches!(
-                name.rsplit_once('.')
-                    .map(|(_, e)| e.to_ascii_lowercase())
-                    .as_deref(),
-                Some("md" | "markdown" | "mdx" | "txt" | "csv" | "html" | "htm" | "json")
-            )
+            || !(crate::is_editor_file(name)
+                || matches!(
+                    name.rsplit_once('.')
+                        .map(|(_, e)| e.to_ascii_lowercase())
+                        .as_deref(),
+                    Some("txt" | "html" | "htm" | "json")
+                ))
         {
             return Err(io::Error::other(
-                "Save a small Markdown, text, CSV, HTML or JSON file",
+                "Save a small Markdown, MDX, text, CSV, Canvas, HTML or JSON file",
             ));
         }
         write_at(dir, name, body, expected)?;
@@ -761,6 +762,51 @@ fn page_prefix(mut file: impl Read) -> io::Result<String> {
         file.take(32 * 1024 - 4096).read_to_end(&mut prefix)?;
     }
     Ok(String::from_utf8_lossy(&prefix).into_owned())
+}
+
+fn has_title(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    wiki_stem(&name).is_some() || name.ends_with(".canvas")
+}
+
+// A Canvas title may follow drawings, so parse the bounded document, not a JSON prefix.
+pub fn document_preview(name: &str, file: impl Read) -> (Option<String>, Option<String>) {
+    if !name.to_ascii_lowercase().ends_with(".canvas") {
+        return page_preview(file);
+    }
+    (canvas_title(file), None)
+}
+
+fn canvas_title(file: impl Read) -> Option<String> {
+    let mut body = String::new();
+    file.take(MAX as u64 + 1).read_to_string(&mut body).ok()?;
+    if body.len() > MAX {
+        return None;
+    }
+    let board: Value = serde_json::from_str(body.trim_start_matches('\u{feff}')).ok()?;
+    let text = board["nodes"].as_array()?.iter().find_map(|node| {
+        if node["type"] != "text"
+            || !(node["beepkyShape"].is_null() || node["beepkyShape"] == "text")
+        {
+            return None;
+        }
+        node["text"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    })?;
+    let mut line = text.split(['\r', '\n']).next()?.trim();
+    let rest = line.trim_start_matches('#');
+    if (1..=6).contains(&(line.len() - rest.len()))
+        && (rest.is_empty() || rest.starts_with(char::is_whitespace))
+    {
+        line = rest.trim_start();
+    }
+    let rest = line.trim_end_matches('#');
+    if rest.ends_with(char::is_whitespace) {
+        line = rest.trim_end();
+    }
+    (!line.is_empty()).then(|| line.chars().take(160).collect())
 }
 
 // Book order uses the same bounded prefix as the title, never another file read.
@@ -1028,10 +1074,10 @@ impl FolderStore {
         run(move || {
             let root = store.folder(&id, Some(&path))?;
             let (dir, name) = root.parent(&path)?;
-            if name.to_ascii_lowercase().ends_with(".csv") {
+            if !has_title(name) {
                 return Ok(None);
             }
-            Ok(page_title(child(&dir.dir, name, false)?))
+            Ok(document_preview(name, child(&dir.dir, name, false)?).0)
         })
         .await
     }

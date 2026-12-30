@@ -430,7 +430,7 @@ pub(super) async fn checked(root: &Path, expected: &Expected) -> Result<Value, S
 
 async fn saved(store: &FolderStore, id: &str, path: &str, version: &str) -> Result<Value, String> {
     if !document(path) {
-        return Err("Choose a Markdown or CSV document.".into());
+        return Err("Choose a Markdown, MDX, CSV or Canvas document.".into());
     }
     let file = store
         .folder_files(id.into(), path.into(), None, true)

@@ -7,6 +7,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { isCanvas } from "./canvas";
 import { isCsv } from "@beepky/ui/csv";
 import { SelectField } from "@beepky/ui/select";
 import {
@@ -95,7 +96,7 @@ export function useSharedDraft(
   }, [unavailable]);
   const [choosing, setChoosing] = useState(false);
   const path = file?.path;
-  const id = canShareDraft && !paused ? (file?.root.id ?? untitled) : undefined;
+  const id = canShareDraft && !isCanvas(name) && !paused ? (file?.root.id ?? untitled) : undefined;
   const [session, setLive] = useState<Share>();
   // Invalidate the previous channel immediately, before effect cleanup runs.
   const live =

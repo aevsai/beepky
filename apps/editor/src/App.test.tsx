@@ -1850,6 +1850,17 @@ test("iOS remembers the approved iCloud folder for new files and linked copies",
       content: ",,\n,,\n,,\n",
     },
   });
+  fireEvent.click(overview().getByText("New canvas"));
+  fireEvent.click(await screen.findByLabelText("More tools"));
+  fireEvent.click(screen.getByLabelText("Add text card"));
+  fireEvent.change(screen.getByLabelText("Card text"), { target: { value: "# Route\nDay 1" } });
+  fireEvent.click(screen.getByText("Done", { selector: ".canvas-editor button" }));
+  fireEvent.keyDown(window, { key: "s", metaKey: true });
+  expect(screen.getByDisplayValue("Route.canvas")).toBeTruthy();
+  await act(async () => fireEvent.click(screen.getByText("Create file")));
+  expect(invoke).toHaveBeenCalledWith("mobile_location", {
+    request: expect.objectContaining({ action: "create", path: ["Route.canvas"], content: expect.stringContaining("# Route") }),
+  });
 });
 
 test("the phone location bar browses, creates siblings, and returns to a draft without saving it", async () => {
@@ -3458,6 +3469,54 @@ test.each(shells)(
   },
 );
 
+test.each(shells)("%s: Canvas edits preserve extension fields, links and layout", async (platform) => {
+  const card = { id: "a", type: "text", text: "Start", x: -120, y: 42, width: 200, height: 100, extra: true };
+  const file = { id: "b", type: "file", file: "Notes/Trip.md", subpath: "#Day", x: 200, y: 42, width: 200, height: 100 };
+  const board = { nodes: [card, file], edges: [{ id: "e", fromNode: "a", toNode: "b", label: "Next", toEnd: "none" }], version: 1 };
+  const serialize = () => "\uFEFF" + JSON.stringify(board, null, 2).replaceAll("\n", "\r\n") + "\r\n";
+  const save = openDocument(platform, "Trip.CANVAS", serialize());
+  const stage = within(await screen.findByLabelText("Canvas"));
+  expect(stage.getByText("Next")).toBeTruthy();
+  expect(screen.queryByText("Metadata…")).toBeNull();
+  fireEvent.click(stage.getByText("Start"));
+  fireEvent.click(screen.getByLabelText("Edit", { selector: ".canvas-editor button" }));
+  fireEvent.change(screen.getByLabelText("Card text"), { target: { value: "**Go**" } });
+  fireEvent.click(screen.getByLabelText("Green", { selector: ".canvas-input button" }));
+  fireEvent.click(screen.getByText("Done", { selector: ".canvas-editor button" }));
+  Object.assign(card, { text: "**Go**", color: "4" });
+  await save(serialize());
+  fireEvent.click(stage.getByText("Go", { selector: "strong" }));
+  fireEvent.click(screen.getByLabelText("Delete", { selector: ".canvas-editor button" }));
+  expect(stage.queryByText("Next")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Undo", { selector: ".canvas-editor button" }));
+  expect(stage.getByText("Next")).toBeTruthy();
+});
+
+test("Canvas file links stay inside the location and resolve from its root", async () => {
+  const root = { id: "vault", path: "/Notes" };
+  const board = { root, path: "Boards/Trip.canvas" };
+  await expect(resolveLink("Plans/Day%201.md#Food", undefined, board)).resolves.toEqual({
+    anchor: "Food", target: { root, path: "Plans/Day 1.md" },
+  });
+  await expect(resolveLink("../private.md", undefined, board)).rejects.toThrow();
+  const note = { root, path: "Boards/index.md" };
+  await expect(resolveLink("Trip.canvas", "[[Trip.canvas]]", note)).resolves.toMatchObject({ target: board });
+});
+
+test("invalid Canvas stays editable as complete source until repaired", async () => {
+  const value = '{"nodes":[{"id":"partial"}]}';
+  openDocument("desktop", "Board.canvas", value);
+  const field = await screen.findByLabelText("Canvas source");
+  expect(screen.getByDisplayValue(value)).toBe(field);
+  fireEvent.click(screen.getByTitle("Return to editor"));
+  expect(screen.queryByLabelText("Canvas")).toBeNull();
+  fireEvent.change(field, { target: { value: "{}" } });
+  fireEvent.click(screen.getByTitle("Return to editor"));
+  fireEvent.click(screen.getByLabelText("More tools"));
+  fireEvent.click(screen.getByLabelText("Add text card"));
+  expect(screen.getByLabelText("Card text")).toBeTruthy();
+});
+
 test.each(shells)(
   "%s: CSV edits preserve literal text, quoting, BOM and newlines",
   async (platform) => {
@@ -3736,7 +3795,7 @@ test("files inherit their location’s writing style unless they have an overrid
   const root = { id: "/Notes", path: "/Notes" };
   localStorage.setItem(
     "workspace",
-    JSON.stringify({ locations: [root], sidebar: true }),
+    JSON.stringify({ locations: [root], sidebar: true, blueprint: true }),
   );
   let path = "First.md";
   vi.mocked(invoke).mockImplementation(async (cmd) => {
@@ -3747,6 +3806,8 @@ test("files inherit their location’s writing style unless they have an overrid
   });
   const first = render(<App />);
   await screen.findByRole("heading", { name: "Page" });
+  expect(document.querySelector("[data-blueprint]")).toBeNull();
+  expect(screen.queryByLabelText("Blueprint canvas theme")).toBeNull();
   fireEvent.click(screen.getByLabelText("Location settings for Notes"));
   expect(screen.getByText("Using app defaults")).toBeTruthy();
   choose("Accent color", "Blue");
@@ -3761,26 +3822,26 @@ test("files inherit their location’s writing style unless they have an overrid
   choose("Edit for", "This document");
   expect(screen.getByText("Using location settings")).toBeTruthy();
   expect(JSON.parse(localStorage.workspace).pageStyles).toEqual({});
-  choose("Space theme", "Blueprint");
+  expect(screen.queryByLabelText("Space theme")).toBeNull();
+  choose("Spacing", "Comfortable");
   expect(style()).toBe("Source Serif 4");
   choose("Edit for", "This location");
   choose("Accent color", "Green");
   expect(accent()).toBe("Green");
-  expect(screen.getByRole("main").dataset.blueprint).toBe("true");
+  expect(screen.getByRole("main").dataset.spacing).toBe("Comfortable");
   choose("Edit for", "This document");
   fireEvent.click(screen.getByText("Use location settings"));
-  expect(screen.getByRole("main").dataset.blueprint).toBeUndefined();
-  choose("Space theme", "Blueprint");
+  expect(screen.getByRole("main").dataset.spacing).toBe("Spacious");
   choose("Accent color", "Coral");
   choose("Writing style", "Technical");
   expect(style()).toBe("Geist Mono");
-  expect(screen.getByRole("main").dataset.blueprint).toBe("true");
+  expect(screen.getByRole("main").dataset.spacing).toBe("Compact");
   expect(accent()).toBe("Coral");
   first.unmount();
   path = "sub/Second.md";
   const second = render(<App />);
   await screen.findByRole("heading", { name: "Page" });
-  expect(screen.getByRole("main").dataset.blueprint).toBeUndefined();
+  expect(screen.getByRole("main").dataset.spacing).toBe("Spacious");
   expect(style()).toBe("Source Serif 4");
   fireEvent.click(screen.getByLabelText("Settings"));
   fireEvent.click(screen.getByRole("button", { name: "Writing space" }));
@@ -3797,8 +3858,35 @@ test("files inherit their location’s writing style unless they have an overrid
   render(<App />);
   await screen.findByRole("heading", { name: "Page" });
   expect(style()).toBe("Geist Mono");
-  expect(screen.getByRole("main").dataset.blueprint).toBe("true");
+  expect(screen.getByRole("main").dataset.spacing).toBe("Compact");
   expect(accent()).toBe("Coral");
+});
+
+test("Canvas writing settings edit the same scope that supplies the text tool’s font", async () => {
+  const root = { id: "/Notes", path: "/Notes" };
+  localStorage.workspace = JSON.stringify({
+    locations: [root], sidebar: true, blueprint: true, typeface: "Shantell Sans",
+    locationStyles: { "/Notes": { typeface: "Geist Sans" } },
+  });
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files") return [{ root, path: "test.canvas" }];
+    if (cmd === "git_repositories") return [];
+    if (cmd === "folder_files") return { entries: [], content: '{"nodes":[]}', version: "1" };
+  });
+  render(<App />);
+  const board = await screen.findByLabelText("Canvas");
+  const font = () => board.closest<HTMLElement>("[data-typeface]")?.dataset.typeface;
+  expect(font()).toBe("Geist Sans");
+  fireEvent.click(screen.getByLabelText("Settings"));
+  fireEvent.click(screen.getByRole("button", { name: "Writing space" }));
+  expect(screen.getByText("This location")).toBeTruthy();
+  choose("Typeface", "Shantell Sans");
+  expect(font()).toBe("Shantell Sans");
+  choose("Edit for", "This document");
+  choose("Typeface", "Geist Mono");
+  expect(font()).toBe("Geist Mono");
+  fireEvent.click(screen.getByText("Use location settings"));
+  expect(font()).toBe("Shantell Sans");
 });
 
 test("a location pin follows only that folder and returns to its original page", async () => {
@@ -7404,7 +7492,7 @@ test("New creates siblings in the connected location even for a Finder-opened fi
   expect(resume.getByText("Costs.csv")).toBeTruthy();
 });
 
-test("New Markdown and CSV remember a loose file’s folder through cancelled saves", async () => {
+test("New documents remember a loose file’s folder through cancelled saves", async () => {
   localStorage.setItem(
     "workspace",
     JSON.stringify({ locations: [{ id: "other", path: "/Notes/Trip" }] }),
@@ -7422,6 +7510,7 @@ test("New Markdown and CSV remember a loose file’s folder through cancelled sa
   for (const [payload, name] of [
     ["new", "Untitled.md"],
     ["new-csv", "Untitled.csv"],
+    ["new-canvas", "Untitled.canvas"],
   ]) {
     await act(async () => menu({ payload }));
     await act(async () => menu({ payload: "save" }));
@@ -7431,6 +7520,11 @@ test("New Markdown and CSV remember a loose file’s folder through cancelled sa
       beside: path,
     });
   }
+  fireEvent.click(screen.getByLabelText("More tools"));
+  fireEvent.click(screen.getByLabelText("Add text card"));
+  fireEvent.change(screen.getByLabelText("Card text"), { target: { value: "# Trip / Plan\nNext" } });
+  await act(async () => menu({ payload: "save" }));
+  expect(invoke).toHaveBeenLastCalledWith("save_destination", { name: "Trip Plan.canvas", location: root.id, beside: path });
   expect(invoke).not.toHaveBeenCalledWith("share_draft", expect.anything());
 });
 
@@ -8788,7 +8882,7 @@ test("the sidebar remembers its width and filters empty folders by default", asy
   fireEvent.doubleClick(restored);
   expect(restored.getAttribute("aria-valuenow")).toBe("288");
   fireEvent.click(
-    screen.getByTitle("Hide folders without Markdown, MDX or CSV files"),
+    screen.getByTitle("Hide folders without Markdown, MDX, CSV or Canvas files"),
   );
   await waitFor(() => expect(screen.queryByText("assets")).toBeNull());
 });

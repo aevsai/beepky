@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { Download, RefreshCw, Save, Share, StickyNote, X } from "lucide-react";
 import { FolderOpen, FolderPlus, PanelLeft, SquarePen } from "@beepky/ui/icons";
 import { FileImageLoader } from "@beepky/ui/rich-editor";
-import { blankCsv, DocumentEditor } from "../../editor/src/DocumentEditor";
+import { blankCsv, canvasDraftName, DocumentEditor } from "../../editor/src/DocumentEditor";
 import { usePageIcon } from "../../editor/src/Metadata";
 import { writingAttributes } from "../../editor/src/Writing";
+import { isCanvas } from "../../editor/src/canvas";
 import { isCsv } from "@beepky/ui/csv";
 import { SearchButton, SearchDialog, type SearchMode } from "../../editor/src/SearchDialog";
 import { pageKey } from "../../editor/src/mobile-library";
@@ -63,6 +64,7 @@ import {
   home,
   intro,
   table,
+  canvas,
   untitled,
   webNavigation,
   type Draft,
@@ -193,6 +195,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
   const {
     workspace: stored,
     update,
+    canvasTheme,
     disclosure,
     remember,
     readingPosition,
@@ -251,7 +254,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
   const folderInput = useRef<HTMLInputElement>(null);
   const workspaceElement = useRef<HTMLDivElement>(null);
   const [selectedFolder, selectFolder] = useState<Target>();
-  const [origin, setOrigin] = useState<{ handle: FileSystemFileHandle; id?: string }>();
+  const [origin, setOrigin] = useState<{ handle?: FileSystemFileHandle; id?: string }>();
   const dirty = saved !== draft.text;
   const file = draft.target;
   const current = file && pageKey(file);
@@ -259,11 +262,12 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
   if (position && session === firstSession && initial.draft === home && welcomeTop)
     position.top = welcomeTop;
   const id = file?.root.id;
-  const pageIcon = usePageIcon(isCsv(draft.name) ? "" : draft.text);
+  const pageIcon = usePageIcon(isCsv(draft.name) || isCanvas(draft.name) ? "" : draft.text);
   const root = roots.find((item) => item.id === id);
   const stickies = useStickies(id, root?.handle ? id : undefined);
   const locationInfo = locations.find((item) => item.id === id);
-  const writing = writingStyle(workspace, id, current);
+  const writingLocation = draft.autoName ? selectedFolder?.root.id ?? origin?.id : id;
+  const writing = writingStyle(workspace, writingLocation, current);
   const images = useFileImages(file, source);
   const { book, rememberListing, resumeBook } = useBook(file, workspace, revision, update, source);
   const maxRail = Math.min(420, Math.max(180, Math.floor(viewport / 2) - 190));
@@ -323,8 +327,8 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
     setJump(anchor ? { anchor } : undefined);
     setFind(next.target?.find ? { query: next.target.find } : undefined);
     setReveal(undefined);
-    if (next === untitled || next === table) {
-      if (draft.handle) setOrigin({ handle: draft.handle, id });
+    if (next === untitled || next === table || next === canvas) {
+      if (draft.handle || (next === canvas && id)) setOrigin({ handle: draft.handle, id });
     } else {
       selectFolder(undefined);
       setOrigin(undefined);
@@ -462,7 +466,8 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
           startIn: await saveFolder(),
           types,
         });
-        if (!documentName(handle.name)) throw Error("Save as .md, .markdown, .mdx or .csv.");
+        if (!documentName(handle.name)) throw Error("Save as .md, .markdown, .mdx, .csv or .canvas.");
+        if (isCanvas(handle.name) !== isCanvas(draft.name)) throw Error("Save using the original file format.");
       }
       const same =
         draft.handle && (draft.handle === handle || (await handle.isSameEntry(draft.handle)));
@@ -693,6 +698,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
         <FileImageLoader.Provider value={images}>
           <DocumentEditor
             session={session}
+            canvasTheme={canvasTheme}
             pageIcon={pageIcon}
             name={draft.name}
             value={draft.text}
@@ -701,7 +707,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
             findRequest={find}
             newCsv={!draft.target && !draft.handle && draft.name === blankCsv.name}
             onChange={(text) => {
-              setDraft((item) => ({ ...item, text }));
+              setDraft((item) => ({ ...item, text, name: item.autoName ? canvasDraftName(text) : item.name }));
               setStatus("");
             }}
             outlinePreference={
@@ -787,6 +793,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
             actions={{
               narrow,
               newCsv,
+              newCanvas: () => replace(canvas) && navigation.visit(canvas),
               saveAs: () => save(true),
               settings: () => setSettings(true),
               focus: workspace.writingFocus,
@@ -862,7 +869,7 @@ export default function WebEditor({ guides, welcomeTop }: { guides: Guides; welc
           workspace={workspace}
           update={update}
           documentPath={current}
-          locationPath={id}
+          locationPath={writingLocation}
           writingEnabled
           close={() => setSettings(false)}
         />

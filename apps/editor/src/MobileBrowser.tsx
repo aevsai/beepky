@@ -712,7 +712,7 @@ export function FolderContents({
               </button>
             );
           })}
-          {!listing.entries.length && <p>No Markdown, MDX or CSV files</p>}
+          {!listing.entries.length && <p>No Markdown, MDX, CSV or Canvas files</p>}
           {listing.truncated && <p>Partial results</p>}
         </>
       )}

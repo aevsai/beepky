@@ -13,7 +13,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import mainIcon from "../src-tauri/icons/icon.png";
 import previewIcon from "../src-tauri/icons/preview/icon.png";
 import { confirm } from "@tauri-apps/plugin-dialog";
-import { ArrowDownCircle, Note, PanelLeft, SquarePen, Table } from "@beepky/ui/icons";
+import { ArrowDownCircle, Note, PanelLeft, SquarePen, Table, Whiteboard } from "@beepky/ui/icons";
 import {
   ChevronRight,
   CircleAlert,
@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { FileImageLoader } from "@beepky/ui/rich-editor";
 import { isCsv } from "@beepky/ui/csv";
+import { blankCanvas, isCanvas } from "./canvas";
 import { SelectField } from "@beepky/ui/select";
 import { AskAgent } from "./AskAgent";
 import { attachNotes } from "./Sticky";
@@ -45,6 +46,7 @@ import {
   blankCsv,
   dismissBackdrop,
   DocumentEditor,
+  canvasDraftName,
   draftName,
   isMdx,
   sourceEdit,
@@ -147,10 +149,12 @@ function newTab(file?: Document, template?: Tab["template"]): Tab {
   };
 }
 const draftId = (tab: Tab) => tab.temporary.slice("draft:".length);
-const tabName = ({ file, origin, template, draft, recovered }: Tab) =>
-  file
-    ? basename(file.path)
-    : (recovered ?? origin?.name ?? template?.name ?? draftName(draft));
+function tabName({ file, origin, template, draft, recovered }: Tab) {
+  if (file) return basename(file.path);
+  if (recovered) return recovered;
+  if (origin?.name) return origin.name;
+  return template === blankCanvas ? canvasDraftName(draft) : template?.name ?? draftName(draft);
+}
 const edited = ({ file, origin, template, draft, recovered }: Tab) =>
   !!recovered || !!origin?.name || (file?.content ?? template?.content ?? "") !== draft;
 
@@ -227,6 +231,7 @@ export function App() {
   const {
     workspace,
     update,
+    canvasTheme,
     disclosure,
     remember,
     arrange: arrangeEntries,
@@ -434,15 +439,18 @@ export function App() {
   const [adding, setAdding] = useState(false);
   const [creating, setCreating] = useState<{
     initial: Target;
+    template?: Tab["template"];
     selected?: Target;
     entry?: { action: "Rename" | "Duplicate"; source: Target; directory: boolean };
   }>();
   const entry = creating?.entry;
   const original = entry && basename(entry.source.path);
-  const extension = entry?.directory ? "" : original?.slice(original.lastIndexOf(".")) ?? ".csv";
+  const template = creating?.template ?? blankCsv;
+  const filename = original ?? template.name;
+  const extension = entry?.directory ? "" : filename.slice(filename.lastIndexOf("."));
   const suggested = original && entry?.action === "Duplicate"
     ? `${original.slice(0, -extension.length)} copy${extension}`
-    : original ?? blankCsv.name;
+    : filename;
   const createIn = creating?.selected ?? creating?.initial;
   const folders = creating && [
     ...(creating.initial.path ? [creating.initial] : []),
@@ -487,7 +495,7 @@ export function App() {
       })),
     });
   }, [tabs, current, session]);
-  const pageIcon = usePageIcon(home || isCsv(name) ? "" : draft);
+  const pageIcon = usePageIcon(home || isCsv(name) || isCanvas(name) ? "" : draft);
   const shortcuts = useRef({ captureShortcut: false, floatingShortcut: false });
   useEffect(() => {
     if (!isTauri()) return;
@@ -538,7 +546,7 @@ export function App() {
   const sharing = useSharedDraft(
     draft,
     name,
-    isMdx(name) ? undefined : projectFile,
+    isMdx(name) || isCanvas(name) ? undefined : projectFile,
     dirty,
     pending,
     setError,
@@ -1222,9 +1230,8 @@ export function App() {
       for (const item of tabs)
         if (item.file) taken.add(fullPath(item.file).toLowerCase());
       target = draftTarget;
-      const stem = saveName.slice(0, -3);
       for (let n = 2; taken.has(fullPath(target).toLowerCase()); n++)
-        target = inFolder(`${stem} ${n}.md`, draftFolder);
+        target = inFolder(saveName.replace(/(\.[^.]+)$/, ` ${n}$1`), draftFolder);
     } else if (!file || as) {
       const hint = selectedFolder ? inFolder(name, selectedFolder) : beside;
       target = await invoke<(Target & { version?: string }) | null>(
@@ -1236,7 +1243,8 @@ export function App() {
         },
       );
       if (!target) return;
-      if (isCsv(target.path) !== isCsv(name) || (copy && isMdx(target.path) !== isMdx(name)))
+      if (isCsv(target.path) !== isCsv(name) || isCanvas(target.path) !== isCanvas(name) ||
+          (copy && isMdx(target.path) !== isMdx(name)))
         throw Error("Save using the original file format.");
       if (copy && (target.version != null || fullPath(target) === current))
         throw Error("Choose a new filename for the copy. Existing files won’t be replaced.");
@@ -1482,8 +1490,8 @@ export function App() {
       setShared(`Saved ${path}`);
     });
   }
-  function startDraft(csv: boolean, suggestedName?: string, text?: string) {
-    const next = newTab(undefined, csv ? blankCsv : undefined);
+  function startDraft(template?: Tab["template"], suggestedName?: string, text?: string) {
+    const next = newTab(undefined, template);
     if (beside) {
       const { root, path } = beside;
       next.origin = { beside: { root, path }, name: suggestedName };
@@ -1492,19 +1500,19 @@ export function App() {
     addTab(next);
   }
 
-  function newDocument(csv = false, folder = destination) {
+  function newDocument(template?: Tab["template"], folder = destination) {
     if (pending.current) return;
-    if (csv && !folder && !beside && locations.length)
+    if (template && !folder && !beside && locations.length)
       folder = { root: locations[0], path: "" };
-    if (csv && folder) {
+    if (template === blankCsv && folder) {
       setError("");
-      setCreating({ initial: folder });
+      setCreating({ initial: folder, template });
       return;
     }
     void run(async () => {
       if (!(await canLeave([]))) return;
-      if (folder) addTab({ ...newTab(), folder });
-      else startDraft(csv);
+      if (folder) addTab({ ...newTab(undefined, template), folder });
+      else startDraft(template);
     });
   }
 
@@ -1628,7 +1636,7 @@ export function App() {
       void run(async () => {
         if (!(await canLeave([]))) return;
         setSettings(undefined);
-        startDraft(false, undefined, first.note);
+        startDraft(undefined, undefined, first.note);
       });
       return;
     }
@@ -1677,7 +1685,7 @@ export function App() {
   }, [gitBlocked, creating, adding]);
   const launching = useRef(true);
   const receiving = useRef(Promise.resolve());
-  const shareable = !home && canShareDraft && !isMdx(name) && (!!id || !file);
+  const shareable = !home && canShareDraft && !isMdx(name) && !isCanvas(name) && (!!id || !file);
   const { size } = workspace;
   const pin = file ? () => togglePin(file) : undefined;
   const pinned = file && isPinned(file);
@@ -1805,7 +1813,8 @@ export function App() {
     const { target, directory, settings } = row;
     if (action === "settings") return settings?.();
     if (action === "finder") return void run(() => invoke("show_in_finder", { id: target.root.id, path: target.path }));
-    if (action === "new" || action === "new-csv") return newDocument(action === "new-csv", target);
+    if (action === "new-canvas") return newDocument(blankCanvas, target);
+    if (action === "new" || action === "new-csv") return newDocument(action === "new-csv" ? blankCsv : undefined, target);
     if (action === "path") return void run(() => copyText(target.path ? fullPath(target) : target.root.path));
     if (action === "pin") return togglePin(target);
     if (action === "copy") return void run(async () => copyText(await contents(target)));
@@ -1890,8 +1899,9 @@ export function App() {
       }
       if (action === "save" || action === "save-as")
         void run(() => save(action), true);
+      if (action === "new-canvas") newDocument(blankCanvas);
       if (action === "new" || action === "new-csv")
-        newDocument(action === "new-csv");
+        newDocument(action === "new-csv" ? blankCsv : undefined);
       if (action === "open") pick();
       if (action === "close-tab" && !document.querySelector("dialog[open]"))
         closeTab();
@@ -1985,7 +1995,7 @@ export function App() {
           title={fullPath(target)}
           onClick={() => void run(() => open(target))}
         >
-          {savedAt ? <Save /> : isCsv(target.path) ? <Table /> : <Note />}
+          {savedAt ? <Save /> : isCanvas(target.path) ? <Whiteboard /> : isCsv(target.path) ? <Table /> : <Note />}
           <span>
             {savedAt ? target.path : isCsv(target.path) ? basename(target.path) : (
               <SavedPageTitle
@@ -2072,12 +2082,12 @@ export function App() {
                 key={item.temporary}
                 onClick={() => selectTab(tabs.indexOf(item))}
               >
-                <Note /> <span>{documentLabel(tabName(item))}</span> <small>Draft</small>
+                {isCanvas(tabName(item)) ? <Whiteboard /> : <Note />} <span>{documentLabel(tabName(item))}</span> <small>Draft</small>
               </button>
             ))}
             {[...files.values()].slice(0, 5).map((target) => fileRow(target))}
             {!files.size && !localDrafts.length && (
-              <button onClick={() => newDocument(false, { root, path: "" })}>
+              <button onClick={() => newDocument(undefined, { root, path: "" })}>
                 <SquarePen /> Create a document
               </button>
             )}
@@ -2280,7 +2290,7 @@ export function App() {
                     }
                     onClick={() => selectTab(tabs.indexOf(item))}
                   >
-                    {isCsv(label) ? <Table /> : <Note />}
+                    {isCanvas(label) ? <Whiteboard /> : isCsv(label) ? <Table /> : <Note />}
                     <span>{label}</span>
                     <small>
                       {drafts.length > 1 ? `Draft ${i + 1}` : "Draft"}
@@ -2374,7 +2384,7 @@ export function App() {
                   if (await canLeave([])) showOverview(root);
                 });
               },
-              createIn: (folder) => newDocument(false, folder),
+              createIn: (folder) => newDocument(undefined, folder),
               team: tree,
               toggleChanges: () =>
                 setTeam(team.id, (old) => old && { ...old, only: !old.only }),
@@ -2399,7 +2409,7 @@ export function App() {
                 key={item.temporary}
                 id={draftId(item)}
                 draft={item.draft}
-                markdown={!isCsv(tabName(item)) && !isMdx(tabName(item))}
+                markdown={!isCsv(tabName(item)) && !isMdx(tabName(item)) && !isCanvas(tabName(item))}
                 revision={item.noteRevision}
                 locked={busy || (item === tab && reviewing)}
                 edit={(text) => {
@@ -2432,6 +2442,7 @@ export function App() {
             <Activity mode={board ? "hidden" : "visible"}>
             {home ? locationHome(home) : <DocumentEditor
               session={session}
+              canvasTheme={canvasTheme}
               noteRevision={tab.noteRevision}
               view={tab.view}
               pageIcon={pageIcon}
@@ -2446,7 +2457,7 @@ export function App() {
               newCsv={newCsv}
               capture={!file && !draft && !tab.template && !dirty ? capture : undefined}
               breadcrumbs={
-                !file && !draftTarget && !dirty && !newCsv ? (
+                !file && !draftTarget && !dirty && !newCsv && !isCanvas(name) ? (
                   <strong data-tauri-drag-region>
                     <img
                       className="md-keycap"
@@ -2520,7 +2531,7 @@ export function App() {
                         : () => {
                             if (live.newName) {
                               startDraft(
-                                isCsv(live.newName),
+                                isCsv(live.newName) ? blankCsv : undefined,
                                 live.newName,
                                 reviewText,
                               );
@@ -2567,7 +2578,8 @@ export function App() {
                 </>
               }
               actions={{
-                newCsv: () => newDocument(true),
+                newCsv: () => newDocument(blankCsv),
+                newCanvas: () => newDocument(blankCanvas),
                 saveAs: () => void run(() => save("save-as"), true),
                 saveCopy: () => void run(() => save("copy")),
                 settings: () => setSettings({ section: "App theme" }),
@@ -2709,14 +2721,14 @@ export function App() {
               const name = input.includes(".") ? input : input + extension;
               if (
                 !input || name.startsWith(".") || /[/\\:\p{Cc}]/u.test(name) ||
-                (entry ? !name.endsWith(extension) : !isCsv(name))
+                (entry ? !name.endsWith(extension) : !name.toLowerCase().endsWith(extension))
               ) return setError(extension
                 ? `Enter a filename ending in ${extension} without folders.`
                 : "Enter a folder name without a path.");
               if (entry?.action === "Rename")
                 return moveEntry(entry.source, createIn, entry.directory, false, name);
               void run(async () => {
-                const content = entry ? await contents(entry.source) : blankCsv.content;
+                const content = entry ? await contents(entry.source) : template.content;
                 await createDocument(inFolder(name, createIn), content);
                 setCreating(undefined);
               });
@@ -2871,7 +2883,7 @@ export function App() {
             if (copyPath) {
               const next = newTab(
                 undefined,
-                isCsv(copyPath) ? blankCsv : undefined,
+                isCanvas(copyPath) ? blankCanvas : isCsv(copyPath) ? blankCsv : undefined,
               );
               if (git.root)
                 next.origin = {
@@ -2899,9 +2911,7 @@ export function App() {
             mac ? () => setAgentPicker({ preferenceOnly: true }) : undefined
           }
           locationPath={location?.path}
-          documentPath={
-            current && !isCsv(name) && !isMdx(name) ? current : undefined
-          }
+          documentPath={current && !isCsv(name) && !isMdx(name) ? current : undefined}
           icon={icon}
           version={version}
           updater={updater}

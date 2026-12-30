@@ -260,7 +260,7 @@ export function useSidebarDrops(
               if (kind === "leave") return clear();
               if (payload.paths)
                 documents = payload.paths.some((path) =>
-                  /\.(md|markdown|mdx|csv)$/i.test(path),
+                  /\.(md|markdown|mdx|csv|canvas)$/i.test(path),
                 );
               if (!documents && kind !== "drop") return clear();
               const point = nativePoint(payload.position);

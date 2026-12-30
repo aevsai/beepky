@@ -62,6 +62,7 @@ pub fn install(app: &App, bundled: bool) -> tauri::Result<()> {
     let file = SubmenuBuilder::new(app, "File")
         .item(&action("new", "New Document", "CmdOrCtrl+N")?)
         .item(&action("new-csv", "New CSV", "CmdOrCtrl+Shift+N")?)
+        .text("editor:new-canvas", "New Canvas")
         .separator()
         .item(&action("open", "Open Files…", "CmdOrCtrl+O")?)
         .item(&recent)
@@ -303,6 +304,7 @@ pub fn sidebar_context_menu(
         popup = popup
             .text("editor:sidebar:new", "New Document")
             .text("editor:sidebar:new-csv", "New CSV…")
+            .text("editor:sidebar:new-canvas", "New Canvas")
             .separator();
     } else {
         popup = popup.text("editor:sidebar:open", "Open");
@@ -434,6 +436,7 @@ fn context_icons(popup: &impl tauri::menu::ContextMenu, items: &[tauri::menu::Me
             "editor:sidebar:finder" => "folder",
             "editor:sidebar:new" => "doc.badge.plus",
             "editor:sidebar:new-csv" => "tablecells",
+            "editor:sidebar:new-canvas" => "rectangle.and.pencil.and.ellipsis",
             "editor:sidebar:settings" => "gearshape",
             "editor:sidebar:copy" => "doc.on.clipboard",
             "editor:sidebar:path" => "link",

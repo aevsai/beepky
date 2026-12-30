@@ -8,6 +8,7 @@ import {
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirm } from "@tauri-apps/plugin-dialog";
+import { blankCanvas, isCanvas } from "./canvas";
 import { isCsv } from "@beepky/ui/csv";
 import { FileImageLoader } from "@beepky/ui/rich-editor";
 import { SearchDialog, type SearchMode } from "./SearchDialog";
@@ -34,6 +35,7 @@ import {
   Table,
   History,
   SquarePen,
+  Whiteboard,
 } from "@beepky/ui/icons";
 import {
   CalendarDays,
@@ -57,6 +59,7 @@ import {
   blankCsv,
   dismissBackdrop,
   DocumentEditor,
+  canvasDraftName,
   draftName,
   isMdx,
 } from "./DocumentEditor";
@@ -202,6 +205,7 @@ export function MobileEditor() {
   const welcome = useWelcomeNote("mobile");
   const {
     workspace,
+    canvasTheme,
     update: preferences,
     disclosure,
     remember,
@@ -250,9 +254,10 @@ export function MobileEditor() {
   );
   const draftPositions = useRef(new Map<number, number>());
   const [creating, setCreating] = useState<
-    "copy" | (Target & { csv: boolean })
+    "copy" | (Target & { format?: "csv" })
   >();
   const folder = creating === "copy" ? undefined : creating;
+  const template = folder?.format === "csv" ? blankCsv : undefined;
   const [history, setHistory] = useState(false);
   const [stickies, setStickies] = useState<{
     quote?: string;
@@ -338,7 +343,7 @@ export function MobileEditor() {
     : selectedFolder;
   const documentPath = linked && pageKey(linked);
   const documentKey = documentPath ?? `draft:${current.id}`;
-  const pageIcon = usePageIcon(isCsv(name) ? "" : draft);
+  const pageIcon = usePageIcon(isCsv(name) || isCanvas(name) ? "" : draft);
   const locationId = linked?.root.id ?? current.folder?.root.id;
   const writing = writingStyle(workspace, locationId, documentPath);
   const github = file?.root.branch;
@@ -577,7 +582,7 @@ export function MobileEditor() {
     }
     if (current.autoName && patch.draft !== undefined) {
       patch.copy = !!patch.draft.trim();
-      const name = draftName(patch.draft);
+      const name = isCanvas(current.name) ? canvasDraftName(patch.draft) : draftName(patch.draft);
       patch.name = name === "Untitled" ? blank.name : name;
     }
     setPages((all) =>
@@ -901,11 +906,11 @@ export function MobileEditor() {
           if (folder && input.includes("/"))
             throw Error("Enter a filename without slashes.");
           if (folder && input && !input.includes("."))
-            input += folder.csv ? ".csv" : ".md";
-          if (folder?.csv && !isCsv(input))
-            throw Error("Enter a filename ending in .csv.");
-          if (folder && !folder.csv && !/\.(md|markdown)$/i.test(input))
-            throw Error("Enter a filename ending in .md or .markdown.");
+            input += `.${folder.format ?? (isCanvas(name) ? "canvas" : "md")}`;
+          if (folder?.format && !input.toLowerCase().endsWith(`.${folder.format}`))
+            throw Error(`Enter a filename ending in .${folder.format}.`);
+          if (folder && !template && (isCanvas(name) ? !isCanvas(input) : !/\.(md|markdown)$/i.test(input)))
+            throw Error(isCanvas(name) ? "Enter a filename ending in .canvas." : "Enter a filename ending in .md or .markdown.");
           const path = action.directory
             ? [...action.directory.split("/"), input]
             : input.split("/");
@@ -914,10 +919,11 @@ export function MobileEditor() {
             path.some(
               (part) => !part || part.startsWith(".") || part.includes("\\"),
             ) ||
-            !/\.(md|markdown|mdx|csv)$/i.test(filename)
+            !/\.(md|markdown|mdx|csv|canvas)$/i.test(filename) ||
+            (!folder && isCanvas(filename) !== isCanvas(name))
           )
             throw Error(
-              "Enter a relative path ending in .md, .markdown, .mdx or .csv.",
+              "Enter a relative path in the original format (.md, .markdown, .mdx, .csv or .canvas).",
             );
           if (
             pages.some(
@@ -927,7 +933,7 @@ export function MobileEditor() {
             )
           )
             throw Error("This file is already open. Choose a new name.");
-          const content = folder?.csv ? blankCsv.content : draft;
+          const content = template?.content ?? draft;
           const { version } = await location<{ version: string }>({
             action: "create",
             id,
@@ -938,7 +944,7 @@ export function MobileEditor() {
           setRevision((value) => value + 1);
           const target = targetOf({ root, path });
           remember(target, Date.now());
-          if (folder && !folder.csv) {
+          if (folder && !template) {
             attachNotes(documentKey, pageKey(target));
             if (current.pinned && !isPinned(target)) togglePin(target);
             update({
@@ -1350,14 +1356,14 @@ export function MobileEditor() {
     </button>
   );
   function icon(file: string) {
-    return isCsv(file) ? <Table /> : <NoteIcon />;
+    return isCanvas(file) ? <Whiteboard /> : isCsv(file) ? <Table /> : <NoteIcon />;
   }
   function pageRow(page: Page) {
     const target =
       page.file && !singleFile(page.file.root.id)
         ? targetOf(page.file)
         : undefined;
-    const custom = !isCsv(page.name) && readPageIcon(page.draft);
+    const custom = !isCsv(page.name) && !isCanvas(page.name) && readPageIcon(page.draft);
     return (
       <button
         key={page.id}
@@ -1393,22 +1399,23 @@ export function MobileEditor() {
     openPages([{ ...blank, id: nextId.current++, quiet: true }]);
     if (!home || !rail) openOverview();
   }
-  function newDraft(folder?: Target) {
+  function newDraft(folder?: Target, canvas = false) {
     if (busy || sharing.review || review) return;
     openPages([
       {
         ...blank,
+        ...(canvas && { name: blankCanvas.name, draft: blankCanvas.content, saved: blankCanvas.content, copy: true }),
         id: nextId.current++,
         placeholder: false,
         folder,
       },
     ]);
   }
-  function createHere(csv = false) {
-    if (!csv) return newDraft(destinationFolder);
-    if (!destinationFolder) return void run("csv");
+  function createHere(format?: "csv" | "canvas") {
+    if (format !== "csv") return newDraft(destinationFolder, format === "canvas");
+    if (!destinationFolder) return void run(format);
     setError("");
-    setCreating({ ...destinationFolder, csv });
+    setCreating({ ...destinationFolder, format });
   }
   const addLocations = (
     <div className="md-go-providers">
@@ -1629,7 +1636,7 @@ export function MobileEditor() {
   function save() {
     if (!saveFolder) return void saveFile(current);
     setError("");
-    setCreating({ ...saveFolder, csv: false });
+    setCreating(saveFolder);
   }
   const canSaveInPlace = !!saveFolder || (!!file && !github);
   function bar(menuId: string) {
@@ -1745,7 +1752,7 @@ export function MobileEditor() {
         {previous && (
           <button
             className="md-bubble md-resume"
-            data-glass={isCsv(previous.name) ? "tablecells" : "doc.text"}
+            data-glass={isCanvas(previous.name) ? "rectangle.and.pencil.and.ellipsis" : isCsv(previous.name) ? "tablecells" : "doc.text"}
             aria-label={`Resume ${previous.name}`}
             onClick={() => select(pages.indexOf(previous))}
           >
@@ -1783,8 +1790,11 @@ export function MobileEditor() {
   }
   const newFileActions = (
     <>
-      <button onClick={() => createHere(true)}>
+      <button onClick={() => createHere("csv")}>
         <FileSpreadsheet /> New CSV
+      </button>
+      <button onClick={() => createHere("canvas")}>
+        <Whiteboard /> New canvas
       </button>
       {destinationFolder && (
         <button onClick={() => newDraft()}>
@@ -1891,7 +1901,7 @@ export function MobileEditor() {
           location={linked?.root.id}
           close={() => setStickies(undefined)}
           insert={
-            isCsv(name) || isMdx(name)
+            isCsv(name) || isMdx(name) || isCanvas(name)
               ? undefined
               : (text) => {
                   sharing.edited();
@@ -2239,10 +2249,10 @@ export function MobileEditor() {
             }}
           >
             <h2 id="create-heading">
-              {folder?.csv
+              {template
                 ? "New CSV"
                 : folder
-                  ? "New document"
+                  ? isCanvas(name) ? "New canvas" : "New document"
                   : "Save as new file"}
             </h2>
             {!folder && (
@@ -2258,7 +2268,7 @@ export function MobileEditor() {
                 required
                 defaultValue={
                   folder
-                    ? folder.csv
+                    ? template
                       ? ""
                       : name
                     : file && !github
@@ -2266,8 +2276,8 @@ export function MobileEditor() {
                       : name
                 }
                 placeholder={
-                  folder?.csv
-                    ? blankCsv.name
+                  template
+                    ? template.name
                     : folder
                       ? "Untitled.md"
                       : "Notes/Idea.md"
@@ -2469,6 +2479,7 @@ export function MobileEditor() {
         <FileImageLoader.Provider value={loadImage}>
           <DocumentEditor
             key={`${current.id}:${sharing.generation}:${current.reload ?? 0}`}
+            canvasTheme={canvasTheme}
             pageIcon={pageIcon}
             photoKey={documentKey}
             onSticky={(quote) => setStickies({ add: true, quote })}
@@ -2581,7 +2592,7 @@ export function MobileEditor() {
                   <button onClick={() => setStickies({})}>
                     <StickyNote /> Saved stickies…
                   </button>
-                  {!isMdx(name) && sharing.action}
+                  {!isMdx(name) && !isCanvas(name) && sharing.action}
                 </>
               ),
               focus: workspace.writingFocus,
@@ -2651,7 +2662,7 @@ export function MobileEditor() {
             }
           />
         </FileImageLoader.Provider>
-        {!sharing.review && !isCsv(name) && !isMdx(name) && (
+        {!sharing.review && !isCsv(name) && !isMdx(name) && !isCanvas(name) && (
           <MobileMargins
             key={documentKey}
             target={documentKey}

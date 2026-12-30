@@ -43,6 +43,7 @@ import {
   TableIcon,
   TextBoldIcon,
   UserRoundSearchIcon,
+  WhiteboardIcon,
 } from "@hugeicons/core-free-icons";
 
 function icon(glyph: IconSvgElement) {
@@ -101,3 +102,4 @@ export const SquarePen = icon(SquarePenIcon);
 export const Strikethrough = icon(StrikethroughIcon);
 export const Table = icon(TableIcon);
 export const UserRoundSearch = icon(UserRoundSearchIcon);
+export const Whiteboard = icon(WhiteboardIcon);

@@ -15,6 +15,15 @@
       </dict>
     </dict>
     <dict>
+      <key>UTTypeIdentifier</key><string>app.beepky.canvas</string>
+      <key>UTTypeDescription</key><string>JSON Canvas</string>
+      <key>UTTypeConformsTo</key><array><string>public.json</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>canvas</string></array>
+      </dict>
+    </dict>
+    <dict>
       <key>UTTypeIdentifier</key><string>app.beepky.mdx</string>
       <key>UTTypeDescription</key><string>MDX document</string>
       <key>UTTypeConformsTo</key><array><string>public.plain-text</string></array>

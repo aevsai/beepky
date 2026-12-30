@@ -99,6 +99,13 @@
         "rank": "Alternate"
       },
       {
+        "ext": ["canvas"],
+        "role": "Editor",
+        "name": "JSON Canvas",
+        "contentTypes": ["app.beepky.canvas"],
+        "rank": "Alternate"
+      },
+      {
         "ext": ["csv"],
         "role": "Editor",
         "name": "Comma-separated values",

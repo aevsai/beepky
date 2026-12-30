@@ -10,7 +10,7 @@ use std::{fs, path::Path};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
-const EXTENSIONS: &[&str] = &["md", "markdown", "mdx", "csv"];
+const EXTENSIONS: &[&str] = &["md", "markdown", "mdx", "csv", "canvas"];
 
 fn document_name(name: &str) -> Result<(), String> {
     let path = Path::new(name);
@@ -21,7 +21,7 @@ fn document_name(name: &str) -> Result<(), String> {
     {
         Ok(())
     } else {
-        Err("Choose a .md, .markdown, .mdx or .csv file.".into())
+        Err("Choose a .md, .markdown, .mdx, .csv or .canvas file.".into())
     }
 }
 
@@ -123,6 +123,12 @@ async fn mobile_location(
     request: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let title = request["action"] == "title";
+    let filename = request["path"]
+        .as_array()
+        .and_then(|path| path.last())
+        .and_then(|name| name.as_str())
+        .unwrap_or_default()
+        .to_owned();
     let query = if request["action"] == "match" {
         let query = request["query"]
             .as_str()
@@ -143,14 +149,14 @@ async fn mobile_location(
     if title {
         // Use the desktop title rules without passing the document prefix to the WebView.
         let prefix = reply["content"].as_str().unwrap_or_default();
-        let (title, date) = beepky_folders::page_preview(prefix.as_bytes());
+        let (title, date) = beepky_folders::document_preview(&filename, prefix.as_bytes());
         return Ok(serde_json::json!({"title": title, "date": date}));
     }
     if let Some((query, titles)) = query {
         let body = reply["content"].as_str().ok_or("Missing file content")?;
         let snippet = beepky_folders::search_snippet(body, &query, true);
         let title = if titles && snippet.is_some() {
-            beepky_folders::page_title(body.as_bytes())
+            beepky_folders::document_preview(&filename, body.as_bytes()).0
         } else {
             None
         };

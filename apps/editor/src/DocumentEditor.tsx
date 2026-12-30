@@ -1,5 +1,7 @@
 import {
   Fragment,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -54,6 +56,8 @@ import {
   StickyNote,
   Table2,
 } from "lucide-react";
+import { Whiteboard } from "@beepky/ui/icons";
+import { canvasTitle, isCanvas, parseCanvas } from "./canvas";
 import { SelectionFiles, Stickies, type NoteTools } from "./Notes";
 import { usePhotoFrames, useWritingFocus } from "./Writing";
 import { FindBar } from "./FindBar";
@@ -74,6 +78,7 @@ import {
 import "./editor.css";
 import "./print.css";
 
+const CanvasEditor = lazy(() => import("./CanvasEditor"));
 const lowlight = createLowlight();
 export const scripts = CodeBlockLowlight.extend({
   addProseMirrorPlugins() {
@@ -334,6 +339,11 @@ function ProposalSource({
 
 export const blankCsv = { name: "Untitled.csv", content: ",,\n,,\n,,\n" };
 
+export function canvasDraftName(draft: string) {
+  const stem = draftName(canvasTitle(draft)).replace(/\.md$/i, "");
+  return isCanvas(stem) ? stem : `${stem}.canvas`;
+}
+
 export function draftName(draft: string) {
   const { body } = splitMarkdownFrontmatter(draft);
   // Leave room for a numbered suffix and extension even with four-byte characters.
@@ -370,6 +380,7 @@ type DocumentActions = {
   toggleFocus?: () => void;
   exitFocus?: () => void;
   newCsv?: () => void;
+  newCanvas?: () => void;
   edit?: ReactNode;
   saveAs: () => void;
   saveCopy?: () => void;
@@ -442,6 +453,7 @@ function DocumentSession({
   onSticky,
   notes,
   newCsv,
+  canvasTheme,
   value,
   onChange,
   searchAction,
@@ -474,6 +486,7 @@ function DocumentSession({
   onSticky?: (quote: string) => void;
   notes?: NoteTools;
   newCsv?: boolean;
+  canvasTheme?: React.ComponentProps<typeof CanvasEditor>["theme"];
   value: string;
   onChange: (value: string) => void;
   searchAction?: ReactNode;
@@ -501,13 +514,18 @@ function DocumentSession({
 }) {
   const csv = isCsv(name);
   const mdx = isMdx(name);
+  const canvas = isCanvas(name);
+  const board = useMemo(() => canvas ? parseCanvas(value) : undefined, [canvas, value]);
+  const invalidCanvas = canvas && !board;
+  const markdown = !csv && !canvas;
   const [grid, setGrid] = useState(() => (csv ? csvTable(value) : undefined));
-  const [rich, setRich] = useState(() => richSource(csv || mdx ? "" : value));
+  const [rich, setRich] = useState(() => richSource(!markdown || mdx ? "" : value));
   const [editingSource, setSource] = useState(
-    () => !!grid?.error || !!view?.current.source,
+    () => invalidCanvas || !!grid?.error || !!view?.current.source,
   );
   // The Markdown serializer cannot round-trip JSX, expressions or imports.
-  const source = mdx || editingSource;
+  const source = mdx || editingSource || invalidCanvas;
+  if (invalidCanvas && !editingSource) setSource(true);
   // Source follows value directly. Refresh the parsed views only for external edits.
   const [loadedRevision, setLoadedRevision] = useState(noteRevision);
   if (loadedRevision !== noteRevision) {
@@ -516,7 +534,7 @@ function DocumentSession({
       const next = csvTable(value);
       setGrid(next);
       if (next.error) setSource(true);
-    } else if (!source) setRich(richSource(value));
+    } else if (!source && markdown) setRich(richSource(value));
   }
   const outlineId = useId();
   const [outline, setOutline] = useState<HTMLDivElement | null>(null);
@@ -553,14 +571,14 @@ function DocumentSession({
     streaming && !mirror,
   );
   const focus = actions?.focus ?? "";
-  const writing = !csv && !source && !review ? editor : null;
+  const writing = markdown && !source && !review ? editor : null;
   useWritingFocus(writing, focus);
   const photoTools = usePhotoFrames(photoKey ?? notes?.document);
   const [find, setFind] = useState(findRequest);
   const [inspector, setInspector] = useState<"metadata" | "icon">();
   const metadataOpen = inspector === "metadata" && !review;
   const showMetadataButton =
-    !compact && !csv && splitMarkdownFrontmatter(value).body !== value;
+    !compact && markdown && splitMarkdownFrontmatter(value).body !== value;
   const canToggleOutline = !!contents && !zen && !(writing && focus);
   const visible =
     !zen && !metadataOpen && !review &&
@@ -660,7 +678,10 @@ function DocumentSession({
     view,
   ]);
   useEffect(() => {
-    if (findRequest) setFind(findRequest);
+    if (findRequest) {
+      if (canvas) setSource(true);
+      setFind(findRequest);
+    }
   }, [findRequest]);
   function jumpToSource(offset: number) {
     if (!area) return;
@@ -702,6 +723,9 @@ function DocumentSession({
         const next = csvTable(value);
         setGrid(next);
         if (next.error) return;
+      } else if (canvas) {
+        if (!board) return;
+        setFind(undefined);
       } else setRich(richSource(value));
     }
     if (view) view.current.source = !source;
@@ -725,7 +749,7 @@ function DocumentSession({
       if (actions?.exportPdf) await actions.exportPdf();
       else {
         const previous = document.title;
-        document.title = name.replace(/\.(md|markdown|mdx|csv)$/i, "");
+        document.title = name.replace(/\.(md|markdown|mdx|csv|canvas)$/i, "");
         try {
           await window.print();
         } finally {
@@ -738,10 +762,11 @@ function DocumentSession({
       setExporting(false);
     }
   }
+  const canExport = !canvas || source;
   const workspaceSticky = notes?.scope === "Workspace" && notes.workspace;
   const stickyLabel = workspaceSticky ? "Add workspace sticky" : "Add sticky";
   useMenuCommands({
-    "export-pdf": !review && !exporting && exportPdf,
+    "export-pdf": canExport && !review && !exporting && exportPdf,
     "save-copy": !review && actions?.saveCopy,
     source: !mdx && [source ? "Return to Editor" : "Show Source", toggleSource],
     outline: canToggleOutline && [
@@ -753,8 +778,8 @@ function DocumentSession({
         focus ? "Exit Writing Focus" : "Enter Writing Focus",
         actions.toggleFocus,
       ],
-    metadata: !csv && (() => setInspector("metadata")),
-    "page-icon": !csv && (() => setInspector("icon")),
+    metadata: markdown && (() => setInspector("metadata")),
+    "page-icon": markdown && (() => setInspector("icon")),
     sticky: notes && [
       workspaceSticky ? "Add Workspace Sticky" : "Add Sticky",
       () => addSticky.current?.(),
@@ -794,7 +819,10 @@ function DocumentSession({
       title="Find in document (⌘F)"
       aria-keyshortcuts="Meta+F"
       aria-expanded={!!find}
-      onClick={() => setFind(find ? undefined : {})}
+      onClick={() => {
+        if (canvas) setSource(true);
+        setFind(find ? undefined : {});
+      }}
     >
       <Search />
       {menuSearch && <span>Find in document</span>}
@@ -991,7 +1019,7 @@ function DocumentSession({
                   {compact && writing && focus && (
                     <button onClick={actions?.exitFocus}>Exit focus</button>
                   )}
-                  {!csv && (
+                  {markdown && (
                     <button
                       aria-haspopup="dialog"
                       onClick={() => setInspector("icon")}
@@ -999,7 +1027,7 @@ function DocumentSession({
                       <Smile /> Page icon…
                     </button>
                   )}
-                  {!csv && (
+                  {markdown && (
                     <button onClick={() => setInspector("metadata")}>
                       <FileSliders />
                       Metadata…
@@ -1031,6 +1059,11 @@ function DocumentSession({
                           <Table2 /> New CSV
                         </button>
                       )}
+                      {actions.newCanvas && (
+                        <button onClick={actions.newCanvas}>
+                          <Whiteboard /> New canvas
+                        </button>
+                      )}
                       <button
                         aria-keyshortcuts={
                           actions.saveAsDefault
@@ -1047,9 +1080,9 @@ function DocumentSession({
                           <Copy /> Save a copy…
                         </button>
                       )}
-                      <button disabled={exporting} onClick={exportPdf}>
+                      {canExport && <button disabled={exporting} onClick={exportPdf}>
                         <FileDown /> Export to PDF…
-                      </button>
+                      </button>}
                       {actions.pin && (
                         <button onClick={actions.pin}>
                           {actions.pinned ? <PinOff /> : <Pin />}
@@ -1116,6 +1149,11 @@ function DocumentSession({
           </div>
         </header>
         {notice}
+        {invalidCanvas && (
+          <div role="status" className="md-csv-warning">
+            Can’t display this JSON Canvas. Check the JSON, card fields and connections in Source.
+          </div>
+        )}
         {!review && grid?.error && (
           <div role="status" className="md-csv-warning">
             {grid.error}. Editing the complete file in Source.
@@ -1169,7 +1207,7 @@ function DocumentSession({
               readOnly={!!review}
               autoFocus
               aria-label={
-                csv ? "CSV source" : mdx ? "MDX source" : "Markdown source"
+                canvas ? "Canvas source" : csv ? "CSV source" : mdx ? "MDX source" : "Markdown source"
               }
               spellCheck={false}
               autoCorrect="off"
@@ -1179,6 +1217,18 @@ function DocumentSession({
                 onChange(sourceEdit(value, event.currentTarget.value))
               }
             />
+          ) : board ? (
+            <Suspense fallback={<span role="status">Loading canvas…</span>}>
+              <CanvasEditor
+                key={noteRevision}
+                theme={canvasTheme}
+                codeBlock={scripts}
+                board={board}
+                value={value}
+                onChange={onChange}
+                onLink={onLink}
+              />
+            </Suspense>
           ) : grid ? (
             <div
               ref={setProse}
@@ -1310,7 +1360,7 @@ function DocumentSession({
             hidden={!visible}
             className="md-outline"
           >
-            {source && !csv && (
+            {source && markdown && (
               <SourceOutline
                 value={value}
                 register={setContents}

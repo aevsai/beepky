@@ -207,23 +207,31 @@
   background: transparent;
 }
 .board-grid .sticky-sheet {
-  background: color-mix(in srgb, var(--paper) 60%, white);
+  height: 100cqw;
+}
+.board-grid .sticky-sheet,
+.canvas-card > .sticky-sheet {
+  --sticky-paper: color-mix(in srgb, var(--paper) 60%, white);
+  background: var(--sticky-paper);
   color: #29231f;
   display: flex;
   flex-direction: column;
   width: 100%;
   min-width: 0;
-  height: 100cqw;
   padding: 22px 15px 12px;
   gap: 8px;
   text-align: left;
   white-space: pre-wrap;
 }
+.dark .canvas-card > .sticky-sheet {
+  background: color-mix(in srgb, var(--sticky-paper) 92%, black);
+}
 .dark .board-grid .sticky-sheet {
   background: color-mix(in srgb, var(--paper) 30%, #18151e);
   color: color-mix(in srgb, var(--paper) 28%, white);
 }
-.board-grid .sticky-sheet::before {
+.board-grid .sticky-sheet::before,
+.canvas-card > .sticky-sheet::before {
   content: "";
   position: absolute;
   inset-block-start: -8px;

@@ -140,7 +140,7 @@ pub async fn review(
     expected: Expected,
 ) -> Result<Value, String> {
     if !is_editor_file(&path) {
-        return Err("Choose a Markdown or CSV file.".into());
+        return Err("Choose a Markdown, MDX, CSV or Canvas file.".into());
     }
     let root = repository(store, &id)?;
     let file = store
