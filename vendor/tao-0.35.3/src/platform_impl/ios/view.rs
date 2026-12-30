@@ -29,7 +29,7 @@ use crate::{
       id, nil, CGFloat, CGPoint, CGRect, UIForceTouchCapability, UIInterfaceOrientationMask,
       UIRectEdge, UITouchPhase, UITouchType, BOOL, NO, YES,
     },
-    scene::{app_supports_multiple_scenes, multiple_scenes_enabled},
+    scene::{app_supports_multiple_scenes, scenes_enabled},
     window::PlatformSpecificWindowBuilderAttributes,
     DeviceId,
   },
@@ -537,9 +537,8 @@ pub unsafe fn create_window(
     "Failed to initialize `UIWindow` instance"
   );
 
-  if multiple_scenes_enabled() {
-    // if multiple scenes is enabled in Info.plist, we need to assign it
-    // regarless of whether the device supports multiple scenes or not
+  if scenes_enabled() {
+    // Attach the window even when UIKit only allows a single scene.
     if let Some(scene) = app_state::unitialized_scene() {
       let _: () = msg_send![window, setWindowScene: Retained::as_ptr(&scene)];
     } else if !app_supports_multiple_scenes() {
@@ -747,7 +746,7 @@ pub fn create_delegate_class() {
       did_finish_launching as extern "C" fn(_, _, _, _) -> _,
     );
 
-    if multiple_scenes_enabled() {
+    if scenes_enabled() {
       decl.add_method(
         sel!(application:configurationForConnectingSceneSession:options:),
         configuration_for_connecting_scene_session as extern "C" fn(_, _, _, _, _) -> _,

@@ -28,7 +28,7 @@ use crate::{
       CFRunLoopTimerRef, CFRunLoopTimerSetNextFireDate, CGRect, CGSize, NSInteger,
       NSOperatingSystemVersion, NSUInteger,
     },
-    scene::multiple_scenes_enabled,
+    scene::scenes_enabled,
   },
   window::WindowId as RootWindowId,
 };
@@ -608,7 +608,7 @@ pub unsafe fn will_launch(queued_event_handler: Box<dyn EventHandler>) {
 // requires main thread
 pub unsafe fn did_finish_launching() {
   // when app is run in scenes lifecycle mode, we defer the did_finish_launching call to the first scene setup
-  if !multiple_scenes_enabled() {
+  if !scenes_enabled() {
     on_app_ready();
   }
 }

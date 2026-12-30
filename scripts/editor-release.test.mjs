@@ -13,6 +13,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 
+test("iPad opens additional documents in the existing editor scene", () => {
+  const plist = readFileSync("apps/editor/src-tauri/Info.ios.plist", "utf8");
+  assert.match(plist, /<key>UIApplicationSupportsMultipleScenes<\/key>\s*<false\s*\/>/);
+});
+
 test("iOS replaces desktop capabilities and only connects to the production draft relay", () => {
   const config = (suffix) =>
     JSON.parse(
