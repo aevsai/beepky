@@ -126,8 +126,11 @@ test("iOS starts with capture and makes the welcome note available from Home", a
     screen.getByText(/automatically after a pause/),
   ).toBeTruthy();
   await act(async () => fireEvent.click(screen.getByText("Close page")));
-  expect(overview().getByLabelText("Welcome to Beepky.md")).toBeTruthy();
-  fireEvent.click(screen.getByLabelText("Close navigation"));
+  const home = overview();
+  expect(home.getByLabelText("Welcome to Beepky.md")).toBeTruthy();
+  expect(home.queryByLabelText("Close navigation")).toBeNull();
+  expect(home.queryByLabelText("New")).toBeNull();
+  fireEvent.click(home.getByText("Return to editor"));
   expect(confirm).not.toHaveBeenCalled();
   expect(screen.getByRole("region", { name: "Untitled.md" })).toBeTruthy();
   view.unmount();
@@ -136,7 +139,8 @@ test("iOS starts with capture and makes the welcome note available from Home", a
 });
 
 function overview() {
-  fireEvent.click(screen.getByLabelText("Browse files"));
+  if (!screen.queryByRole("complementary", { name: "Home" }))
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
   return within(screen.getByRole("complementary", { name: "Home" }));
 }
 function renderOverview() {
@@ -817,7 +821,7 @@ test("mobile reuses location icons, writing settings and Markdown actions withou
       .getByRole("group", { name: "Archive" })
       .querySelector(".md-location-icon")!.textContent,
   ).toBe("");
-  fireEvent.click(screen.getByLabelText("Close navigation"));
+  fireEvent.click(screen.getByText("Return to editor"));
   fireEvent.click(screen.getByLabelText("Settings"));
   expect(screen.queryByText("Finder")).toBeNull();
   expect(screen.queryByText("Updates")).toBeNull();
@@ -850,7 +854,7 @@ test("mobile reuses location icons, writing settings and Markdown actions withou
   fireEvent.click(screen.getByText("Reset icon"));
   fireEvent.click(screen.getByLabelText("Back to Locations"));
   expect((await icon()).textContent).toBe("");
-  fireEvent.click(screen.getByLabelText("Close navigation"));
+  fireEvent.click(screen.getByText("Return to editor"));
   fireEvent.click(screen.getByText("Page icon…"));
   fireEvent.change(screen.getByLabelText("Emoji"), { target: { value: "🍏" } });
   fireEvent.click(screen.getByText("Set emoji"));
@@ -1328,7 +1332,7 @@ test.each([390, 1024])(
     );
     expect(nav.getAllByText("S").length).toBeGreaterThan(0);
     expect(latest.filter((name) => name === "Article.md")).toHaveLength(1);
-    fireEvent.click(screen.getByLabelText("Close navigation"));
+    fireEvent.click(screen.getByText("Return to editor"));
     fireEvent.click(screen.getByText("Version history…"));
     const dialog = within(
       screen.getByRole("dialog", { name: "Version history" }),
@@ -1903,7 +1907,7 @@ test("the phone location bar browses, creates siblings, and returns to a draft w
   fireEvent.click(await nav.findByRole("button", { name: "Plans" }));
   fireEvent.keyDown(window, { key: "s", metaKey: true });
   expect(invoke).not.toHaveBeenCalledWith("export_document", expect.anything());
-  fireEvent.click(nav.getByLabelText("New"));
+  fireEvent.click(nav.getByLabelText("Browse options"));
   expect(nav.getByText("Create in Notes/Plans")).toBeTruthy();
   fireEvent.click(nav.getByText("New note"));
   expect(screen.queryByLabelText("Filename")).toBeNull();
@@ -1978,7 +1982,7 @@ test("the phone location bar browses, creates siblings, and returns to a draft w
   fireEvent.click(home.getByText("Changes"));
   expect(home.getByText("Plans/Trip.md")).toBeTruthy();
   expect(home.getByText("Plans/Costs.csv")).toBeTruthy();
-  fireEvent.click(screen.getByLabelText("Close navigation"));
+  fireEvent.click(screen.getByText("Return to editor"));
   expect(screen.getByText("Itinerary")).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Back"));
   await screen.findByRole("heading", { name: "Plans" });
@@ -2135,7 +2139,7 @@ test("mobile shares the documentation tree, compact folders and book resume with
       .filter((b) => b.hasAttribute("data-nav-item"))
       .map((b) => b.textContent),
   ).toEqual(["index", "Welcome aboard", "setup", "end", "examples"]);
-  fireEvent.click(screen.getByLabelText("Close navigation"));
+  fireEvent.click(screen.getByText("Return to editor"));
   fireEvent.click(screen.getByText("Source"));
   fireEvent.change(screen.getByLabelText("Markdown source"), {
     target: { value: "Still editing" },
@@ -2268,13 +2272,13 @@ test("iPhone browses GitHub folders without reopening README or writing to the b
   fireEvent.click(screen.getByText("Source"));
   const draft = screen.getByLabelText("Markdown source");
   fireEvent.change(draft, { target: { value: "Unsaved README" } });
-  fireEvent.click(screen.getByLabelText("Browse files"));
+  fireEvent.click(screen.getByRole("button", { name: "Home" }));
   fireEvent.click(
     screen.getByLabelText("Browse org/docs · main"),
   );
   fireEvent.click(await screen.findByText("Refresh folder"));
   await screen.findByRole("button", { name: "README.md" });
-  fireEvent.click(screen.getByLabelText("Close navigation"));
+  fireEvent.click(screen.getByText("Return to editor"));
   expect(screen.getByDisplayValue("Unsaved README")).toBe(draft);
   await act(async () => fireEvent.click(screen.getByLabelText("New document")));
   expect(screen.getByRole("region", { name: "Untitled.md" })).toBeTruthy();

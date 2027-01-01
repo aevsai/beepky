@@ -74,10 +74,10 @@ export function installGlassButtons() {
     if (!bridge) return;
     const buttons = new Map<number, HTMLButtonElement>();
     const items = [];
-    // Leave popover dismissal and keyboard hints entirely to WebKit.
+    // Let WebKit move its own buttons while the two panels slide.
     if (
       !document.hidden &&
-      !document.querySelector(":popover-open, .md-key-hints")
+      !document.querySelector(":popover-open, .md-key-hints, .md-mobile[data-swiping]")
     ) {
       for (const button of document.querySelectorAll<HTMLButtonElement>(
         ".md-mobile button[data-glass]",
@@ -183,6 +183,7 @@ export function installGlassButtons() {
       "disabled",
       "inert",
       "data-glass",
+      "data-swiping",
       "data-keyboard",
       "aria-label",
       "aria-pressed",

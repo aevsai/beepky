@@ -55,7 +55,7 @@
     --blueprint-line: 204 204 204;
   }
 }
-.md-page:has(.canvas-editor[data-blueprint]) > header :is(.md-path, strong, .md-mobile-name) {
+.md-page:has(.canvas-editor[data-blueprint]) > header :is(.md-path, strong) {
   font-family: var(--writing-font);
 }
 [data-accent="Auto"] .canvas-editor[data-blueprint] {

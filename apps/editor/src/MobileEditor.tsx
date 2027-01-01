@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import { blankCanvas, isCanvas } from "./canvas";
@@ -41,7 +42,6 @@ import {
   CalendarDays,
   Palette,
   StickyNote,
-  Check,
   ChevronLeft,
   ArrowUp,
   House,
@@ -71,7 +71,6 @@ import {
   LocationChanges,
   LocationPicker,
   LocationStyleDialog,
-  OverviewMenu,
 } from "./MobileBrowser";
 import { useMobileShare, type Note } from "./MobileShare";
 import {
@@ -455,8 +454,9 @@ export function MobileEditor() {
       const caret = selection.getRangeAt(0).getBoundingClientRect();
       if (!caret.height) return;
       const bounds = panel.getBoundingClientRect();
-      if (caret.top < bounds.top + 12)
-        panel.scrollTop += caret.top - bounds.top - 12;
+      const visibleTop =
+        bounds.top + parseFloat(getComputedStyle(panel).scrollPaddingTop);
+      if (caret.top < visibleTop) panel.scrollTop += caret.top - visibleTop;
       else if (caret.bottom > bounds.bottom - 12)
         panel.scrollTop += caret.bottom - bounds.bottom + 12;
     };
@@ -1628,10 +1628,6 @@ export function MobileEditor() {
       </section>
     );
   }
-  const parentName = file
-    ? (file.path.at(-2) ?? file.root.name)
-    : current.folder &&
-      (basename(current.folder.path) || current.folder.root.path);
   const openOverview = () => {
     setHome(true);
     resetFolder();
@@ -1640,13 +1636,36 @@ export function MobileEditor() {
     resetFolder();
     setHome(false);
   }
-  const swipe = useRef<{ x: number; y: number; distance: number } | null>(null);
-  function cancelSwipe(root: HTMLElement) {
+  const [swiping, setSwiping] = useState(false);
+  const sidebar = useRef<HTMLElement>(null);
+  const swipe = useRef<{
+    x: number;
+    y: number;
+    distance: number;
+    width?: number;
+    settling?: Animation[];
+  } | null>(null);
+  function resetSwipe() {
+    swipe.current?.settling?.forEach((a) => a.cancel());
     swipe.current = null;
-    root.style.removeProperty("--swipe");
+    if (frame.current) frame.current.style.translate = "";
+    if (sidebar.current) sidebar.current.style.translate = "";
+    setSwiping(false);
+  }
+  // Rotation can replace full-screen Home with a rail mid-gesture.
+  useLayoutEffect(() => resetSwipe, [home, rail]);
+  function swipePanels(width: number, distance: number) {
+    const revealed = home ? width - distance : distance;
+    // A visible rail already occupies its width in the flex layout.
+    const editorX = revealed - (rail && home ? width : 0);
+    const sidebarX = (revealed - width) * (rail ? 1 : 0.25);
+    return [
+      [frame.current!, `${editorX}px`],
+      [sidebar.current!, `${sidebarX}px`],
+    ] as const;
   }
   function beginSwipe(event: React.TouchEvent<HTMLElement>) {
-    cancelSwipe(event.currentTarget);
+    if (swipe.current) return endSwipe(false);
     const target = event.target as Element;
     if (
       busy || review || sharing.review || event.touches.length !== 1 ||
@@ -1665,22 +1684,46 @@ export function MobileEditor() {
   }
   function moveSwipe(event: React.TouchEvent<HTMLElement>) {
     const start = swipe.current;
-    if (!start) return;
-    if (event.touches.length !== 1) return cancelSwipe(event.currentTarget);
+    if (!start || start.settling) return;
+    if (event.touches.length !== 1) return endSwipe(false);
     const { clientX, clientY } = event.touches[0];
     const dx = (clientX - start.x) * (home ? -1 : 1);
     const dy = Math.abs(clientY - start.y);
-    if (dx < -8 || (dy > 8 && dy * 2 > dx))
-      return cancelSwipe(event.currentTarget);
+    if (dx < -8 || (dy > 8 && dy * 2 > dx)) return endSwipe(false);
     start.distance = Math.max(0, dx);
-    event.currentTarget.style.setProperty("--swipe", String(Math.min(1, start.distance / 64)));
+    if (!start.width) {
+      if (dx < 8 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      // Mount Home once, without committing navigation or reflowing the editor.
+      flushSync(() => setSwiping(true));
+      start.width = (rail ? sidebar : frame).current!.offsetWidth;
+    }
+    const distance = Math.min(start.width, start.distance);
+    for (const [node, x] of swipePanels(start.width, distance))
+      node.style.translate = x;
   }
-  function endSwipe(event: React.TouchEvent<HTMLElement>) {
-    const distance = swipe.current?.distance ?? 0;
-    cancelSwipe(event.currentTarget);
-    if (distance < 64) return;
-    if (home) closeOverview();
-    else openOverview();
+  async function endSwipe(released: boolean) {
+    const start = swipe.current;
+    if (!start || start.settling) return;
+    const commit = released && start.distance >= 64;
+    if (!start.width) {
+      swipe.current = null;
+      if (commit) (home ? closeOverview : openOverview)();
+      return;
+    }
+    const panels = swipePanels(start.width, commit ? start.width : 0);
+    start.settling = panels.map(([node, translate]) =>
+      node.animate([{ translate: node.style.translate }, { translate }], {
+        duration: 250,
+        easing: "cubic-bezier(0.32, 0.72, 0, 1)",
+        fill: "forwards",
+      }),
+    );
+    await Promise.allSettled(start.settling.map((a) => a.finished));
+    if (swipe.current !== start) return;
+    flushSync(() => {
+      resetSwipe();
+      if (commit) (home ? closeOverview : openOverview)();
+    });
   }
   const refresh = () => setRevision((value) => value + 1);
   function save() {
@@ -1690,20 +1733,6 @@ export function MobileEditor() {
   }
   const canSaveInPlace = !!saveFolder || (!!file && !github);
   function bar(menuId: string) {
-    const status =
-      recoveryFailed || current.saveError || current.stale
-        ? "Check file"
-        : current.manual
-          ? "Draft only"
-          : current.saving || (file && !github && dirty)
-            ? "Saving…"
-            : github && !dirty
-              ? "Published"
-              : file && !github
-                ? "Saved"
-                : draft
-                  ? "Draft saved"
-                  : "";
     return (
       <nav className="md-mobile-bar" aria-label="Document navigation">
         <button
@@ -1718,30 +1747,14 @@ export function MobileEditor() {
         >
           {rail ? <PanelLeft /> : capture ? <House /> : <ChevronLeft />}
         </button>
-        <div className="md-mobile-path" {...locationLook}>
-          <button
-            className="md-mobile-name"
-            aria-label="Browse files"
-            aria-description={
-              address
-                ? [address.root.path, address.path].filter(Boolean).join("/")
-                : name
-            }
-            onClick={openOverview}
-          >
-            <span>
-              {!capture && (
-                <small>
-                  {github && file
-                    ? label(file.root)
-                    : (parentName ?? "On this device")}
-                </small>
-              )}
-              {capture ? "New note" : name}
-            </span>
-          </button>
-        </div>
-        {saveFolder ? (
+        {dirty && (
+          <span
+            className="md-save-status"
+            role="status"
+            aria-label="Unsaved changes"
+          />
+        )}
+        {saveFolder && (
           <button
             className="md-bubble"
             data-glass="document.badge.plus"
@@ -1752,26 +1765,11 @@ export function MobileEditor() {
           >
             <Save />
           </button>
-        ) : (
-          status && (
-            <span
-              className="md-mobile-status"
-              role="status"
-              aria-label={dirty ? "Unsaved changes" : undefined}
-            >
-              {!current.saving &&
-                !current.stale &&
-                !current.saveError &&
-                !recoveryFailed &&
-                !current.manual &&
-                status !== "Saving…" && <Check />}
-              {status}
-            </span>
-          )
         )}
         <button
           className="md-bubble"
           data-glass="ellipsis"
+          aria-description={linked ? fullPath(linked) : name}
           popoverTarget={menuId}
           aria-label="File actions"
         >
@@ -1906,8 +1904,9 @@ export function MobileEditor() {
       onClick={dismissBackdrop}
       onTouchStartCapture={beginSwipe}
       onTouchMoveCapture={moveSwipe}
-      onTouchEndCapture={endSwipe}
-      onTouchCancelCapture={(event) => cancelSwipe(event.currentTarget)}
+      onTouchEndCapture={() => endSwipe(true)}
+      onTouchCancelCapture={() => endSwipe(false)}
+      data-swiping={swiping || undefined}
       data-overview={overview || undefined}
       data-size={workspace.size}
       data-width={workspace.width}
@@ -1915,9 +1914,6 @@ export function MobileEditor() {
       inert={working}
       aria-busy={busy}
     >
-      <span className="md-swipe-cue md-bubble" aria-hidden="true">
-        {home ? <ChevronLeft /> : <ChevronRight />}
-      </span>
       {stickies && (
         <MobileStickies
           {...stickies}
@@ -2033,12 +2029,14 @@ export function MobileEditor() {
           close={() => setSettings(false)}
         />
       )}
-      {home && (
+      {(home || swiping) && (
         <aside
+          ref={sidebar}
           className="md-home"
           data-rail={rail}
+          data-preview={!home || undefined}
           aria-label="Home"
-          inert={restoring}
+          inert={restoring || !home}
           onKeyDown={(event) => {
             if (
               event.key === "Escape" &&
@@ -2048,17 +2046,6 @@ export function MobileEditor() {
           }}
         >
           <header className="md-home-bar">
-            {overview && (
-              <button
-                className="md-bubble"
-                data-glass="chevron.left"
-                aria-label="Close navigation"
-                aria-keyshortcuts="Meta+E Meta+L"
-                onClick={closeOverview}
-              >
-                <ChevronLeft />
-              </button>
-            )}
             <button
               className="md-bubble md-home-search"
               data-glass="magnifyingglass"
@@ -2133,6 +2120,34 @@ export function MobileEditor() {
               refresh={refresh}
               remove={(id) => void run({ action: "remove", id })}
               add={addLocations}
+              options={!rail && (
+                <>
+                  <button
+                    aria-keyshortcuts="Meta+E Meta+L"
+                    onClick={closeOverview}
+                  >
+                    <FileText /> Return to editor
+                  </button>
+                  <button onClick={() => setStickies({ all: true })}>
+                    <StickyNote /> Stickies
+                  </button>
+                  <hr />
+                  {destinationFolder && (
+                    <>
+                      <strong>
+                        Create in{" "}
+                        {destinationFolder.path
+                          ? fullPath(destinationFolder)
+                          : destinationFolder.root.path}
+                      </strong>
+                      <button onClick={() => createHere()}>
+                        <SquarePen /> New note
+                      </button>
+                    </>
+                  )}
+                  {newFileActions}
+                </>
+              )}
             >
               {browsing && (
                 <div className="md-browser" {...locationLook}>
@@ -2198,41 +2213,17 @@ export function MobileEditor() {
               </>
             )}
           </div>
-          <div className="md-home-compose">
-            {overview && (
-              <OverviewMenu
-                className="md-bubble"
-                label="New"
-                trigger={<Ellipsis />}
-              >
-                <strong>
-                  {destinationFolder
-                    ? `Create in ${destinationFolder.path ? fullPath(destinationFolder) : destinationFolder.root.path}`
-                    : "Choose where to save later"}
-                </strong>
-                <button onClick={() => createHere()}>
-                  <SquarePen /> New note
-                </button>
-                {newFileActions}
-                <button onClick={() => setStickies({ all: true })}>
-                  <StickyNote /> Stickies
-                </button>
-              </OverviewMenu>
-            )}
-            <button
-              className="md-bubble md-primary"
-              data-glass="square.and.pencil"
-              aria-label="New note"
-              aria-keyshortcuts="Meta+N"
-              onClick={() =>
-                newDraft(
-                  browsing && !browsing.root.branch ? browsing : undefined,
-                )
-              }
-            >
-              <SquarePen />
-            </button>
-          </div>
+          <button
+            className="md-home-compose md-bubble md-primary"
+            data-glass="square.and.pencil"
+            aria-label="New note"
+            aria-keyshortcuts="Meta+N"
+            onClick={() =>
+              newDraft(browsing && !browsing.root.branch ? browsing : undefined)
+            }
+          >
+            <SquarePen />
+          </button>
         </aside>
       )}
       {search && (

@@ -96,8 +96,6 @@ final class KeyboardTools: NSObject, WKScriptMessageHandlerWithReply {
                     guard let button else { return }
                     webview?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('beepky-keyboard', {detail:\(button.tag)}))")
                 }, for: .primaryActionTriggered)
-                button.layer.cornerRadius = 19
-                button.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
                 scroll.addSubview(button)
                 buttons.append(button)
             }
@@ -105,12 +103,21 @@ final class KeyboardTools: NSObject, WKScriptMessageHandlerWithReply {
             button.tag = item.id
             button.accessibilityLabel = item.label
             button.accessibilityTraits = item.selected ? [.button, .selected] : .button
-            button.backgroundColor = item.selected ? .tertiarySystemFill : .clear
-            button.tintColor = .label
             button.isEnabled = !item.disabled
-            let image = symbols[item.label].flatMap { UIImage(systemName: $0) }
-            button.setImage(image, for: .normal)
-            button.setTitle(image == nil ? item.label.replacingOccurrences(of: "Heading ", with: "H") : nil, for: .normal)
+            // Inset only the highlight so adjacent capsules keep their 44 pt tap targets.
+            var style = UIButton.Configuration.plain()
+            style.cornerStyle = .capsule
+            style.contentInsets = .zero
+            style.background.backgroundInsets = .init(top: 2, leading: 2, bottom: 2, trailing: 2)
+            style.background.backgroundColor = item.selected ? .tertiarySystemFill : .clear
+            style.baseForegroundColor = .label
+            style.image = symbols[item.label].flatMap { UIImage(systemName: $0) }
+            if style.image == nil {
+                var title = AttributedString(item.label.replacingOccurrences(of: "Heading ", with: "H"))
+                title.font = .systemFont(ofSize: 15, weight: .medium)
+                style.attributedTitle = title
+            }
+            button.configuration = style
             let width = max(44, button.intrinsicContentSize.width + 12)
             button.frame = CGRect(x: x, y: 0, width: width, height: 44)
             x += width

@@ -158,9 +158,23 @@ body:has(.md-mobile) :is(button, summary) {
   padding: 0 12px;
   justify-content: center;
   background: transparent;
-  z-index: 1;
+  pointer-events: none;
+  z-index: 2;
 }
-.md-mobile .md-page :is(.md-prose, textarea, .md-source-match) {
+.md-mobile .md-page > header :is(button, .md-find, [popover]) {
+  pointer-events: auto;
+}
+/* Scroll the page under the controls, but leave notices and the outline clear. */
+.md-mobile .md-page > :is(header, dialog) + .md-body:not(
+  [data-proposal], :has(.canvas-editor, .md-outline:not([hidden]) nav, [data-table-focus])
+) {
+  --controls-inset: var(--bar-height);
+  margin-top: calc(-1 * var(--controls-inset));
+}
+.md-mobile .md-page :where(.md-body) > :is(.md-prose, textarea, .md-source-match) {
+  padding-top: calc(var(--controls-inset, 0px) + 16px);
+  scroll-padding-top: calc(var(--controls-inset, 0px) + 16px);
+  mask-image: none;
   padding-bottom: max(25vh, 96px);
   scroll-padding-bottom: 88px;
 }
@@ -170,7 +184,9 @@ body:has(.md-mobile) :is(button, summary) {
   min-width: 0;
   gap: 12px;
   align-items: center;
-  max-width: 900px;
+}
+.md-mobile-bar > button:first-child {
+  margin-right: auto;
 }
 .md-mobile .md-page[data-zen] .md-mobile-bar > :not([popovertarget]) {
   display: none;
@@ -180,10 +196,6 @@ body:has(.md-mobile) :is(button, summary) {
 }
 .md-mobile .md-mobile-bar > button {
   flex: none;
-}
-.md-mobile .md-page :is(.md-prose, textarea, .md-source-match) {
-  padding-top: 16px;
-  scroll-padding-top: 16px;
 }
 .md-mobile .md-page header .md-actions {
   flex: none;
@@ -259,44 +271,7 @@ body:has(.md-mobile) :is(button, summary) {
 .md-mobile button[data-native-glass] > * {
   opacity: 0;
 }
-.md-mobile .md-mobile-path {
-  flex: 1;
-  min-width: 0;
-}
-.md-mobile .md-mobile-path .md-mobile-name {
-  display: flex;
-  justify-content: flex-start;
-  padding: 0;
-  width: 100%;
-  text-align: left;
-  font-size: 15px;
-  letter-spacing: -0.02em;
-}
-.md-mobile .md-mobile-path .md-mobile-name:not(:has(small)) {
-  font-weight: 500;
-  color: var(--muted-foreground);
-}
-.md-mobile .md-mobile-name small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 12px;
-  color: var(--muted-foreground);
-}
-.md-mobile-status {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--muted-foreground);
-}
-.md-mobile .md-page header .md-mobile-status svg {
-  width: 14px;
-  height: 14px;
-}
-.md-mobile [popover] button span,
-.md-mobile .md-mobile-name span {
+.md-mobile [popover] button span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -307,9 +282,6 @@ body:has(.md-mobile) :is(button, summary) {
   }
 }
 @container (width < 350px) {
-  .md-mobile .md-page header .md-mobile-status svg {
-    display: none;
-  }
   .md-mobile .md-mobile-bar {
     gap: 5px;
   }
@@ -416,7 +388,6 @@ body:has(.md-mobile) :is(button, summary) {
 .md-mobile [data-spacing="Spacious"] {
   --row-gap: 4px;
 }
-.md-mobile .md-mobile-path[data-typeface] .md-mobile-name,
 .md-go-tools[data-typeface] :is(h3, .md-go-up),
 .md-go-location,
 .md-folder-contents {
@@ -646,29 +617,22 @@ body:has(.md-mobile) :is(button, summary) {
   flex-direction: row;
   --mobile-sun: #ffda54;
 }
-.md-mobile .md-swipe-cue {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-  z-index: 4;
-  left: var(--left);
-  top: 45%;
-  opacity: var(--swipe, 0);
-  transform: translateX(calc((var(--swipe, 0) - 1) * 44px + 8px));
-}
-.md-mobile .md-swipe-cue svg {
-  width: 22px;
-  height: 22px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .md-mobile .md-swipe-cue { transform: translateX(8px); }
-}
-.md-mobile[data-overview] .md-mobile-frame {
+.md-mobile[data-overview] .md-mobile-frame,
+.md-mobile .md-home[data-preview] {
   position: absolute;
   inset: var(--top) var(--right) var(--bottom) var(--left);
-  visibility: hidden;
   pointer-events: none;
+}
+.md-mobile[data-overview]:not([data-swiping]) .md-mobile-frame {
+  visibility: hidden;
+}
+.md-mobile[data-swiping] {
+  overflow: clip;
+}
+.md-mobile[data-swiping] .md-mobile-frame {
+  z-index: 1;
+  background: var(--background);
+  box-shadow: -1px 0 var(--border), -8px 0 24px #0001;
 }
 .md-home {
   display: flex;
@@ -682,11 +646,13 @@ body:has(.md-mobile) :is(button, summary) {
 }
 .md-home[data-rail] {
   --home-bg: var(--sidebar);
-  flex: 0 0 304px;
+  flex: none;
+  width: 304px;
+  margin-inline: 0;
   isolation: isolate;
 }
 .md-home[data-rail="medium"] {
-  flex-basis: 260px;
+  width: 260px;
 }
 /* Continue the sidebar and divider behind the clock and home indicator. */
 .md-home[data-rail]::before {
@@ -774,13 +740,7 @@ body:has(.md-mobile) :is(button, summary) {
   position: absolute;
   right: 16px;
   bottom: 16px;
-  display: flex;
-  align-items: center;
-  gap: 9px;
   z-index: 2;
-}
-.md-mobile .md-home-compose > button[popovertarget] {
-  color: var(--muted-foreground);
 }
 .md-mobile.md-app .md-bubble.md-primary,
 .md-mobile .md-go-branch .md-pending,

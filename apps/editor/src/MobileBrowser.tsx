@@ -98,22 +98,19 @@ export function LocationStyleDialog({
   );
 }
 
-export function OverviewMenu({
+function OverviewMenu({
   label,
   trigger,
-  className,
   children,
 }: {
   label: string;
   trigger: ReactNode;
-  className?: string;
   children: ReactNode;
 }) {
   const id = useId();
   return (
     <>
       <button
-        className={className}
         aria-label={label}
         title={label}
         popoverTarget={id}
@@ -156,6 +153,7 @@ export function LocationPicker({
   up,
   icon,
   add,
+  options,
   source,
   remove,
   refresh,
@@ -178,6 +176,7 @@ export function LocationPicker({
   up: () => void;
   icon: (id: string) => ReactNode;
   add: ReactNode;
+  options?: ReactNode;
   source: FolderSource;
   remove: (id: string) => void;
   refresh: () => void;
@@ -384,7 +383,7 @@ export function LocationPicker({
             {add}
           </OverviewMenu>
         )}
-        {!!locations.length && (
+        {(!!locations.length || options) && (
           <OverviewMenu label="Browse options" trigger={<ListFilter />}>
             <button onClick={refresh}>
               <RefreshCw />
@@ -431,6 +430,8 @@ export function LocationPicker({
                 </button>
               </>
             )}
+            {options && <hr />}
+            {options}
           </OverviewMenu>
         )}
       </nav>
