@@ -1,5 +1,6 @@
 #[cfg(unix)]
 use crate::platform::draft::{self, DraftBridge};
+use crate::platform::mcp_sessions;
 use beepky_folders::{FolderStore, is_assistant_file};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt,
@@ -11,6 +12,7 @@ use rmcp::{
     service::RequestContext,
 };
 use serde_json::{Value, json};
+use std::{collections::BTreeSet, path::Path};
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
@@ -20,21 +22,29 @@ struct Documents {
 }
 
 #[tokio::main(flavor = "current_thread")]
-pub async fn serve(
-    store: FolderStore,
-    id: Option<String>,
-) -> Result<(), Box<dyn std::error::Error>> {
+pub async fn serve(data: &Path, id: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
+    let store = FolderStore::new(data.join(".folder-grants"));
     // Never broaden an existing --mcp <folder> connection, even after a reconnect.
     let pinned = id.map(|id| store.location_id(&id)).transpose()?;
     if let Some(id) = &pinned {
         store.root_path(id)?;
     }
-    Documents { store, pinned }
+    let service = Documents { store, pinned }
         .serve(rmcp::transport::stdio())
-        .await?
-        .waiting()
         .await?;
+    let _session = service.peer().peer_info().and_then(|peer| {
+        mcp_sessions::announce(data, &peer.client_info.name)
+            .inspect_err(|e| eprintln!("Could not announce MCP session: {e}"))
+            .ok()
+    });
+    service.waiting().await?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn connected_mcp_apps(app: tauri::AppHandle) -> Result<BTreeSet<String>, String> {
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    mcp_sessions::connected(&data).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

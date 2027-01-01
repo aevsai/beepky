@@ -4,8 +4,10 @@ import {
   BookOpenIcon,
   BookSearchIcon,
   BookTextIcon,
+  ChatGptIcon,
   ChevronRightIcon,
   CircleArrowDown02Icon,
+  ClaudeIcon,
   CloudIcon,
   CodeIcon,
   Copy01Icon,
@@ -23,6 +25,8 @@ import {
   Heading02Icon,
   Heading03Icon,
   HistoryIcon,
+  HotspotIcon,
+  HotspotOfflineIcon,
   ItalicIcon,
   LaptopIcon,
   ListFilterIcon,
@@ -34,6 +38,7 @@ import {
   PackageIcon,
   PackageOpenIcon,
   PanelLeftCloseIcon,
+  PiIcon,
   PlusIcon,
   QuoteIcon,
   RefreshCwIcon,
@@ -65,7 +70,9 @@ export const Book = icon(BookTextIcon);
 export const BookExpanded = icon(BookOpen02Icon);
 export const BookOpen = icon(BookOpenIcon);
 export const BookSearch = icon(BookSearchIcon);
+export const ChatGpt = icon(ChatGptIcon);
 export const ChevronRight = icon(ChevronRightIcon);
+export const Claude = icon(ClaudeIcon);
 export const Cloud = icon(CloudIcon);
 export const Code = icon(CodeIcon);
 export const Copy = icon(Copy01Icon);
@@ -83,6 +90,8 @@ export const Heading1 = icon(Heading01Icon);
 export const Heading2 = icon(Heading02Icon);
 export const Heading3 = icon(Heading03Icon);
 export const History = icon(HistoryIcon);
+export const Hotspot = icon(HotspotIcon);
+export const HotspotOffline = icon(HotspotOfflineIcon);
 export const Italic = icon(ItalicIcon);
 export const Laptop = icon(LaptopIcon);
 export const List = icon(ListIcon);
@@ -93,6 +102,7 @@ export const Note = icon(Note01Icon);
 export const NotebookPen = icon(NoteEditIcon);
 export const PanelLeft = icon(SidebarLeftIcon);
 export const PanelLeftClose = icon(PanelLeftCloseIcon);
+export const Pi = icon(PiIcon);
 export const Plus = icon(PlusIcon);
 export const Quote = icon(QuoteIcon);
 export const RefreshCw = icon(RefreshCwIcon);

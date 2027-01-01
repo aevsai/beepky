@@ -4,6 +4,7 @@ pub mod agent;
 pub mod draft;
 pub mod git;
 pub mod mcp_install;
+pub mod mcp_sessions;
 
 pub use crate::incoming::Incoming;
 

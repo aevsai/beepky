@@ -6213,6 +6213,7 @@ test("Ask agent uses the remembered app, falls back to the picker and can forget
 });
 
 test("MCP setup installs one connection for all folders, keeping Untitled private", async () => {
+  let sessions = ["Pi", "Other client"];
   const roots = [
     { id: "/one/Notes", path: "/one/Notes" },
     { id: "/two/Notes", path: "/two/Notes" },
@@ -6224,6 +6225,7 @@ test("MCP setup installs one connection for all folders, keeping Untitled privat
   vi.mocked(invoke).mockImplementation(async (cmd, args) => {
     if (cmd === "incoming_files") return [];
     if (cmd === "folder_files") return { entries: [] };
+    if (cmd === "connected_mcp_apps") return sessions;
     if (cmd === "mcp_config")
       return {
         command: "/My Editor",
@@ -6241,8 +6243,15 @@ test("MCP setup installs one connection for all folders, keeping Untitled privat
   });
   render(<App />);
   const menu = within(screen.getByLabelText("File actions menu"));
-  fireEvent.click(menu.getByText("Install MCP…"));
-  const setup = within(screen.getByRole("dialog", { name: "Install MCP" }));
+  fireEvent.click(screen.getByLabelText("MCP hotspot"));
+  const setup = within(screen.getByRole("dialog", { name: "MCP hotspot" }));
+  const connected = within(setup.getByRole("region", { name: "Connected apps" }));
+  const available = within(setup.getByRole("region", { name: "Available apps" }));
+  await connected.findByText("Other client");
+  expect(connected.getByRole("button", { name: "Pi" })).toBeTruthy();
+  expect(available.queryByText("Pi")).toBeNull();
+  expect(available.getByRole("button", { name: "Codex" })).toBeTruthy();
+  expect(setup.queryByText(/^Install in /)).toBeNull();
   expect(setup.getByText(/all connected folders/)).toBeTruthy();
   expect(setup.queryByText("Location")).toBeNull();
   expect(setup.queryByRole("checkbox")).toBeNull();
@@ -6307,8 +6316,14 @@ test("MCP setup installs one connection for all folders, keeping Untitled privat
     skill: false,
   });
   fireEvent.click(setup.getByLabelText("Close MCP setup"));
+  sessions = [];
+  fireEvent.click(menu.getByText("Install MCP…"));
+  await screen.findByText("No apps connected");
+  expect(within(screen.getByLabelText("Available apps")).getByText("Pi")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Close MCP setup"));
   fireEvent.click(screen.getAllByLabelText("Location settings for Notes")[0]);
   fireEvent.click(within(screen.getByRole("dialog")).getByText("Install MCP…"));
+  fireEvent.click(screen.getByText("Claude Desktop"));
   fireEvent.click(screen.getByText("Install in Claude Desktop"));
   await screen.findByText("Already installed. Quit and reopen Claude Desktop.");
   expect(invoke).toHaveBeenCalledWith("install_mcp", {

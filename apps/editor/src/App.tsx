@@ -13,7 +13,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import mainIcon from "../src-tauri/icons/icon.png";
 import previewIcon from "../src-tauri/icons/preview/icon.png";
 import { confirm } from "@tauri-apps/plugin-dialog";
-import { ArrowDownCircle, Note, PanelLeft, SquarePen, Table, Whiteboard } from "@beepky/ui/icons";
+import { ArrowDownCircle, Hotspot, Note, PanelLeft, SquarePen, Table, Whiteboard } from "@beepky/ui/icons";
 import {
   ChevronRight,
   CircleAlert,
@@ -24,7 +24,6 @@ import {
   Search,
   Settings as SettingsIcon,
   StickyNote,
-  Plug,
   MessageSquare,
   PictureInPicture2,
   PanelsLeftRight,
@@ -2332,12 +2331,12 @@ export function App() {
                     <StickyNote />
                   </button>
                   <button
-                    aria-label="Install MCP"
-                    title="Install MCP"
+                    aria-label="MCP hotspot"
+                    title="MCP hotspot"
                     aria-haspopup="dialog"
                     onClick={() => setMcp(true)}
                   >
-                    <Plug />
+                    <Hotspot />
                   </button>
                   {updateButton}
                 </div>
@@ -2626,7 +2625,7 @@ export function App() {
                     </button>
                   )}
                   <button onClick={() => setMcp(true)}>
-                    <Plug /> Install MCP…
+                    <Hotspot /> Install MCP…
                   </button>
                   {shareable && (
                     <button onClick={sharing.toggle}>

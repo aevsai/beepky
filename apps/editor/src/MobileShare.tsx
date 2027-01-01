@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { isCsv } from "@beepky/ui/csv";
 import { SelectField } from "@beepky/ui/select";
-import { History, Unplug, Plug } from "lucide-react";
+import { History, Hotspot, HotspotOffline } from "@beepky/ui/icons";
 import { draftFilename, propose, type DraftRequest } from "./SharedDraft";
 
 const relay =
@@ -302,7 +302,7 @@ export function useMobileShare(
         )}
         {session ? (
           <button onClick={stop}>
-            <Unplug /> Disconnect assistant
+            <HotspotOffline /> Disconnect assistant
           </button>
         ) : (
           <button
@@ -312,7 +312,7 @@ export function useMobileShare(
               dialog.current?.showModal();
             }}
           >
-            <Plug /> Connect assistant…
+            <Hotspot /> Connect assistant…
           </button>
         )}
       </>

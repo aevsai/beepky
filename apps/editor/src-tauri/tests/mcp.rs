@@ -2,6 +2,8 @@
 
 #[path = "../src/platform/draft.rs"]
 mod draft;
+#[path = "../src/platform/mcp_sessions.rs"]
+mod mcp_sessions;
 use beepky_folders::FolderStore;
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::symlink, process::Stdio, time::Duration};
@@ -39,7 +41,8 @@ async fn check_stdio(legacy: bool) {
     } else {
         home.join(".local/share")
     };
-    let store = FolderStore::new(data.join("app.beepky.editor/.folder-grants"));
+    let data = data.join("app.beepky.editor");
+    let store = FolderStore::new(data.join(".folder-grants"));
     let grant = store
         .remember_folder(root.to_str().unwrap().into())
         .await
@@ -80,6 +83,17 @@ async fn check_stdio(legacy: bool) {
         .await
         .unwrap();
     let tools = rpc!("tools/list", json!({}));
+    let second_session = mcp_sessions::announce(&data, "pi-mcp-beepky").unwrap();
+    let stale = data
+        .join(".mcp-sessions")
+        .join(uuid::Uuid::new_v4().to_string());
+    fs::write(&stale, "Closed app").unwrap();
+    assert_eq!(
+        mcp_sessions::connected(&data).unwrap(),
+        ["Pi".to_owned(), "test".to_owned()].into()
+    );
+    assert!(!stale.exists());
+    drop(second_session);
     let advertised = tools["result"]["tools"]
         .as_array()
         .unwrap()
@@ -321,4 +335,5 @@ async fn check_stdio(legacy: bool) {
             .unwrap()
             .success()
     );
+    assert!(mcp_sessions::connected(&data).unwrap().is_empty());
 }

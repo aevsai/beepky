@@ -49,6 +49,8 @@ import {
   Book,
   BookExpanded,
   BookOpen,
+  ChatGpt,
+  Claude,
   Copy,
   Ellipsis,
   Note,
@@ -62,10 +64,13 @@ import {
   FolderPlus,
   FolderSync,
   History,
+  Hotspot,
+  Pi,
   Plus,
   Whiteboard,
 } from "@beepky/ui/icons";
 import {
+  AppWindowMac,
   ArrowDownAZ,
   CalendarArrowDown,
   CalendarArrowUp,
@@ -83,7 +88,7 @@ import {
   StickyNote,
   SlidersHorizontal,
   ListOrdered,
-  Plug,
+  Terminal,
   Unplug,
   X,
 } from "lucide-react";
@@ -2523,21 +2528,70 @@ function Branch({
   );
 }
 
+const mcpApps = new Map([
+  ["Claude Desktop", <Claude />],
+  ["Claude Code", <Terminal />],
+  ["Codex", <ChatGpt />],
+  ["Pi", <Pi />],
+  ["Custom", <Plus />],
+]);
+
 export function McpDialog({ close }: { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [client, setClient] = useState("Claude Desktop");
+  const [connected, setConnected] = useState<string[] | null>();
+  const [client, setClient] = useState("");
   const [skill, setSkill] = useState(true);
   const custom = client === "Custom";
-  const supportsSkill = !custom && client !== "Claude Desktop";
+  const supportsSkill = !!client && !custom && client !== "Claude Desktop";
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
     dialog.current?.showModal();
+    let closed = false;
+    let timer: number;
+    async function refresh() {
+      const apps = await invoke<string[]>("connected_mcp_apps").catch(() => null);
+      if (closed) return;
+      setConnected(apps);
+      timer = window.setTimeout(refresh, 2000);
+    }
+    void refresh();
+    return () => {
+      closed = true;
+      window.clearTimeout(timer);
+    };
   }, []);
   function reset() {
     setMessage("");
     setError("");
+  }
+  function appTile(name: string) {
+    const icon = mcpApps.get(name);
+    const content = (
+      <>
+        <span className="md-mcp-avatar" aria-hidden="true">
+          {icon ?? <AppWindowMac />}
+        </span>
+        <span dir="auto">{name}</span>
+      </>
+    );
+    return icon ? (
+      <button
+        key={name}
+        data-app={name}
+        disabled={busy}
+        aria-pressed={client === name}
+        onClick={() => {
+          setClient(name);
+          reset();
+        }}
+      >
+        {content}
+      </button>
+    ) : (
+      <div key={name}>{content}</div>
+    );
   }
   async function install() {
     if (busy) return;
@@ -2566,7 +2620,7 @@ export function McpDialog({ close }: { close: () => void }) {
     <dialog
       ref={dialog}
       className="md-settings md-inspector md-mcp"
-      aria-label="Install MCP"
+      aria-label="MCP hotspot"
       onClose={(event) => {
         event.stopPropagation();
         close();
@@ -2576,38 +2630,54 @@ export function McpDialog({ close }: { close: () => void }) {
       }}
     >
       <header>
-        <h2>Install MCP</h2>
+        <h2>
+          <Hotspot />
+          MCP hotspot
+        </h2>
         <button aria-label="Close MCP setup" onClick={close} disabled={busy}>
           <X />
         </button>
       </header>
-      <div role="group" aria-label="Assistant">
-        {["Claude Desktop", "Claude Code", "Codex", "Pi", "Custom"].map(
-          (name) => (
-            <button
-              key={name}
-              disabled={busy}
-              aria-pressed={client === name}
-              onClick={() => {
-                setClient(name);
-                reset();
-              }}
-            >
-              {name}
-            </button>
-          ),
+      <section aria-label="Connected apps" aria-live="polite">
+        <h3>Connected apps</h3>
+        {connected?.length ? (
+          <div className="md-mcp-apps md-mcp-connected">
+            {connected.map(appTile)}
+          </div>
+        ) : (
+          <p>
+            {connected === undefined
+              ? "Checking connections…"
+              : connected === null
+                ? "Couldn’t check connections. Retrying…"
+                : "No apps connected"}
+          </p>
         )}
-      </div>
-      <p>
-        {custom ? "Your client" : client} can read saved Markdown and CSV files
-        in all connected folders, including folders you add later, and send them
-        to its provider. Disconnect a folder to revoke access.
-      </p>
-      {canShareDraft && (
-        <p>
-          It can also read the open draft’s unsaved edits and propose changes.
-          Only you can accept and save them.
-        </p>
+      </section>
+      <section aria-label="Available apps">
+        <h3>Available apps</h3>
+        <div className="md-mcp-apps">
+          {[...mcpApps.keys()]
+            .filter((name) => !connected?.includes(name))
+            .map(appTile)}
+        </div>
+      </section>
+      {client ? (
+        <>
+          <p>
+            {custom ? "Your client" : client} can read saved Markdown and CSV files
+            in all connected folders, including folders you add later, and send them
+            to its provider. Disconnect a folder to revoke access.
+          </p>
+          {canShareDraft && (
+            <p>
+              It can also read the open draft’s unsaved edits and propose changes.
+              Only you can accept and save them.
+            </p>
+          )}
+        </>
+      ) : (
+        <p>Choose an app to set up access to all connected folders.</p>
       )}
       {supportsSkill && (
         <>
@@ -2639,11 +2709,10 @@ export function McpDialog({ close }: { close: () => void }) {
         </p>
       )}
       {error && <p role="alert">{error}</p>}
-      {message ? (
-        <p role="status">{message}</p>
-      ) : (
+      {message && <p role="status">{message}</p>}
+      {client && !message && (
         <button className="md-install" disabled={busy} onClick={install}>
-          <Plug />
+          <Hotspot />
           {busy
             ? "Installing…"
             : custom
@@ -2651,7 +2720,7 @@ export function McpDialog({ close }: { close: () => void }) {
               : `Install in ${client}`}
         </button>
       )}
-      <ManualMcp key={client} client={client} />
+      {client && <ManualMcp key={client} client={client} />}
     </dialog>
   );
 }
@@ -2973,7 +3042,7 @@ export function LocationSettings({
             <h3>Assistants</h3>
             <div className="md-options md-location-actions">
               <button onClick={() => setMcp(true)}>
-                <Plug />
+                <Hotspot />
                 Install MCP…
               </button>
             </div>

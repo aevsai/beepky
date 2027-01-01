@@ -18,12 +18,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .next()
             .map(|arg| arg.into_string().map_err(|_| "Invalid MCP folder path"))
             .transpose()?;
-        let data = dirs::data_dir().ok_or("Missing application data directory")?;
-        let store = FolderStore::new(
-            data.join(&context.config().identifier)
-                .join(".folder-grants"),
-        );
-        return commands::mcp::serve(store, id);
+        let data = dirs::data_dir()
+            .ok_or("Missing application data directory")?
+            .join(&context.config().identifier);
+        return commands::mcp::serve(&data, id);
     }
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -102,6 +100,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             commands::find_files,
             commands::folder_images,
             commands::read_image,
+            commands::mcp::connected_mcp_apps,
             commands::mcp::mcp_config,
             commands::mcp::install_mcp,
             #[cfg(unix)]
