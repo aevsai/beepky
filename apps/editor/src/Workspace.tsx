@@ -622,6 +622,49 @@ function SavedStickies() {
   );
 }
 
+function DefaultApp({ extension }: { extension: "md" | "canvas" }) {
+  const [isDefault, setIsDefault] = useState<boolean>();
+  const [error, setError] = useState("");
+  const label = extension === "md" ? "Markdown files (.md)" : "Canvas files (.canvas)";
+  const action = isDefault ? "Default app" : "Set as default";
+  async function fileDefault(set: boolean) {
+    setError("");
+    setIsDefault(undefined);
+    try {
+      setIsDefault(await invoke<boolean>("file_default", { extension, set }));
+    } catch (error) {
+      setError(String(error));
+      if (set) setIsDefault(false);
+    }
+  }
+  useEffect(() => {
+    void fileDefault(false);
+  }, [extension]);
+  return (
+    <>
+      <div className="md-default-app" aria-live="polite">
+        <span>
+          {label}
+          {extension === "md" && (
+            <small>
+              Press Space to preview Markdown. To choose Beepky, open Quick
+              Look extensions in System Settings.
+            </small>
+          )}
+        </span>
+        <button
+          aria-label={`${action} for ${label}`}
+          disabled={isDefault !== false}
+          onClick={() => fileDefault(true)}
+        >
+          {action}
+        </button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+
 export function Settings({
   openTo,
   chooseAgent,
@@ -677,24 +720,11 @@ export function Settings({
       : window.confirm(message);
     if (agreed) update({ ...editorDefaults, ...(updater && systemDefaults) });
   }
-  const [isDefault, setIsDefault] = useState<boolean>();
-  const [defaultError, setDefaultError] = useState("");
-  async function markdownDefault(set: boolean) {
-    setDefaultError("");
-    setIsDefault(undefined);
-    try {
-      setIsDefault(await invoke<boolean>("markdown_default", { set }));
-    } catch (error) {
-      setDefaultError(String(error));
-      if (set) setIsDefault(false);
-    }
-  }
   useEffect(() => {
     const panel = dialog.current!;
     panel.autofocus = true;
     panel.showModal();
-    if (finder) void markdownDefault(false);
-  }, [finder]);
+  }, []);
   function select(
     key:
       | "light"
@@ -984,25 +1014,11 @@ export function Settings({
       section: "System",
       name: "Finder",
       Icon: FolderSearch,
-      keywords: "markdown files .md default app quick look extensions preview",
+      keywords: "markdown files .md .canvas default app quick look extensions preview",
       controls: finder && (
         <>
-          <div className="md-default-app" aria-live="polite">
-            <span>
-              Markdown files (.md)
-              <small>
-                Press Space to preview Markdown. To choose Beepky, open Quick
-                Look extensions in System Settings.
-              </small>
-            </span>
-            <button
-              disabled={isDefault !== false}
-              onClick={() => markdownDefault(true)}
-            >
-              {isDefault ? "Default app" : "Set as default"}
-            </button>
-          </div>
-          {defaultError && <p role="alert">{defaultError}</p>}
+          <DefaultApp extension="md" />
+          <DefaultApp extension="canvas" />
         </>
       ),
     },

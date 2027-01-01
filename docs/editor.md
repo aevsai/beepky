@@ -104,11 +104,11 @@ Choose **File actions → Page icon…** to give the board a colored icon, emoji
 
 **Source** edits the complete JSON, including colors and arrow settings. Invalid or unsupported boards open in Source rather than a partial view. Canvas files aren’t shared through MCP.
 
-## Markdown in Finder
+## Markdown and Canvas in Finder
 
 Install and open the bundled app on macOS 12 or later. These settings are independent:
 
-- **Double-click:** In Beepky, choose **Settings (⌘,) → Finder → Set as default** and confirm if macOS asks. This applies to `.md` and `.markdown`, not CSV. To switch back, select a Markdown file in Finder and choose **Get Info → Open with → Change All**.
+- **Double-click:** In Beepky, open **Settings (⌘,) → Finder**. Choose **Set as default** next to Markdown (`.md` and `.markdown`), Canvas (`.canvas`), or both. Confirm if macOS asks. To switch back, select a file of that type in Finder and choose **Get Info → Open with → Change All**.
 - **Preview:** Select a Markdown file in Finder and press **Space**. If another preview appears, enable Beepky under **System Settings → General → Login Items & Extensions → Quick Look** and disable other Markdown preview extensions if needed. Quick Look reads only the saved file (up to 512 KiB). It shows image descriptions instead of loading images and displays raw HTML as text.
 
 ## Synced folders on Mac

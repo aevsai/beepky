@@ -80,7 +80,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             #[cfg(target_os = "macos")]
             platform::agent::restore_windows,
             #[cfg(target_os = "macos")]
-            commands::markdown_default,
+            commands::file_default,
             #[cfg(target_os = "macos")]
             commands::show_in_finder,
             #[cfg(target_os = "macos")]

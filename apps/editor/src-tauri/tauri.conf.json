@@ -102,7 +102,7 @@
         "ext": ["canvas"],
         "role": "Editor",
         "name": "JSON Canvas",
-        "contentTypes": ["app.beepky.canvas"],
+        "contentTypes": ["app.beepky.canvas", "md.obsidian.canvas"],
         "rank": "Alternate"
       },
       {

@@ -3357,7 +3357,6 @@ function openDocument(
       if (cmd === "incoming_files") return [{ root, path }];
       if (cmd === "folder_files") return { content, version: "v1" };
       if (cmd === "save_folder_file") return { version: "v2" };
-      if (cmd === "markdown_default") return false;
     } else {
       if (cmd === "mobile_location")
         return (args as { request: { action: string } }).request.action ===
@@ -7001,13 +7000,14 @@ test("Settings searches across sections and restores only device preferences", a
   });
 });
 
-test("Settings checks the Markdown default without changing it until requested", async () => {
-  let requests = 0;
+test("Finder checks both defaults and changes only the requested file type", async () => {
+  const requests: unknown[] = [];
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     if (command === "incoming_files") return [];
-    if (command === "markdown_default") {
+    if (command === "file_default") {
       if (!args || !("set" in args) || !args.set) return false;
-      if (++requests === 1) throw Error("Change cancelled");
+      requests.push(args);
+      if (requests.length === 1) throw Error("Change cancelled");
       return true;
     }
     throw Error(command);
@@ -7015,15 +7015,23 @@ test("Settings checks the Markdown default without changing it until requested",
   render(<App />);
   act(() => menu({ payload: "settings" }));
   fireEvent.click(screen.getByRole("button", { name: "Finder" }));
-  const button = screen.getByRole("button", { name: "Set as default" });
-  await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
-  expect(requests).toBe(0);
-  fireEvent.click(button);
+  const canvas = screen.getByRole("button", { name: /Set as default for Canvas/ });
+  const markdown = screen.getByRole("button", { name: /Set as default for Markdown/ });
+  await waitFor(() => expect(canvas.hasAttribute("disabled")).toBe(false));
+  expect(invoke).toHaveBeenCalledWith("file_default", { extension: "md", set: false });
+  expect(invoke).toHaveBeenCalledWith("file_default", { extension: "canvas", set: false });
+  expect(requests).toHaveLength(0);
+  fireEvent.click(canvas);
   await screen.findByText(/Change cancelled/);
-  fireEvent.click(button);
-  await screen.findByText("Default app");
-  expect(button.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(canvas);
+  await screen.findByRole("button", { name: /Default app for Canvas/ });
+  expect(canvas.hasAttribute("disabled")).toBe(true);
+  expect(markdown.hasAttribute("disabled")).toBe(false);
   expect(screen.queryByText(/Change cancelled/)).toBeNull();
+  expect(requests).toEqual([
+    { extension: "canvas", set: true },
+    { extension: "canvas", set: true },
+  ]);
 });
 
 test("first launch opens an editable welcome note without creating a file", async () => {
@@ -7199,7 +7207,6 @@ test("later launches focus a blank editor; first save creates a loose file witho
   const root = { id: "file", path: "/personal" };
   vi.mocked(invoke).mockImplementation(async (command) => {
     if (command === "incoming_files") return [];
-    if (command === "markdown_default") return true;
     if (command === "save_destination") return { root, path: "New.md" };
     if (command === "save_folder_file") return { version: "saved" };
     throw Error(command);
