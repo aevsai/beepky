@@ -38,6 +38,15 @@ import {
 
 type StickyScope = "Document" | "Workspace";
 
+export async function confirmNoteDeletion(browser = false) {
+  const message = "Delete this private note and all linked stickies?";
+  return browser ? window.confirm(message) : confirm(message, {
+    kind: "warning",
+    okLabel: "Delete",
+    cancelLabel: "Cancel",
+  });
+}
+
 // Location pins keep their original document (including any quote anchor).
 export function useStickies(location?: string, workspace?: string) {
   const all = useNotes();
@@ -656,18 +665,7 @@ export function Stickies({
               <button
                 className="note-delete"
                 onClick={async () => {
-                  const message =
-                    "Delete this private note and all linked stickies?";
-                  if (
-                    !noteText(note) ||
-                    (tools.browser
-                      ? window.confirm(message)
-                      : await confirm(message, {
-                          kind: "warning",
-                          okLabel: "Delete",
-                          cancelLabel: "Cancel",
-                        }))
-                  )
+                  if (!noteText(note) || await confirmNoteDeletion(tools.browser))
                     storeNote(note, note, true);
                 }}
               >

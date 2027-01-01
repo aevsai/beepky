@@ -36,11 +36,11 @@ import { isCsv } from "@beepky/ui/csv";
 import { blankCanvas, isCanvas } from "./canvas";
 import { SelectField } from "@beepky/ui/select";
 import { AskAgent } from "./AskAgent";
-import { attachNotes } from "./Sticky";
+import { attachNotes, noteText, storeNote } from "./Sticky";
 import { StickyBoard } from "./StickyBoard";
 import { DocumentLink } from "./DocumentNote";
 import { LocationDialog } from "./LocationDialog";
-import { dateKey, useStickies } from "./Notes";
+import { confirmNoteDeletion, dateKey, useStickies } from "./Notes";
 import {
   blankCsv,
   dismissBackdrop,
@@ -1721,6 +1721,24 @@ export function App() {
     },
     commands,
   );
+  const menuSticky = useRef<string>(undefined);
+  function stickyAction(action: string) {
+    const note = stickies.all.find((item) => item.id === menuSticky.current);
+    menuSticky.current = undefined;
+    if (!board || !note || pending.current || document.querySelector("dialog[open]")) return;
+    if (action === "open") return void run(() => openSticky(note.id));
+    if (action === "delete") return void run(async () => {
+      if (await confirmNoteDeletion()) storeNote(note, note, true);
+    });
+    const text = noteText(note);
+    if (!text) return;
+    if (action === "copy") return void run(() => copyText(text));
+    if (action === "save") return exportNote(text);
+    if (action === "draft") {
+      incoming.current.push({ note: text });
+      openIncoming();
+    }
+  }
   const menuRow = useRef<
     | { target: OpenTarget; directory: boolean; settings?: () => void }
     | { draft: string }
@@ -1860,6 +1878,7 @@ export function App() {
       if ((creating || adding) && action !== "incoming" && action !== "quit")
         return;
       if (board && ["save", "save-as", "small-window", "find"].includes(action)) return;
+      if (action.startsWith("board:")) return stickyAction(action.slice("board:".length));
       if (action.startsWith("sidebar:")) return sidebarAction(action.slice("sidebar:".length));
       const command = commands.get(action);
       if (command) {
@@ -2433,6 +2452,12 @@ export function App() {
             location={noteRoot?.path}
             drafts={new Map(drafts.map((item) => [item.temporary, tabName(item)]))}
             open={openSticky}
+            contextMenu={(note) => {
+              if (pending.current) return;
+              menuSticky.current = note.id;
+              void invoke("sticky_context_menu", { hasText: !!noteText(note) })
+                .catch((cause) => setError(String(cause)));
+            }}
             close={closeTab}
           />
         )}

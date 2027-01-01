@@ -77,6 +77,10 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           return;
         }
         if (cmd === "incoming_files") return [];
+        if (cmd === "open_note") {
+          window.openedNote = args.id;
+          return;
+        }
         if (cmd === "location_folders") {
           if (args.directory === "~/") return ["Downloads", "Development", "Desktop"];
           if (args.directory === "~/Development/") return ["My Project"];
@@ -198,14 +202,32 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       assert.equal(await page.getByRole("dialog").count(), 0);
       assert.equal(await board.getByRole("searchbox").count(), 0);
       assert.equal(await board.locator('.md-path [aria-current="page"]').innerText(), "Sticky board");
+      const sheet = board.locator(".sticky-sheet");
       for (const width of [400, 1110]) {
         await page.setViewportSize({ width, height: 780 });
-        assert.ok(await board.locator(".sticky-sheet").evaluate((el) =>
+        assert.ok(await sheet.evaluate((el) =>
           Math.abs(parseFloat(getComputedStyle(el).rotate)) > 0 &&
           el.offsetWidth === el.offsetHeight && el.scrollWidth <= el.clientWidth &&
           el.querySelector("small").getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom,
         ), "Long sticky previews keep the attachment label inside the card");
       }
+      const paperState = () => sheet.evaluate(async (el) => {
+        await Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished));
+        const { rotate, transform } = getComputedStyle(el);
+        return { rotate, transform, width: el.getBoundingClientRect().width };
+      });
+      const resting = await paperState();
+      await sheet.hover();
+      const lifted = await paperState();
+      assert.equal(lifted.rotate, "0deg");
+      assert.equal(await sheet.locator(".board-open").evaluate((el) => getComputedStyle(el).opacity), "1");
+      await page.mouse.down();
+      assert.ok((await paperState()).width < lifted.width, "Pressing the sticky compresses the paper");
+      await page.mouse.up();
+      assert.equal(await page.evaluate(() => window.openedNote), "board");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      assert.deepEqual(await paperState(), resting, "Reduced motion keeps the hovered paper still");
+      await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.keyboard.press("Escape");
       await board.waitFor({ state: "hidden" });
       const tip = page.getByRole("tooltip");

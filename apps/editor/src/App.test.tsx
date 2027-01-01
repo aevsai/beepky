@@ -7142,6 +7142,45 @@ test("Sticky board keeps the active draft reachable from the sidebar and search"
   expect(confirm).not.toHaveBeenCalled();
 });
 
+test("sticky board menus target one note and include all its pages", async () => {
+  const root = { id: "local", path: "/Notes" };
+  for (const note of [
+    { id: "one", text: "First", more: ["Next page"] },
+    { id: "two", text: "Second" },
+  ]) localStorage.setItem(`beepky.note.${note.id}`, JSON.stringify({ ...note, scope: "Inbox" }));
+  vi.mocked(invoke).mockImplementation(async (cmd) => {
+    if (cmd === "incoming_files" || cmd === "git_repositories") return [];
+    if (cmd === "save_destination") return { root, path: "Copy.md" };
+  });
+  render(<App />);
+  const send = async (payload: string) => act(async () => menu({ payload }));
+  await send("sticky-board");
+  const board = within(screen.getByRole("region", { name: "Sticky board" }));
+  const first = board.getByText(/Next page/);
+  expect(fireEvent.contextMenu(first)).toBe(false);
+  expect(invoke).toHaveBeenCalledWith("sticky_context_menu", { hasText: true });
+  expect(invoke).not.toHaveBeenCalledWith("open_note", expect.anything());
+  await send("board:copy");
+  const text = "First\n\nNext page";
+  expect(invoke).toHaveBeenCalledWith("copy_sidebar_text", { text });
+  fireEvent.keyDown(first.closest("button")!, { key: "F10", shiftKey: true });
+  await send("board:save");
+  expect(invoke).toHaveBeenCalledWith("save_folder_file", {
+    id: root.id, path: "Copy.md", content: text, version: null,
+  });
+  vi.mocked(confirm).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  for (const accepted of [false, true]) {
+    fireEvent.contextMenu(board.getByText("Second"));
+    await send("board:delete");
+    expect(board.queryByText("Second") === null).toBe(accepted);
+  }
+  fireEvent.contextMenu(first);
+  await send("board:draft");
+  await send("source");
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Markdown source").value).toBe(text);
+  expect(localStorage.getItem("beepky.note.one")).toBeTruthy();
+});
+
 test("desktop sticky board shows source attribution and filters private notes", async () => {
   const root = { id: "local", path: "/Notes" };
   localStorage.workspace = JSON.stringify({ locations: [root] });

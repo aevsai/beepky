@@ -366,6 +366,28 @@ pub fn sidebar_context_menu(
 }
 
 #[tauri::command]
+pub fn sticky_context_menu(window: WebviewWindow, has_text: bool) -> tauri::Result<()> {
+    if window.label() != "main" {
+        return Ok(());
+    }
+    let mut popup = MenuBuilder::new(&window).text("editor:board:open", "Open in Small Window");
+    if has_text {
+        popup = popup
+            .text("editor:board:draft", "Open Copy in Main Editor")
+            .separator()
+            .text("editor:board:copy", "Copy Contents")
+            .text("editor:board:save", "Save Copy…");
+    }
+    let popup = popup
+        .separator()
+        .text("editor:board:delete", "Delete Sticky…")
+        .build()?;
+    #[cfg(target_os = "macos")]
+    context_icons(&popup, &popup.items()?);
+    window.popup_menu(&popup)
+}
+
+#[tauri::command]
 pub fn document_context_menu(
     window: WebviewWindow,
     menu: State<'_, EditorMenu>,
@@ -438,12 +460,14 @@ fn context_icons(popup: &impl tauri::menu::ContextMenu, items: &[tauri::menu::Me
             "editor:sidebar:new-csv" => "tablecells",
             "editor:sidebar:new-canvas" => "rectangle.and.pencil.and.ellipsis",
             "editor:sidebar:settings" => "gearshape",
-            "editor:sidebar:copy" => "doc.on.clipboard",
+            "editor:sidebar:copy" | "editor:board:copy" => "doc.on.clipboard",
+            "editor:board:draft" => "square.and.pencil",
+            "editor:board:save" => "square.and.arrow.down",
             "editor:sidebar:path" => "link",
             "editor:sidebar:duplicate" => "doc.on.doc",
             "editor:sidebar:rename" => "pencil",
             "editor:sidebar:pdf" => "square.and.arrow.up",
-            "editor:sidebar:delete" => "trash",
+            "editor:sidebar:delete" | "editor:board:delete" => "trash",
             "editor:sidebar:close" => "xmark",
             "editor:copy-markdown" => "doc.plaintext",
             "editor:margin-note" => "text.bubble",
@@ -463,7 +487,7 @@ fn context_icons(popup: &impl tauri::menu::ContextMenu, items: &[tauri::menu::Me
             }
             "editor:source" => "chevron.left.forwardslash.chevron.right",
             "editor:history" => "clock.arrow.circlepath",
-            "editor:small-window" => "pip.enter",
+            "editor:small-window" | "editor:board:open" => "pip.enter",
             _ => match item.action() {
                 Some(action) if action == sel!(cut:) => "scissors",
                 Some(action) if action == sel!(copy:) => "doc.on.doc",

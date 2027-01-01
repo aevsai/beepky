@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import { FileText, Folder, Inbox, Plus, StickyNote } from "lucide-react";
+import { FileText, Folder, Inbox, PictureInPicture2, Plus, StickyNote } from "lucide-react";
 import { pageColors } from "./page-icons";
 import { noteText, type Note } from "./Sticky";
 import { basename, withinPath } from "./Workspace";
@@ -10,13 +10,14 @@ const tilts = [-2.5, 1.8, -1.2, 2.6, -1.8, 1.2];
 const sourceIcons = { Document: FileText, Workspace: Folder, Inbox, Scratchpad: StickyNote };
 
 export function StickyBoard({
-  notes, document, location, drafts, open, close,
+  notes, document, location, drafts, open, contextMenu, close,
 }: {
   notes: Note[];
   document?: string;
   location?: string;
   drafts: Map<string, string>;
   open: (id?: string) => Promise<void>;
+  contextMenu: (note: Note) => void;
   close: () => void;
 }) {
   const [scope, setScope] = useState("All");
@@ -77,12 +78,26 @@ export function StickyBoard({
           // Keep the paper and angle stable when adding or filtering notes.
           const seed = note.id.charCodeAt(note.id.length - 1);
           return (
-            <button key={note.id} title="Open in small window" onClick={() => edit(note.id)}>
+            <button
+              key={note.id}
+              title="Open in small window"
+              onClick={() => edit(note.id)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                contextMenu(note);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+                event.preventDefault();
+                if (!event.repeat) contextMenu(note);
+              }}
+            >
               <span
                 className="sticky-sheet"
                 data-typeface={writingTypeface(note.typeface)}
                 style={{ "--tilt": `${tilts[seed % tilts.length]}deg`, "--paper": papers[seed % papers.length] } as CSSProperties}
               >
+                <PictureInPicture2 className="board-open" aria-hidden="true" />
                 <span>{noteText(note) || note.quote || "Empty sticky"}</span>
                 <small title={note.target?.startsWith("draft:") ? label : note.target}>
                   <Icon aria-hidden="true" />

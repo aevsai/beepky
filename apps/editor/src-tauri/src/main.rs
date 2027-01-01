@@ -64,6 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             menu::update_menu,
             menu::document_context_menu,
             menu::sidebar_context_menu,
+            menu::sticky_context_menu,
             #[cfg(target_os = "macos")]
             menu::copy_sidebar_text,
             notes::open_note,
