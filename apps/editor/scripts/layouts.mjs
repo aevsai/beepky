@@ -1253,9 +1253,15 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         return item.id;
       };
       await page.locator(".rich-editor-surface:focus").waitFor();
+      await tapGlass(await glassId("paperclip"));
+      await page.getByLabel("Web address").waitFor();
+      await button("Attach").click();
+      await glassId("checklist");
       await page.evaluate(() => document.documentElement.setAttribute("data-keyboard", ""));
       await page.locator("html[data-native-keyboard]").waitFor({ state: "attached" });
       assert.equal(await dock.isVisible(), false, "No second row above the keyboard accessory");
+      assert.equal(await dock.locator("[data-native-glass]").count(), 0);
+      assert.deepEqual(await page.evaluate(() => window.keyboardTools.slice(0, 2).map(item => item.label)), ["Start checklist", "Attach"]);
       assert.equal(await page.locator(".md-body").evaluate(el => getComputedStyle(el).marginBottom), "0px");
       await page.evaluate(() => {
         const bold = window.keyboardTools.find(item => item.label === "Bold (⌘B)");
@@ -1268,7 +1274,9 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       });
       await page.waitForFunction(() => window.keyboardTools.length === 0);
       await dock.waitFor();
-      await tapGlass(await glassId("house"));
+      await tapGlass(await glassId("checklist"));
+      await button("Remove checklist").waitFor();
+      await tapGlass(await glassId("chevron.left"));
       const compose = await glassId("square.and.pencil", true);
       await button("New").click();
       await button("Stickies").click();

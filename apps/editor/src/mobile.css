@@ -248,6 +248,7 @@ body:has(.md-mobile) :is(button, summary) {
   }
 }
 /* Keep layout, focus rings and accessible names underneath the UIKit buttons. */
+.md-mobile .md-note-tools:has(> [data-native-glass]),
 .md-mobile button[data-native-glass] {
   background: none !important;
   color: transparent !important;
@@ -1191,7 +1192,7 @@ body:has(.md-mobile) .editor-mermaid-dialog button {
   bottom: 12px;
   display: flex;
   align-items: center;
-  padding: 2px 6px;
+  gap: 9px;
   height: 48px;
   overflow-x: auto;
   scrollbar-width: none;
@@ -1199,8 +1200,8 @@ body:has(.md-mobile) .editor-mermaid-dialog button {
 }
 .md-mobile .md-note-tools button {
   flex: none;
-  min-width: 46px;
-  height: 44px;
+  min-width: 48px;
+  height: 48px;
   border-radius: 24px;
 }
 .md-mobile .md-note-tools button[aria-pressed="true"] {
@@ -1222,10 +1223,17 @@ body:has(.md-mobile) .editor-mermaid-dialog button {
 html:not([data-native-keyboard]) .md-mobile .md-body:has(.md-note-tools):has(.rich-editor-surface:focus, .md-note-tools:focus-within):is(:not(:has(.md-capture-actions)), [data-keyboard] *) {
   margin-bottom: 60px;
   & .md-note-tools {
+    --grouped-tools: 1;
+    gap: 0;
+    padding: 2px 6px;
     bottom: -54px;
     inset-inline: 8px;
     max-width: 760px;
     margin-inline: auto;
+  }
+  & .md-note-tools button {
+    min-width: 46px;
+    height: 44px;
   }
   & .md-note-tools > :nth-child(n+3) { display: inline-flex; }
 }

@@ -101,6 +101,9 @@ export function installGlassButtons() {
           y + height > (viewport?.height ?? innerHeight) + 1
         )
           continue;
+        const style = getComputedStyle(button);
+        // Never overlay individual buttons on the scrolling keyboard toolbar.
+        if (style.getPropertyValue("--grouped-tools")) continue;
         const id = ids.get(button) ?? next++;
         ids.set(button, id);
         buttons.set(id, button);
@@ -116,7 +119,7 @@ export function installGlassButtons() {
             ".md-primary, .md-pending, .md-publish-confirm",
           ),
           disabled: button.disabled,
-          dark: getComputedStyle(button).colorScheme === "dark",
+          dark: style.colorScheme === "dark",
         });
       }
     }

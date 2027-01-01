@@ -91,6 +91,7 @@ export function MobileToolbar({
         onMouseDown={(event) => event.preventDefault()}
       >
         <button
+          data-glass="checklist"
           aria-label={task ? "Remove checklist" : "Start checklist"}
           aria-pressed={task}
           disabled={!!literal}
@@ -98,7 +99,12 @@ export function MobileToolbar({
         >
           <ListChecks />
         </button>
-        <button aria-label="Attach" popoverTarget={id} disabled={!!literal}>
+        <button
+          data-glass="paperclip"
+          aria-label="Attach"
+          popoverTarget={id}
+          disabled={!!literal}
+        >
           <Paperclip />
         </button>
         <button
