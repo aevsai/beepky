@@ -1,13 +1,15 @@
-// Installed by the iOS plugin only where UIKit has Liquid Glass. The web
-// controls remain the layout, keyboard, VoiceOver and pre-iOS 26 fallback.
+// Keep the web controls as the source of truth and fallback when UIKit
+// doesn't provide glass buttons or a keyboard accessory toolbar.
 export function installGlassButtons() {
   type Handler = { postMessage(layout: string): Promise<boolean> };
   const { webkit } = window as Window & {
-    webkit?: { messageHandlers?: { beepkyGlass?: Handler } };
+    webkit?: {
+      messageHandlers?: { beepkyGlass?: Handler; beepkyKeyboard?: Handler };
+    };
   };
   const bridge = webkit?.messageHandlers?.beepkyGlass;
-  if (!bridge) return;
-  const send = (json: string) => bridge.postMessage(json);
+  const keyboard = webkit?.messageHandlers?.beepkyKeyboard;
+  if (!bridge && !keyboard) return;
 
   const ids = new WeakMap<HTMLButtonElement, number>();
   let next = 1;
@@ -17,8 +19,59 @@ export function installGlassButtons() {
   let displayed = new Map<number, HTMLButtonElement>();
   const viewport = window.visualViewport;
 
+  const root = document.documentElement;
+  let tools = new Map<number, HTMLButtonElement>();
+  let keyboardLayout = "[]";
+  function updateKeyboard() {
+    if (!keyboard) return;
+    const body = document.activeElement
+      ?.closest('.md-mobile .rich-editor-surface[contenteditable="true"]')
+      ?.closest(".md-body");
+    const dock =
+      !document.hidden &&
+      root.hasAttribute("data-keyboard") &&
+      !body?.closest("[inert]") &&
+      body?.querySelector(".md-note-tools");
+    const bar =
+      dock && !dock.hasAttribute("data-selected")
+        ? (document.querySelector("body > .table-menu") ?? dock)
+        : dock;
+    const buttons = new Map<number, HTMLButtonElement>();
+    const items = [];
+    if (bar) {
+      for (const button of bar.querySelectorAll("button")) {
+        const id = ids.get(button) ?? next++;
+        ids.set(button, id);
+        buttons.set(id, button);
+        items.push({
+          id,
+          label: button.getAttribute("aria-label"),
+          selected: button.getAttribute("aria-pressed") === "true",
+          disabled: button.disabled,
+        });
+      }
+    }
+    const json = JSON.stringify(items);
+    if (json === keyboardLayout) return;
+    keyboardLayout = json;
+    tools = buttons;
+    if (!items.length) root.removeAttribute("data-native-keyboard");
+    keyboard
+      .postMessage(json)
+      .catch(() => false)
+      .then((installed) => {
+        if (keyboardLayout === json)
+          root.toggleAttribute(
+            "data-native-keyboard",
+            installed && items.length > 0,
+          );
+      });
+  }
+
   function layout() {
     frame = 0;
+    updateKeyboard();
+    if (!bridge) return;
     const buttons = new Map<number, HTMLButtonElement>();
     const items = [];
     // Leave popover dismissal and keyboard hints entirely to WebKit.
@@ -70,7 +123,8 @@ export function installGlassButtons() {
     const json = JSON.stringify(items);
     if (json === last) return;
     last = json;
-    send(json)
+    bridge
+      .postMessage(json)
       .then(() => {
         if (last !== json) return;
         acknowledged = json;
@@ -101,6 +155,19 @@ export function installGlassButtons() {
     },
     { signal },
   );
+  window.addEventListener(
+    "beepky-keyboard",
+    (event) => {
+      const id = (event as CustomEvent<number>).detail;
+      const button = tools.get(id);
+      updateKeyboard();
+      if (button?.isConnected && !button.disabled && tools.get(id) === button)
+        button.click();
+    },
+    { signal },
+  );
+  document.addEventListener("focusin", schedule, { signal });
+  document.addEventListener("focusout", schedule, { signal });
   const observer = new MutationObserver(schedule);
   observer.observe(document.documentElement, {
     subtree: true,
@@ -113,6 +180,10 @@ export function installGlassButtons() {
       "disabled",
       "inert",
       "data-glass",
+      "data-keyboard",
+      "aria-label",
+      "aria-pressed",
+      "data-selected",
       "data-zen",
       "data-table-focus",
     ],
@@ -132,7 +203,10 @@ export function installGlassButtons() {
     cancelAnimationFrame(frame);
     for (const button of displayed.values())
       button.removeAttribute("data-native-glass");
-    void send("[]").catch(() => {});
+    keyboardLayout = "[]";
+    root.removeAttribute("data-native-keyboard");
+    void keyboard?.postMessage("[]").catch(() => {});
+    void bridge?.postMessage("[]").catch(() => {});
   }
   return stop;
 }

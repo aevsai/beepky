@@ -703,7 +703,8 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await browse.waitFor();
       await button("File actions").click();
       assert.equal(await button("File").getAttribute("aria-pressed"), "true");
-      assert.equal(await button("Find in document").count(), 0);
+      assert.ok(await button("Find in document").isVisible());
+      assert.ok(await button("Recent notes").isVisible());
       await button("Edit").press("Space");
       assert.equal(await button("Edit").getAttribute("aria-pressed"), "true");
       await button("Find in document").click();
@@ -1160,6 +1161,14 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       );
       await move("touchEnd");
       assert.equal((await paragraph.boundingBox()).x, original.x);
+      await move("touchStart", 14, 320);
+      await move("touchMove", 130, 320);
+      await move("touchEnd");
+      await goTo.waitFor();
+      await move("touchStart", 250, 320);
+      await move("touchMove", 90, 318);
+      await move("touchEnd");
+      await goTo.waitFor({ state: "detached" });
       await touch.detach();
       await page.setViewportSize({ width: 951, height: 669 });
       await button("Show sidebar").waitFor();
@@ -1179,10 +1188,32 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await browse.click();
       await button("New note").click();
       await page.locator(".rich-editor-surface:focus").waitFor();
+      const dock = page.getByRole("toolbar", { name: "Note tools" });
+      const idle = await dock.boundingBox();
+      assert.ok(idle.x <= 20 && idle.width < 150);
+      await page.evaluate(() => {
+        document.documentElement.setAttribute("data-keyboard", "");
+        document.documentElement.style.setProperty("--visual-bottom", "320px");
+      });
+      const typing = await dock.boundingBox();
+      assert.ok(typing.width >= 360 && Math.abs(typing.y + typing.height - (844 - 320)) < 12);
       await button("Start checklist").click();
       await page.keyboard.type("First task");
-      await page.locator('.md-prose input[type="checkbox"]').waitFor({ state: "attached" });
+      const boxes = page.locator('.md-prose input[type="checkbox"]');
+      await boxes.first().waitFor();
       assert.equal(await page.locator(".md-capture-actions").count(), 0);
+      assert.equal(await boxes.first().evaluate((el) => getComputedStyle(el).borderRadius), "50%");
+      await page.keyboard.press("Enter");
+      await button("Bold (⌘B)").click();
+      await page.keyboard.type("Second task");
+      await boxes.first().click();
+      await page.locator(".task-item:first-child strong", { hasText: "Second task" }).waitFor();
+      await button("Attach").click();
+      await page.getByLabel("Web address").fill("https://example.org/");
+      await button("Add link").click();
+      await page.locator('.md-prose a[href="https://example.org/"]').waitFor();
+      await page.getByLabel("Choose photo", { exact: true }).setInputFiles("src-tauri/icons/icon.png");
+      await page.locator('.md-prose img[src^="data:image/jpeg;base64,"]').waitFor();
 
       // The preceding runs have no UIKit bridge (older iOS). Exercise layout
       // handoff, action routing and stale taps with a replying WebKit handler.
@@ -1190,6 +1221,12 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await page.addInitScript(() => {
         window.webkit = {
           messageHandlers: {
+            beepkyKeyboard: {
+              async postMessage(json) {
+                window.keyboardTools = JSON.parse(json);
+                return window.keyboardTools.length > 0;
+              },
+            },
             beepkyGlass: {
               async postMessage(json) {
                 window.glassLayout = JSON.parse(json);
@@ -1215,6 +1252,22 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         assert.equal(item.accent, accent);
         return item.id;
       };
+      await page.locator(".rich-editor-surface:focus").waitFor();
+      await page.evaluate(() => document.documentElement.setAttribute("data-keyboard", ""));
+      await page.locator("html[data-native-keyboard]").waitFor({ state: "attached" });
+      assert.equal(await dock.isVisible(), false, "No second row above the keyboard accessory");
+      assert.equal(await page.locator(".md-body").evaluate(el => getComputedStyle(el).marginBottom), "0px");
+      await page.evaluate(() => {
+        const bold = window.keyboardTools.find(item => item.label === "Bold (⌘B)");
+        window.dispatchEvent(new CustomEvent("beepky-keyboard", { detail: bold.id }));
+      });
+      await page.waitForFunction(() => window.keyboardTools.some(item => item.label === "Bold (⌘B)" && item.selected));
+      await page.evaluate(() => {
+        document.activeElement.blur();
+        document.documentElement.removeAttribute("data-keyboard");
+      });
+      await page.waitForFunction(() => window.keyboardTools.length === 0);
+      await dock.waitFor();
       await tapGlass(await glassId("house"));
       const compose = await glassId("square.and.pencil", true);
       await button("New").click();

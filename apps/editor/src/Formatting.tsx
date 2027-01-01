@@ -1,4 +1,6 @@
 import { useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
+import { MobileToolbar } from "./MobileToolbar";
 import { NotebookPen, UserRoundSearch } from "@beepky/ui/icons";
 import { DocumentOutline } from "@beepky/ui/document-outline";
 import { TableMenu } from "@beepky/ui/table-menu";
@@ -21,9 +23,11 @@ export function insertTable(editor: RichEditorInstance) {
 export function Formatting({
   editor,
   register,
+  mobile,
   authors,
   sticky,
 }: {
+  mobile?: { target?: HTMLElement | null; markdown: string };
   sticky?: () => void;
   authors?: (selection: string) => void;
   editor: RichEditorInstance;
@@ -85,28 +89,45 @@ export function Formatting({
     "margin-note": selected && sticky,
     authors: selected && authors && showAuthors,
   });
+  const extras = (
+    <>
+      {sticky && (
+        <button
+          aria-label="Add margin note"
+          title="Add margin note"
+          onClick={sticky}
+        >
+          <NotebookPen />
+        </button>
+      )}
+      {authors && (
+        <button
+          title="Who wrote this?"
+          aria-label="Who wrote this?"
+          onClick={showAuthors}
+        >
+          <UserRoundSearch />
+        </button>
+      )}
+    </>
+  );
   return (
     <>
-      <SelectionMenu editor={editor}>
-        {sticky && (
-          <button
-            aria-label="Add margin note"
-            title="Add margin note"
-            onClick={sticky}
+      {mobile === undefined ? (
+        <SelectionMenu editor={editor}>{extras}</SelectionMenu>
+      ) : (
+        mobile.target &&
+        createPortal(
+          <MobileToolbar
+            editor={editor}
+            markdown={mobile.markdown}
+            table={() => insertTable(editor)}
           >
-            <NotebookPen />
-          </button>
-        )}
-        {authors && (
-          <button
-            title="Who wrote this?"
-            aria-label="Who wrote this?"
-            onClick={showAuthors}
-          >
-            <UserRoundSearch />
-          </button>
-        )}
-      </SelectionMenu>
+            {extras}
+          </MobileToolbar>,
+          mobile.target,
+        )
+      )}
       <TableMenu editor={editor} />
       <DocumentOutline editorRef={editorRef} editorKey="file" />
     </>

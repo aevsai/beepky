@@ -42,6 +42,7 @@ import {
   FilePenLine,
   FileSliders,
   Folder,
+  History,
   ListTree,
   LoaderCircle,
   Maximize2,
@@ -349,6 +350,8 @@ export function draftName(draft: string) {
   // Leave room for a numbered suffix and extension even with four-byte characters.
   const stem = body.trimStart().slice(0, 256).split(/[\r\n]/, 1)[0]
     .replace(/^#{1,6}(?:\s+|$)/, "")
+    .replace(/^[-*+]\s+\[[ xX]\](?:\s+|$)/, "")
+    .replace(/^!\[([^\]]*)\]\(data:image\/.*/, "$1")
     .replace(/\s+#+\s*$/, "")
     .replace(/[<>:"/\\|?*\p{Cc}\p{Cf}\s]+/gu, " ")
     .replace(/^[. ]+|[. ]+$/g, "")
@@ -389,6 +392,7 @@ type DocumentActions = {
   settings: () => void;
   pin?: () => void;
   pinned?: boolean;
+  recent?: () => void;
   reload?: () => void;
   reloadLabel?: string;
   extra?: ReactNode;
@@ -815,6 +819,12 @@ function DocumentSession({
       {compact && (visible ? "Hide outline" : "Show outline")}
     </button>
   );
+  const pinButton = actions?.pin && (
+    <button onClick={actions.pin}>
+      {actions.pinned ? <PinOff /> : <Pin />}
+      {actions.pinned ? "Unpin" : "Pin document"}
+    </button>
+  );
   const findButton = (
     <button
       aria-label="Find in document"
@@ -827,7 +837,7 @@ function DocumentSession({
       }}
     >
       <Search />
-      {menuSearch && <span>Find in document</span>}
+      {menuSearch && <span>{compact && section === "File" ? "Find" : "Find in document"}</span>}
     </button>
   );
   return (
@@ -1007,7 +1017,7 @@ function DocumentSession({
                   )}
                   {menuSearch && (
                     <>
-                      {findButton}
+                      {(!compact || section === "Edit") && findButton}
                       {!compact && searchAction}
                       <hr />
                     </>
@@ -1054,6 +1064,17 @@ function DocumentSession({
                 <>
                   {actions && (
                     <>
+                      {compact && (
+                        <div className="md-note-shortcuts">
+                          {pinButton}
+                          {section === "File" && findButton}
+                          {actions.recent && (
+                            <button onClick={actions.recent}>
+                              <History /> Recent notes
+                            </button>
+                          )}
+                        </div>
+                      )}
                       {!compact && (!source || !csv) && <hr />}
                       {actions.save}
                       {actions.newCsv && (
@@ -1085,12 +1106,7 @@ function DocumentSession({
                       {canExport && <button disabled={exporting} onClick={exportPdf}>
                         <FileDown /> Export to PDF…
                       </button>}
-                      {actions.pin && (
-                        <button onClick={actions.pin}>
-                          {actions.pinned ? <PinOff /> : <Pin />}
-                          {actions.pinned ? "Unpin" : "Pin document"}
-                        </button>
-                      )}
+                      {!compact && pinButton}
                       {actions.reload && (
                         <button onClick={actions.reload}>
                           <RotateCw />
@@ -1315,6 +1331,7 @@ function DocumentSession({
               >
                 <RichEditor
                   ariaLabel="Document text"
+                  sortTasks={compact}
                   autoFocus={!compact && rich.content === ""}
                   content={rich.content}
                   sourceRevision={noteRevision}
@@ -1324,6 +1341,10 @@ function DocumentSession({
                     <Formatting
                       editor={instance}
                       register={setEditor}
+                      mobile={compact ? {
+                        target: review || find || zen || inspector ? null : prose?.parentElement,
+                        markdown: value,
+                      } : undefined}
                       authors={authors}
                       sticky={
                         onSticky

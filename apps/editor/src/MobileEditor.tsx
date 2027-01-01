@@ -45,7 +45,6 @@ import {
   ChevronLeft,
   ArrowUp,
   House,
-  ListChecks,
   Search,
   Settings as SettingsIcon,
   Ellipsis,
@@ -1476,6 +1475,15 @@ export function MobileEditor() {
     );
   }
   const [allRecent, setAllRecent] = useState(false);
+  function showRecent() {
+    openOverview();
+    setAllRecent(true);
+    disclosure.setExpanded("Recents", true);
+    requestAnimationFrame(() => {
+      const list = frame.current?.parentElement?.querySelector(".md-go-list");
+      if (list) list.scrollTop = 0;
+    });
+  }
   function collection(label: "Pinned" | "Recents") {
     const pins = label === "Pinned";
     const open = ordered.filter((page) => (pins ? page.pinned : !page.pinned));
@@ -1632,6 +1640,48 @@ export function MobileEditor() {
     resetFolder();
     setHome(false);
   }
+  const swipe = useRef<{ x: number; y: number; distance: number } | null>(null);
+  function cancelSwipe(root: HTMLElement) {
+    swipe.current = null;
+    root.style.removeProperty("--swipe");
+  }
+  function beginSwipe(event: React.TouchEvent<HTMLElement>) {
+    cancelSwipe(event.currentTarget);
+    const target = event.target as Element;
+    if (
+      busy || review || sharing.review || event.touches.length !== 1 ||
+      (window.visualViewport?.scale ?? 1) !== 1 ||
+      target.closest(
+        "dialog, [popover], input, select, .md-note-tools, .md-outline, .canvas-editor, .tableWrapper, pre, .file-embed, [data-table-focus]",
+      ) ||
+      !target.closest(home ? ".md-home" : ".md-mobile-frame")
+    ) return;
+    const { clientX: x, clientY: y } = event.touches[0];
+    if (!home && (
+      x - frame.current!.getBoundingClientRect().left > 32 ||
+      window.getSelection()?.isCollapsed === false
+    )) return;
+    swipe.current = { x, y, distance: 0 };
+  }
+  function moveSwipe(event: React.TouchEvent<HTMLElement>) {
+    const start = swipe.current;
+    if (!start) return;
+    if (event.touches.length !== 1) return cancelSwipe(event.currentTarget);
+    const { clientX, clientY } = event.touches[0];
+    const dx = (clientX - start.x) * (home ? -1 : 1);
+    const dy = Math.abs(clientY - start.y);
+    if (dx < -8 || (dy > 8 && dy * 2 > dx))
+      return cancelSwipe(event.currentTarget);
+    start.distance = Math.max(0, dx);
+    event.currentTarget.style.setProperty("--swipe", String(Math.min(1, start.distance / 64)));
+  }
+  function endSwipe(event: React.TouchEvent<HTMLElement>) {
+    const distance = swipe.current?.distance ?? 0;
+    cancelSwipe(event.currentTarget);
+    if (distance < 64) return;
+    if (home) closeOverview();
+    else openOverview();
+  }
   const refresh = () => setRevision((value) => value + 1);
   function save() {
     if (!saveFolder) return void saveFile(current);
@@ -1741,7 +1791,7 @@ export function MobileEditor() {
       </nav>
     );
   }
-  function shortcuts(checklist: () => void) {
+  function shortcuts() {
     const previous = ordered[0];
     return (
       <nav
@@ -1767,15 +1817,6 @@ export function MobileEditor() {
           onClick={() => setSearch("files")}
         >
           <Search />
-        </button>
-        <button
-          className="md-bubble"
-          data-glass="checklist"
-          aria-label="Start checklist"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={checklist}
-        >
-          <ListChecks />
         </button>
         <button
           className="md-bubble"
@@ -1863,6 +1904,10 @@ export function MobileEditor() {
     <main
       className="md-app md-mobile"
       onClick={dismissBackdrop}
+      onTouchStartCapture={beginSwipe}
+      onTouchMoveCapture={moveSwipe}
+      onTouchEndCapture={endSwipe}
+      onTouchCancelCapture={(event) => cancelSwipe(event.currentTarget)}
       data-overview={overview || undefined}
       data-size={workspace.size}
       data-width={workspace.width}
@@ -1870,6 +1915,9 @@ export function MobileEditor() {
       inert={working}
       aria-busy={busy}
     >
+      <span className="md-swipe-cue md-bubble" aria-hidden="true">
+        {home ? <ChevronLeft /> : <ChevronRight />}
+      </span>
       {stickies && (
         <MobileStickies
           {...stickies}
@@ -2601,6 +2649,7 @@ export function MobileEditor() {
               exportPdf: () => run("pdf"),
               saveAsDefault: (!file && !current.folder && !icloud) || !!github,
               settings: () => setSettings(true),
+              recent: showRecent,
               pin: () =>
                 linked
                   ? togglePin(linked)

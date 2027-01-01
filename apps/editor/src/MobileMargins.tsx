@@ -190,6 +190,8 @@ function pull(page: HTMLElement, rail: HTMLElement) {
     const target = event.target as Element;
     if (
       event.button !== 0 ||
+      // The leading edge is reserved for Home, not the margin peek.
+      (event.pointerType === "touch" && event.clientX - page.getBoundingClientRect().left <= 32) ||
       event.isPrimary === false ||
       target.closest(
         "a, input, label, button:not(.mobile-sticky-paper), textarea, select, pre, .tableWrapper, .file-embed, [data-table-focus], [contenteditable=false]",

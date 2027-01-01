@@ -447,7 +447,7 @@ function Preview({ node, editor, getPos, updateAttributes }: NodeViewProps) {
 // Use the file renderer for completed image tokens, including wiki embeds.
 const image =
   /(?<![\\`])(?:!\[[^\]\n]*\]\([^()\n]+\)|!\[\[[^\]\n]+\]\]|<img\s+[^>\n]+>)(?!`)/i;
-function imageAttrs(raw: string) {
+export function imageAttrs(raw: string) {
   const template = document.createElement("template");
   template.innerHTML = fileMarkdownToHtml(raw);
   const token = template.content.querySelector<HTMLElement>("[data-md-embed]");

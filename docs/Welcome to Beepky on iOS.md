@@ -8,7 +8,7 @@
 - [ ] Weigh out 18 g of beans.
 - [ ] Put on your favorite song.
 
-Check a box or replace the coffee with your favorite. Choose **⋯ → Edit → Source** to see what changed, then **⋯ → Edit → Editor** to come back.
+Tap a circle to move a finished task to the bottom of its checklist. Tap it again to return it to the unfinished tasks. Choose **⋯ → Edit → Source** to see what changed, then **⋯ → Edit → Editor** to come back.
 
 ## 🎨 Sketch the steps
 
@@ -43,7 +43,9 @@ Beepky highlights the code without running it.
 
 Beepky opens a blank note at launch. Start typing to keep a note on this device. The first line suggests a filename: `# Trip plans` becomes `Trip plans.md`. Before you type, you can resume your last note, search, start a checklist or jot down a sticky.
 
-Tap the top left button for **Home**. Find your notes in **Recents** or **Pinned**, or tap the yellow pencil for a new one. To start a CSV or open a daily file, tap **⋯** beside the pencil on full-screen Home. With a sidebar, use **⋯ → File** in the editor. On a blank note, tap **More actions…** first.
+Use the checklist and paperclip at the bottom left to start a list, add a web link or embed a resized photo. Swipe along the bar above the keyboard for more formatting tools. On a canvas, pinch to zoom or move two fingers together to pan.
+
+Swipe right from the left edge of a note or tap the top left button for **Home**. Swipe left on Home to return to the note. Find your notes in **Recents** or **Pinned**, or tap the yellow pencil for a new one. To start a CSV or open a daily file, tap **⋯** beside the pencil on full-screen Home. With a sidebar, use **⋯ → File** in the editor. On a blank note, tap **More actions…** first.
 
 On a wide screen, the top left button toggles the sidebar. Tap **×** or press **⌘W** to close the page without losing your draft. Pick it again in Recents or Pinned. To discard a draft instead, choose **⋯ → File → Forget page…**.
 

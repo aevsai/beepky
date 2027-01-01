@@ -265,10 +265,11 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
     private weak var webview: WKWebView?
     override func load(webview: WKWebView) {
         self.webview = webview
-        if #available(iOS 26.0, *) {
-            DispatchQueue.main.async {
-                webview.configuration.userContentController.addScriptMessageHandler(
-                    GlassButtons(), contentWorld: .page, name: "beepkyGlass")
+        DispatchQueue.main.async {
+            let controller = webview.configuration.userContentController
+            controller.addScriptMessageHandler(KeyboardTools(), contentWorld: .page, name: "beepkyKeyboard")
+            if #available(iOS 26.0, *) {
+                controller.addScriptMessageHandler(GlassButtons(), contentWorld: .page, name: "beepkyGlass")
             }
         }
     }

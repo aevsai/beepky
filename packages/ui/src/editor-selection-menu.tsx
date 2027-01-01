@@ -172,7 +172,7 @@ export function SelectionMenu({
   );
 }
 
-function FormattingButtons({
+export function FormattingButtons({
   editor,
   copySelection = copySelectionMarkdown,
 }: {
@@ -282,19 +282,25 @@ function FormattingButtons({
         </>
       )}
 
-      {!copyOnly && <Divider />}
-
-      <ToolbarButton
-        title="Copy Markdown (⌘⇧M)"
-        aria-label="Copy Markdown"
-        onClick={run(() => {
-          void copySelection(editor.view).catch((error) => {
-            console.error("[SelectionMenu] Failed to copy Markdown:", error);
-          });
-        })}
-      >
-        <Copy className="size-3.5" />
-      </ToolbarButton>
+      {!editor.state.selection.empty && (
+        <>
+          {!copyOnly && <Divider />}
+          <ToolbarButton
+            title="Copy Markdown (⌘⇧M)"
+            aria-label="Copy Markdown"
+            onClick={run(() => {
+              void copySelection(editor.view).catch((error) => {
+                console.error(
+                  "[SelectionMenu] Failed to copy Markdown:",
+                  error,
+                );
+              });
+            })}
+          >
+            <Copy className="size-3.5" />
+          </ToolbarButton>
+        </>
+      )}
     </>
   );
 }

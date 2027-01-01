@@ -153,6 +153,8 @@ export default function CanvasEditor({
   }
   const [view, setView] = useState(initial);
   const drag = useRef<Drag | null>(null);
+  const fingers = useRef(new Map<number, Point>());
+  const pinching = useRef(false);
   const [preview, setPreview] = useState<Card>();
   const [tool, setTool] = useState<Tool>("selection");
   const [locked, lock] = useState(false);
@@ -240,10 +242,10 @@ export default function CanvasEditor({
     );
     setView({ x: (w - (right + left) * scale) / 2, y: centerY() - ((bottom + top) * scale) / 2, scale });
   }
-  function zoom(factor: number, x = stage.current!.clientWidth / 2, y = centerY()) {
+  function zoom(factor: number, x = stage.current!.clientWidth / 2, y = centerY(), toX = x, toY = y) {
     setView((v) => {
       const scale = Math.min(4, Math.max(Math.min(v.scale, 0.05), v.scale * factor));
-      return { x: x - ((x - v.x) * scale) / v.scale, y: y - ((y - v.y) * scale) / v.scale, scale };
+      return { x: toX - ((x - v.x) * scale) / v.scale, y: toY - ((y - v.y) * scale) / v.scale, scale };
     });
   }
   useLayoutEffect(() => {
@@ -432,7 +434,19 @@ export default function CanvasEditor({
   }
   function begin(event: React.PointerEvent<HTMLDivElement>) {
     const target = event.target as Element;
-    if (target.closest("textarea") || event.button > 1 || drag.current) return;
+    if (target.closest("textarea") || event.button > 1) return;
+    const touches = fingers.current;
+    if (!touches.size) pinching.current = false;
+    if (event.pointerType === "touch") {
+      touches.set(event.pointerId, [event.clientX, event.clientY]);
+      if (touches.size > 1) {
+        pinching.current = true;
+        cancelDrag();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        return;
+      }
+    }
+    if (drag.current) return;
     if (active === "selection" && event.button === 0 && target.closest("a, button, video, audio")) return;
     const mode = event.button === 1 ? "hand" : active;
     const key = target.closest<HTMLElement>("[data-canvas-id]")?.dataset.canvasId;
@@ -483,6 +497,29 @@ export default function CanvasEditor({
     el.setPointerCapture(event.pointerId);
   }
   function move(event: React.PointerEvent) {
+    const touches = fingers.current;
+    const previous = touches.get(event.pointerId);
+    if (previous) {
+      const { clientX: x, clientY: y } = event;
+      const next: Point = [x, y];
+      touches.set(event.pointerId, next);
+      if (pinching.current) {
+        if (touches.size !== 2) return;
+        const [a, b] = touches.values();
+        const [u, v] = a === next ? b : a;
+        const [px, py] = previous;
+        const distance = Math.hypot(px - u, py - v);
+        if (distance < 1) return;
+        const { left, top } = stage.current!.getBoundingClientRect();
+        // Keep the board point under the moving midpoint, including two-finger pans.
+        zoom(
+          Math.hypot(x - u, y - v) / distance,
+          (px + u) / 2 - left, (py + v) / 2 - top,
+          (x + u) / 2 - left, (y + v) / 2 - top,
+        );
+        return;
+      }
+    }
     const d = drag.current;
     if (linking && !d) setSnap(snapAt(point(event)));
     if (!d || d.pointer !== event.pointerId) return;
@@ -546,6 +583,7 @@ export default function CanvasEditor({
     setErasing(new Set());
   }
   function end(event: React.PointerEvent) {
+    fingers.current.delete(event.pointerId);
     const d = drag.current;
     if (!d || d.pointer !== event.pointerId) return;
     cancelDrag();
@@ -716,6 +754,11 @@ export default function CanvasEditor({
             } as CSSProperties
           }
           onClickCapture={(event) => {
+            if (pinching.current && event.detail) {
+              event.preventDefault();
+              event.stopPropagation();
+              return;
+            }
             const link = (event.target as Element).closest("a");
             if (!link) return;
             event.preventDefault();
@@ -732,7 +775,7 @@ export default function CanvasEditor({
           onPointerUp={end}
           onPointerCancel={end}
           onDoubleClick={(e) => {
-            if (active !== "selection" || e.target !== e.currentTarget) return;
+            if (pinching.current || active !== "selection" || e.target !== e.currentTarget) return;
             const rect = e.currentTarget.getBoundingClientRect();
             add("text", e.clientX - rect.left, e.clientY - rect.top);
           }}

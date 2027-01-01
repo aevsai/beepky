@@ -2446,6 +2446,44 @@ test("mobile MCP restricts access to one page and checks permissions and revisio
   ]);
 });
 
+test("mobile moves a checked subtree within its list, keeps the caret and undoes in one step", async () => {
+  const initial = "- [ ] **One**\n  - [ ] Child\n- [ ] Two\n- [x] Done\n\nOther\n\n- [ ] Three";
+  const change = vi.fn();
+  render(<DocumentEditor compact name="Tasks.md" value={initial} onChange={change} />);
+  const { editor } = await screen.findByLabelText("Document text") as HTMLElement & {
+    editor: import("@beepky/ui/rich-editor").RichEditorInstance;
+  };
+  editor.view.setProps({ handleScrollToSelection: () => true });
+  act(() => { editor.commands.setTextSelection(4); });
+  fireEvent.click(screen.getAllByRole("checkbox")[0]);
+  expect(change).toHaveBeenLastCalledWith("- [ ] Two\n- [x] Done\n- [x] **One**\n  - [ ] Child\n\nOther\n\n- [ ] Three");
+  expect(editor.state.selection.$from.parent.textContent).toBe("One");
+  act(() => { editor.commands.undo(); });
+  expect(change).toHaveBeenLastCalledWith(initial);
+  act(() => { editor.commands.redo(); });
+  fireEvent.click(screen.getAllByRole("checkbox")[2]);
+  expect(change).toHaveBeenLastCalledWith("- [ ] Two\n- [ ] **One**\n  - [ ] Child\n- [x] Done\n\nOther\n\n- [ ] Three");
+});
+
+test("pinching the canvas follows the midpoint without committing a drag", async () => {
+  const change = vi.fn();
+  render(<DocumentEditor compact name="Map.canvas" value='{"nodes":[],"edges":[]}' onChange={change} />);
+  const stage = await screen.findByLabelText("Canvas");
+  stage.setPointerCapture = vi.fn();
+  const finger = (pointerId: number, clientX: number) => ({ pointerType: "touch", pointerId, clientX, clientY: 100 });
+  fireEvent.pointerDown(stage, finger(1, 50));
+  fireEvent.pointerMove(stage, finger(1, 60));
+  fireEvent.pointerDown(stage, finger(2, 160));
+  fireEvent.pointerMove(stage, finger(2, 260));
+  expect(stage.querySelector<HTMLElement>(".canvas-plane")!.style.transform).toBe("translate(-60px, -100px) scale(2)");
+  fireEvent.pointerCancel(stage, finger(2, 260));
+  fireEvent.pointerUp(stage, finger(1, 60));
+  expect(stage.querySelector(".canvas-marquee")).toBeNull();
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText("Zoom in"));
+  expect(screen.getByText("250%")).toBeTruthy();
+});
+
 test("mobile editing follows keyboard pans without double-counting scroll or chasing pinch zoom", async () => {
   const viewport = Object.assign(new EventTarget(), {
     height: window.innerHeight,

@@ -14,7 +14,8 @@ import {
 
 import StarterKit from "@tiptap/starter-kit";
 import type { Node } from "@tiptap/core";
-import { Selection } from "@tiptap/pm/state";
+import { Selection, TextSelection } from "@tiptap/pm/state";
+import { closeHistory } from "@tiptap/pm/history";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -38,6 +39,7 @@ export {
   FileImageLoader,
   FileImageTools,
   prepareFileImages,
+  imageAttrs,
 } from "./lib/file-embed";
 import { EditorBlockMath, EditorInlineMath } from "./lib/editor-math";
 import {
@@ -47,6 +49,60 @@ import {
 import { mediaEmbed } from "./lib/media-embed";
 
 export type RichEditorInstance = Editor;
+
+// Handle the native change before TaskItem's node view toggles and focuses the
+// editor. Moving the whole item in one transaction keeps children and undo intact.
+function sortCheckedTasks(editor: Editor) {
+  const { view } = editor;
+  function toggle(event: Event) {
+    const input = event.target;
+    if (!editor.isEditable || !(input instanceof HTMLInputElement)) return;
+    const row = input.closest('li[data-type="taskItem"]');
+    if (!row || input.parentElement?.parentElement !== row) return;
+    const { doc, selection } = view.state;
+    const pos = view.posAtDOM(row, 0) - 1;
+    const item = doc.nodeAt(pos);
+    const $pos = doc.resolve(pos);
+    if (item?.type.name !== "taskItem" || $pos.parent.type.name !== "taskList")
+      return;
+    event.stopPropagation();
+    const tr = closeHistory(view.state.tr);
+    const checked = input.checked;
+    const attrs = { ...item.attrs, checked };
+    let dest = $pos.end() - item.nodeSize;
+    if (!checked) {
+      dest = $pos.start();
+      for (let i = 0; i < $pos.index(); i++) {
+        const sibling = $pos.parent.child(i);
+        if (sibling.attrs.checked) break;
+        dest += sibling.nodeSize;
+      }
+    }
+    if (dest === pos) tr.setNodeMarkup(pos, undefined, attrs);
+    else {
+      tr.delete(pos, pos + item.nodeSize).insert(
+        dest,
+        item.type.create(attrs, item.content, item.marks),
+      );
+      if (
+        selection instanceof TextSelection &&
+        selection.from > pos &&
+        selection.to < pos + item.nodeSize
+      ) {
+        tr.setSelection(
+          TextSelection.create(
+            tr.doc,
+            dest + selection.anchor - pos,
+            dest + selection.head - pos,
+          ),
+        );
+      }
+    }
+    view.dispatch(tr);
+  }
+  view.dom.addEventListener("change", toggle, true);
+  return () => view.dom.removeEventListener("change", toggle, true);
+}
 
 export interface RichEditorProps {
   /** Markdown content. */
@@ -63,6 +119,7 @@ export interface RichEditorProps {
   editable?: boolean;
   placeholder?: string;
   autoFocus?: boolean | "start";
+  sortTasks?: boolean;
   /** Defer editor creation until mount when used inside a Suspense boundary. */
   immediatelyRender?: boolean;
   className?: string;
@@ -85,6 +142,7 @@ export function RichEditor({
   editable = true,
   placeholder = "Start writing…",
   autoFocus = false,
+  sortTasks = false,
   immediatelyRender,
   className,
   renderToolbar,
@@ -216,6 +274,10 @@ export function RichEditor({
       );
     },
   });
+
+  useEffect(() => {
+    if (editor && sortTasks) return sortCheckedTasks(editor);
+  }, [editor, sortTasks]);
 
   useEditorState({
     editor,
