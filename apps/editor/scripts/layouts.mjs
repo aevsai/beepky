@@ -57,7 +57,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
             recent: [{ root, path: "Yesterday.md" }],
             sidebar: false,
           })
-        : "{}",
+        : JSON.stringify({ documentTab: JSON.parse(localStorage.workspace ?? "{}").documentTab }),
     );
     window.print = () => {
       window.pdfName = document.title;
@@ -755,7 +755,10 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       assert.ok(await tools.evaluate(el => [...el.querySelectorAll('[role=tab], [role=tabpanel]')].every(item => item.scrollWidth <= item.clientWidth + 1)));
       await tools.getByRole("button", { name: "Cancel" }).click();
       assert.ok(await button("Document sidebar").evaluate(el => el === document.activeElement));
+      assert.equal(await button("Document sidebar").getAttribute("data-glass"), "slider.horizontal.3");
       await button("Document sidebar").click();
+      assert.equal(await tab("Metadata").getAttribute("aria-selected"), "true");
+      await tab("Outline").click();
       await tools.getByRole("button", { name: "Second" }).click();
       await tools.waitFor({ state: "detached" });
       await button("File actions").click();
@@ -1267,12 +1270,26 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await touch.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] });
       assert.equal(await pageBlur(), "none");
       await touch.send("Emulation.setEmulatedMedia", { features: [] });
+      const pills = () => tools.locator('[role="tab"]').evaluateAll(buttons => buttons.map(button => ({
+        width: button.getBoundingClientRect().width,
+        opacity: Number(getComputedStyle(button.querySelector("span")).opacity),
+      })));
+      const initialPills = await pills();
       await dragRightPanel(260, 145);
       await tools.locator('[data-panel="metadata"]:visible').waitFor();
       assert.equal(await panelX("outline"), 8 - 115);
       assert.equal(await panelX("metadata"), 8 + 390 - 115);
+      const [outgoing, incoming] = await pills();
+      assert.ok(outgoing.width < initialPills[0].width && incoming.width > initialPills[1].width);
+      assert.ok(Math.abs(incoming.opacity - 115 / 390) < 0.01);
+      assert.ok(Math.abs(outgoing.opacity + incoming.opacity - 1) < 0.01);
+      await move("touchCancel");
+      await tools.locator('[data-panel="metadata"]').waitFor({ state: "hidden" });
+      assert.deepEqual(await pills(), initialPills);
+      await dragRightPanel(260, 145);
       await move("touchEnd");
       await selectedTab("Metadata");
+      assert.equal((await pills())[1].opacity, 1, "No delayed tab animation after the panel settles");
       assert.ok(await tab("Metadata").evaluate(el => el === document.activeElement));
       await tools.getByText("Add property").click();
       await tools.getByLabel("Property name 1").fill("author");
@@ -1291,7 +1308,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await dragRightPanel(380, 255);
       assert.equal(await tools.count(), 0);
       await move("touchEnd");
-      await selectedTab("Outline");
+      await selectedTab("Metadata");
       await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.keyboard.press("Escape");
       await tools.waitFor({ state: "detached" });
@@ -1487,13 +1504,14 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await glassId("chevron.left");
       await dragRightPanel(380, 260);
       await page.waitForFunction(() => window.glassLayout.some(b =>
-        b.symbol === "sidebar.right" && b.opacity > 0 && b.opacity < 1));
+        b.symbol === "slider.horizontal.3" && b.opacity > 0 && b.opacity < 1));
       await move("touchEnd");
       await page.locator(".md-document-sidebar:modal").waitFor();
+      await selectedTab("Metadata");
       await page.waitForFunction(() => window.glassLayout.length === 0);
-      await dragRightPanel(90, 340);
+      await dragRightPanel(15, 290);
       await page.waitForFunction(() => window.glassLayout.some(b =>
-        b.symbol === "sidebar.right" && b.opacity > 0 && b.opacity < 1));
+        b.symbol === "slider.horizontal.3" && b.opacity > 0 && b.opacity < 1));
       await move("touchEnd");
       await tools.waitFor({ state: "detached" });
       await glassId("chevron.left");

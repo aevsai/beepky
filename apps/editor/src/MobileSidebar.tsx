@@ -2,9 +2,13 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObjec
 import { flushSync } from "react-dom";
 import { BookOpen, FileSliders, ListTree, X } from "lucide-react";
 
-const tabs = { outline: ["Outline", ListTree], metadata: ["Metadata", FileSliders], book: ["Book", BookOpen] } as const;
-export type SidebarTab = keyof typeof tabs;
-const order = Object.keys(tabs) as SidebarTab[];
+export const sidebarTabs = {
+  outline: ["Outline", ListTree, "list.bullet"],
+  metadata: ["Metadata", FileSliders, "slider.horizontal.3"],
+  book: ["Book", BookOpen, "book"],
+} as const;
+export type SidebarTab = keyof typeof sidebarTabs;
+const order = Object.keys(sidebarTabs) as SidebarTab[];
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 type Drag = {
@@ -24,6 +28,7 @@ type Drag = {
 export function useSidebarSwipe(
   page: RefObject<HTMLElement | null>,
   tab: SidebarTab | undefined,
+  lastTab: SidebarTab,
   select: (next?: SidebarTab) => void,
 ) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -40,6 +45,7 @@ export function useSidebarSwipe(
       delete node.dataset.swiping;
       node.style.opacity = "";
       node.querySelectorAll<HTMLElement>("[role=tabpanel]").forEach(panel => panel.style.translate = "");
+      node.querySelectorAll<HTMLElement>("[role=tab]").forEach(button => button.style.removeProperty("--tab-weight"));
     }
     setPeek(undefined);
   }
@@ -51,9 +57,12 @@ export function useSidebarSwipe(
     const panel = (key: SidebarTab) => node.querySelector<HTMLElement>(`[data-panel=${key}]`)!;
     if (tab && start.to) {
       const dx = distance * start.direction!;
+      const button = (key: SidebarTab) => node.querySelector<HTMLElement>(`[data-tab=${key}]`)!;
       return [
         [panel(tab), "translate", `${dx}px`],
         [panel(start.to), "translate", `${dx - width * start.direction!}px`],
+        [button(tab), "--tab-weight", String(1 - distance / width)],
+        [button(start.to), "--tab-weight", String(distance / width)],
       ] as const;
     }
     // Mirror Home: the page and the backdrop stay put, only the content moves.
@@ -62,14 +71,14 @@ export function useSidebarSwipe(
     return [
       [page.current!, "filter", `blur(${16 * progress}px)`],
       [node, "opacity", String(progress)],
-      [panel(tab ?? "outline"), "translate", `${width - revealed}px`],
+      [panel(tab ?? lastTab), "translate", `${width - revealed}px`],
     ] as const;
   }
 
   function draw(start: Drag) {
     if (!start.width) return;
     for (const [node, property, value] of panels(start, Math.min(start.width, start.distance)))
-      node.style[property] = value;
+      node.style.setProperty(property, value);
   }
 
   async function end(released: boolean) {
@@ -83,7 +92,7 @@ export function useSidebarSwipe(
     if (start.width) {
       const target = commit ? start.width : 0;
       const animations = panels(start, target).map(([node, property, value]) =>
-        node.animate([{ [property]: node.style[property] }, { [property]: value }], {
+        node.animate([{ [property]: node.style.getPropertyValue(property) }, { [property]: value }], {
           duration: 250, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "forwards",
         }),
       );
@@ -135,13 +144,14 @@ export function useSidebarSwipe(
       const direction = Math.sign(dx);
       if (!tab && direction > 0) return end(false);
       // Right goes back one tab. At Outline, or from the left edge, dismiss instead.
-      start.to = !tab ? "outline" : direction > 0 && start.edge
+      start.to = !tab ? lastTab : direction > 0 && start.edge
         ? undefined : order[order.indexOf(tab) - direction];
       if (!start.to && direction < 0) return end(false);
       start.direction = direction;
       if (!reduced()) {
         flushSync(() => setPeek(start.to));
         const node = dialog.current!;
+        delete node.dataset.tabTap;
         start.width = node.offsetWidth;
         if (!tab || !start.to) node.dataset.swiping = "";
       }
@@ -169,7 +179,7 @@ export function MobileSidebar({ tab, swipe, select, close, panels }: {
 }) {
   const { dialog, peek, handlers } = swipe;
   const id = useId();
-  const selected = tab ?? "outline";
+  const selected = tab ?? peek!;
   const preview = !tab;
   useLayoutEffect(() => {
     if (!preview) dialog.current!.showModal();
@@ -178,7 +188,7 @@ export function MobileSidebar({ tab, swipe, select, close, panels }: {
     <dialog
       ref={dialog}
       className="md-document-sidebar"
-      aria-label={tabs[selected][0]}
+      aria-label={sidebarTabs[selected][0]}
       open={preview || undefined}
       inert={preview}
       onClose={close}
@@ -195,14 +205,17 @@ export function MobileSidebar({ tab, swipe, select, close, panels }: {
         button.click();
       }}>
         {order.map((key) => {
-          const [label, Icon] = tabs[key];
+          const [label, Icon] = sidebarTabs[key];
           return (
             <button
-              key={key} id={`${id}-${key}`} role="tab" aria-label={label}
+              key={key} id={`${id}-${key}`} role="tab" data-tab={key} aria-label={label}
               aria-controls={`${id}-${key}-panel`} aria-selected={selected === key} tabIndex={selected === key ? 0 : -1}
-              onClick={() => select(key)}
+              onClick={() => {
+                dialog.current!.dataset.tabTap = "";
+                select(key);
+              }}
             >
-              <Icon />{selected === key && <span>{label}</span>}
+              <Icon /><span aria-hidden="true">{label}</span>
             </button>
           );
         })}

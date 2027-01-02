@@ -22,6 +22,7 @@ import { readPageIcon, validPageIcon } from "./Metadata";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import type { useUpdater } from "./useUpdater";
+import type { SidebarTab } from "./MobileSidebar";
 import type { useSidebarDrops } from "./file-drag";
 import { isCsv } from "@beepky/ui/csv";
 import { isCanvas } from "./canvas";
@@ -204,6 +205,7 @@ export const defaultWorkspace = {
   sidebar: false,
   compactLocations: false,
   mobileSidebar: { medium: false, large: true },
+  documentTab: "outline" as SidebarTab,
   expanded: {} as Record<string, boolean>,
   sidebarOrder: {} as Record<string, string[]>,
   sidebarWidth: 272,

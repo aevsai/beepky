@@ -91,7 +91,6 @@ import {
   useWorkspace,
   withoutLocation,
   writingStyle,
-  type Bookmark,
   type Location as LocationRef,
   type OpenTarget,
   type Target,
@@ -134,7 +133,6 @@ type Browse =
       action: "read";
       target: OpenTarget;
       anchor?: string;
-      bookmark?: Bookmark;
     };
 
 type Page = {
@@ -361,7 +359,7 @@ export function MobileEditor() {
       : selected.length
         ? `Update ${selected.length} files`
         : "");
-  const { book, rememberListing, resumeBook } = useBook(
+  const { book, rememberListing } = useBook(
     linked && { ...linked, bookPath: file?.bookPath },
     workspace,
     revision,
@@ -1017,9 +1015,7 @@ export function MobileEditor() {
           );
           return;
         }
-        const target = action.bookmark
-          ? await resumeBook(reference(root), action.bookmark)
-          : action.target;
+        const { target } = action;
         const { bookPath } = target;
         const path = target.path.split("/");
         const existing = pages.findIndex(
@@ -2194,38 +2190,7 @@ export function MobileEditor() {
                 </div>
               )}
             </LocationPicker>
-            {!browsing && (
-              <>
-                {collection("Pinned")}
-                {workspace.books.map((bookmark) => {
-                  if (
-                    bookmark.id === book?.root.id &&
-                    bookmark.path === book.path
-                  )
-                    return null;
-                  const root = locations.find((r) => r.id === bookmark.id);
-                  return (
-                    root && (
-                      <button
-                        data-nav-item=""
-                        key={pageKey({ root, path: bookmark.path })}
-                        title={fullPath({ root, path: bookmark.path })}
-                        onClick={() =>
-                          run({
-                            action: "read",
-                            target: { root, path: bookmark.page },
-                            bookmark,
-                          })
-                        }
-                      >
-                        <BookOpen />
-                        Resume {basename(bookmark.path) || root.path}
-                      </button>
-                    )
-                  );
-                })}
-              </>
-            )}
+            {!browsing && collection("Pinned")}
           </div>
           <button
             className="md-home-compose md-bubble md-primary"
@@ -2546,6 +2511,10 @@ export function MobileEditor() {
                   }
             }
             compact
+            sidebarPreference={{
+              tab: workspace.documentTab,
+              change: (documentTab) => preferences({ documentTab }),
+            }}
             review={sharing.review}
             jump={jump}
             onLink={(href, wiki) => void run({ action: "link", href, wiki })}

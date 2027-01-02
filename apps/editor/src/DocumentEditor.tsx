@@ -35,7 +35,6 @@ import {
 import {
   CodeXml,
   Ellipsis,
-  PanelRight,
   X,
   Eye,
   EyeOff,
@@ -64,7 +63,7 @@ import { canvasTitle, isCanvas, parseCanvas } from "./canvas";
 import { SelectionFiles, Stickies, type NoteTools } from "./Notes";
 import { usePhotoFrames, useWritingFocus } from "./Writing";
 import { FindBar } from "./FindBar";
-import { MobileSidebar, useSidebarSwipe, type SidebarTab } from "./MobileSidebar";
+import { MobileSidebar, sidebarTabs, useSidebarSwipe, type SidebarTab } from "./MobileSidebar";
 import { Metadata } from "./Metadata";
 import { PageIcon, PageIconDialog } from "./PageIcon";
 import { Formatting, insertTable } from "./Formatting";
@@ -483,6 +482,7 @@ function DocumentSession({
   view,
   position,
   outlinePreference,
+  sidebarPreference,
   findRequest,
   onLink,
   onHeading,
@@ -516,6 +516,7 @@ function DocumentSession({
   view?: React.RefObject<DocumentView>;
   position?: { key: string; top: number; save: (top: number) => void };
   outlinePreference?: { visible: boolean; change: (visible: boolean) => void };
+  sidebarPreference?: { tab: SidebarTab; change: (tab: SidebarTab) => void };
   findRequest?: { query?: string };
   onLink?: (href: string, wiki?: string) => void;
   onHeading?: (anchor: string) => void;
@@ -586,10 +587,17 @@ function DocumentSession({
   useWritingFocus(writing, focus);
   const photoTools = usePhotoFrames(photoKey ?? notes?.document);
   const [find, setFind] = useState(findRequest);
-  const [inspector, setInspector] = useState<SidebarTab | "icon">();
+  const [inspector, inspect] = useState<SidebarTab | "icon">();
   const tab = compact && markdown && !review && inspector !== "icon" ? inspector : undefined;
+  const saved = sidebarPreference?.tab;
+  const lastTab = saved === "metadata" || saved === "book" ? saved : "outline";
+  const [tabLabel, TabIcon, tabSymbol] = sidebarTabs[lastTab];
+  function setInspector(next: typeof inspector) {
+    inspect(next);
+    if (next && next !== "icon" && next !== lastTab) sidebarPreference?.change(next);
+  }
   const sidebarButton = useRef<HTMLButtonElement>(null);
-  const swipe = useSidebarSwipe(page, tab, (next) => next ? setInspector(next) : closeMetadata());
+  const swipe = useSidebarSwipe(page, tab, lastTab, (next) => next ? setInspector(next) : closeMetadata());
   const minimum = compact ? 1 : MIN_OUTLINE_ITEMS;
   const metadataOpen = inspector === "metadata" && !review;
   const showMetadataButton =
@@ -917,13 +925,15 @@ function DocumentSession({
               <button
                 ref={sidebarButton}
                 className="md-bubble"
-                data-glass="sidebar.right"
+                data-glass={tabSymbol}
                 aria-label="Document sidebar"
+                aria-description={tabLabel}
+                title={`Document sidebar: ${tabLabel}`}
                 aria-haspopup="dialog"
                 aria-expanded={!!tab}
-                onClick={() => setInspector("outline")}
+                onClick={() => setInspector(lastTab)}
               >
-                <PanelRight />
+                <TabIcon />
               </button>
             ))
             : (breadcrumbs ?? (

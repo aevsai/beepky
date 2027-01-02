@@ -2072,7 +2072,7 @@ test("mobile creates a linked copy without overwriting or retargeting the draft 
   expect(localStorage.workspace).not.toContain(original);
 });
 
-test("mobile shares the documentation tree, compact folders and book resume without losing drafts", async () => {
+test("mobile keeps book navigation in the document sidebar and restores reading positions from Recents", async () => {
   localStorage.workspace = JSON.stringify({ hideEmpty: false });
   const root = { id: "native", name: "Notes" };
   const tree: Record<string, string[]> = {
@@ -2141,8 +2141,14 @@ test("mobile shares the documentation tree, compact folders and book resume with
   expect(reads).toEqual([]);
   fireEvent.click(first);
   await screen.findByText("Reading shelf/manual/01-start.md");
-  const book = openMobileBook;
-  fireEvent.click(await (await book()).findByText("setup"));
+  fireEvent.click(await (await openMobileBook()).findByText("setup"));
+  const book = async () => {
+    const toggle = screen.getByLabelText("Document sidebar");
+    expect(toggle.getAttribute("data-glass")).toBe("book");
+    fireEvent.click(toggle);
+    expect(screen.getByRole("tab", { name: "Book", selected: true })).toBeTruthy();
+    return within(await screen.findByLabelText("Documentation"));
+  };
   await screen.findByText("Reading shelf/manual/02-setup.md");
   expect(screen.queryByLabelText("Close document sidebar")).toBeNull();
   fireEvent.click(await (await book()).findByText("Welcome aboard"));
@@ -2199,10 +2205,12 @@ test("mobile shares the documentation tree, compact folders and book resume with
     },
   ]);
   view.unmount();
-  // Exercise explicit book resume independently of automatic tab restoration.
+  // Reopen the chapter from Recents without restoring open tabs.
   localStorage.removeItem("beepky.pages");
   renderOverview();
-  fireEvent.click(await screen.findByTitle("Notes/shelf/manual"));
+  const recent = await locations().findByTitle("Notes/shelf/manual/examples/sample.md");
+  expect(locations().queryByText(/^Resume /)).toBeNull();
+  fireEvent.click(recent);
   const resumed = await screen.findByText(
     "Reading shelf/manual/examples/sample.md",
   );
