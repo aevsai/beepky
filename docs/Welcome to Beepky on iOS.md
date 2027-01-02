@@ -72,7 +72,7 @@ Tap a location’s icon for **Continue working**, **Changes** and its files. Tap
 
 Open the list menu beside **Locations** for **Documentation view**, **Hide empty folders** and **Reorder locations**. With empty folders hidden, Beepky skips folders that only lead to one other folder. Turn this off to see the full path or create a note in an empty folder.
 
-Swipe left from the right edge of a Markdown page or tap **Document sidebar** beside **⋯**. Choose **Outline** to jump to a heading, **Metadata** to edit properties or **Book** to switch chapters. A folder becomes a book when it contains at least four Markdown pages. You can resume other books from Home.
+Swipe left from the right edge of a Markdown page or tap **Document sidebar** beside **⋯**. Swipe between **Outline**, **Metadata** and **Book** to jump to headings, edit properties or switch chapters. Swipe right from Outline to close the sidebar, or drag from its left edge on any tab. A folder becomes a book when it contains at least four Markdown pages. You can resume other books from Home.
 
 With a keyboard, use **⌘N** for a new page, **⌘O** to open files, **⌘E** or **⌘L** for Home, **⇧Esc** for zen mode, **⌘F** to find text and **⌘P** to find a file. **⌘S** saves a linked Files document. It never pushes to GitHub.
 

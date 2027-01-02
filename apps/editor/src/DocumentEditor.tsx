@@ -11,7 +11,6 @@ import {
   useState,
   type ReactNode,
   type Ref,
-  type Touch,
 } from "react";
 import { createPortal } from "react-dom";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -34,7 +33,6 @@ import {
   useStreamReveal,
 } from "@beepky/ui/editor-preview";
 import {
-  BookOpen,
   CodeXml,
   Ellipsis,
   PanelRight,
@@ -66,6 +64,7 @@ import { canvasTitle, isCanvas, parseCanvas } from "./canvas";
 import { SelectionFiles, Stickies, type NoteTools } from "./Notes";
 import { usePhotoFrames, useWritingFocus } from "./Writing";
 import { FindBar } from "./FindBar";
+import { MobileSidebar, useSidebarSwipe, type SidebarTab } from "./MobileSidebar";
 import { Metadata } from "./Metadata";
 import { PageIcon, PageIconDialog } from "./PageIcon";
 import { Formatting, insertTable } from "./Formatting";
@@ -382,75 +381,6 @@ export function dismissBackdrop({ target, clientX, clientY }: React.MouseEvent) 
     target.close();
 }
 
-const tabs = { outline: ["Outline", ListTree], metadata: ["Metadata", FileSliders], book: ["Book", BookOpen] } as const;
-type SidebarTab = keyof typeof tabs;
-
-function horizontalSwipe(event: React.TouchEvent, start: Touch, direction: number) {
-  const end = event.changedTouches[0];
-  const dx = (end.clientX - start.clientX) * direction;
-  return !event.touches.length && start.identifier === end.identifier && dx >= 64 && dx > 2 * Math.abs(end.clientY - start.clientY);
-}
-
-function MobileSidebar({ tab, select, close, children }: {
-  tab: SidebarTab;
-  select: (tab: SidebarTab) => void;
-  close: () => void;
-  children: ReactNode;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const start = useRef<Touch | null>(null);
-  const id = useId();
-  useLayoutEffect(() => {
-    dialog.current!.showModal();
-  }, []);
-  return (
-    <dialog
-      ref={dialog}
-      className="md-document-sidebar"
-      aria-label={tabs[tab][0]}
-      onClose={close}
-      onTouchStart={(event) => {
-        start.current = event.touches.length === 1 &&
-          !(event.target as Element).closest("input, textarea, select") &&
-          (window.visualViewport?.scale ?? 1) === 1 ? event.touches[0] : null;
-      }}
-      onTouchCancel={() => { start.current = null; }}
-      onTouchEnd={(event) => {
-        if (start.current && horizontalSwipe(event, start.current, 1)) close();
-        start.current = null;
-      }}
-    >
-      <div role="tablist" aria-label="Document tools" onKeyDown={(event) => {
-        const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
-        const index = buttons.indexOf(event.target as HTMLButtonElement);
-        const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: buttons.length - 1 }[event.key];
-        if (next === undefined) return;
-        event.preventDefault();
-        const button = buttons[(next + buttons.length) % buttons.length];
-        button.focus();
-        button.click();
-      }}>
-        {(Object.keys(tabs) as SidebarTab[]).map((key) => {
-          const [label, Icon] = tabs[key];
-          return (
-            <button
-              key={key} id={`${id}-${key}`} role="tab" aria-label={label}
-              aria-controls={id} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1}
-              onClick={() => select(key)}
-            >
-              <Icon />{tab === key && <span>{label}</span>}
-            </button>
-          );
-        })}
-      </div>
-      <button aria-label="Close document sidebar" onClick={close}><X /></button>
-      <div id={id} role="tabpanel" aria-labelledby={`${id}-${tab}`} tabIndex={0}>
-        {children}
-      </div>
-    </dialog>
-  );
-}
-
 type DocumentActions = {
   narrow?: boolean;
   save?: ReactNode;
@@ -659,13 +589,13 @@ function DocumentSession({
   const [inspector, setInspector] = useState<SidebarTab | "icon">();
   const tab = compact && markdown && !review && inspector !== "icon" ? inspector : undefined;
   const sidebarButton = useRef<HTMLButtonElement>(null);
-  const edge = useRef<Touch | null>(null);
+  const swipe = useSidebarSwipe(page, tab, (next) => next ? setInspector(next) : closeMetadata());
   const minimum = compact ? 1 : MIN_OUTLINE_ITEMS;
   const metadataOpen = inspector === "metadata" && !review;
   const showMetadataButton =
     !compact && markdown && splitMarkdownFrontmatter(value).body !== value;
   const canToggleOutline = (compact ? markdown : !!contents) && !zen && !(writing && focus);
-  const visible = compact ? tab === "outline" :
+  const visible = compact ? tab === "outline" || swipe.peek === "outline" :
     !zen && !metadataOpen && !review &&
     (outlinePreference?.visible ?? localOutline);
   function toggleOutline() {
@@ -676,7 +606,7 @@ function DocumentSession({
   const metadataButton = useRef<HTMLButtonElement>(null);
   const fileActionsButton = useRef<HTMLButtonElement>(null);
   function closeMetadata() {
-    if (compact) outline?.closest<HTMLDialogElement>("dialog[open]")?.close();
+    if (swipe.dialog.current?.open) swipe.dialog.current.close();
     setInspector(undefined);
     (sidebarButton.current ?? metadataButton.current ?? fileActionsButton.current)?.focus({ preventScroll: true });
   }
@@ -934,7 +864,7 @@ function DocumentSession({
           register={setContents}
           jump={(offset, anchor) => {
             // Release modal focus before moving the source caret.
-            if (compact) outline?.closest("dialog")?.close();
+            swipe.dialog.current?.close();
             jumpToSource(offset);
             navigateHeading(anchor);
           }}
@@ -953,20 +883,7 @@ function DocumentSession({
         aria-label={name}
         data-zen={zen || undefined}
         data-table-tools=""
-        onTouchStart={compact ? (event) => {
-          const touch = event.touches[0];
-          edge.current = event.touches.length === 1 && markdown && !zen && !find && !review &&
-            !inspector && (window.visualViewport?.scale ?? 1) === 1 &&
-            event.currentTarget.getBoundingClientRect().right - touch.clientX <= 32 &&
-            !(event.target as Element).closest("button, dialog, [popover], input, pre, .tableWrapper, .file-embed, [data-table-focus]") &&
-            window.getSelection()?.isCollapsed !== false ? touch : null;
-        } : undefined}
-        onTouchCancel={compact ? () => { edge.current = null; } : undefined}
-        onTouchEnd={compact ? (event) => {
-          const start = edge.current;
-          edge.current = null;
-          if (start && horizontalSwipe(event, start, -1)) setInspector("outline");
-        } : undefined}
+        {...(compact && markdown && !zen && !find && !review && !inspector && swipe.handlers)}
         onContextMenu={(event) => {
           if (
             compact || review || !notes || notes.browser || !isTauri() ||
@@ -1560,15 +1477,15 @@ function DocumentSession({
         </aside>
       )}
       {!compact && metadataOpen && metadata}
-      {tab && (
-        <MobileSidebar tab={tab} select={setInspector} close={closeMetadata}>
-          {headings}
-          {visible && !contents && <p>Add headings to see them here.</p>}
-          <div hidden={tab !== "metadata"} className="md-settings md-inspector md-island md-metadata">
-            {metadata}
-          </div>
-          {tab === "book" && (navigation || <p>Open a page in a folder with at least four Markdown pages to browse its chapters.</p>)}
-        </MobileSidebar>
+      {(tab || swipe.peek) && (
+        <MobileSidebar tab={tab} swipe={swipe} select={setInspector} close={closeMetadata}
+          panels={{
+            outline: <>{headings}{visible && !contents && <p>Add headings to see them here.</p>}</>,
+            metadata: <div className="md-settings md-inspector md-island md-metadata">{metadata}</div>,
+            book: (tab === "book" || swipe.peek === "book") &&
+              (navigation || <p>Open a page in a folder with at least four Markdown pages to browse its chapters.</p>),
+          }}
+        />
       )}
       {inspector === "icon" && canChangeIcon && (
         <PageIconDialog

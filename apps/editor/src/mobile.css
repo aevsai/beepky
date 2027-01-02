@@ -760,18 +760,22 @@ body:has(.md-mobile) :is(button, summary) {
   inset: 0;
   z-index: 4;
   padding: var(--top) var(--right) var(--bottom) var(--left);
-  background: linear-gradient(100deg,
+}
+.md-home:not([data-rail]), .md-document-sidebar[open] {
+  background: linear-gradient(var(--overlay-angle, 100deg),
     color-mix(in srgb, var(--sidebar) 90%, transparent),
     color-mix(in srgb, var(--background) 72%, transparent) 72%);
 }
 /* Fading a backdrop-filter leaves the sharp text visible through it in WebKit. */
+.md-page:has(~ .md-document-sidebar[open]),
 .md-home:not([data-rail]) ~ .md-mobile-frame {
   filter: blur(16px);
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .md-home:not([data-rail]) {
+  .md-home:not([data-rail]), .md-document-sidebar[open] {
     background: var(--background);
   }
+  .md-page:has(~ .md-document-sidebar[open]),
   .md-home:not([data-rail]) ~ .md-mobile-frame {
     filter: none !important;
   }
@@ -1428,13 +1432,15 @@ body:has(.md-mobile [data-table-focus]) {
   overflow: hidden;
   border: none;
   color: var(--foreground);
-  background: var(--sidebar);
+  --overlay-angle: 260deg;
+  z-index: 4;
+  touch-action: pan-y pinch-zoom;
   font: 400 16px/1.35 var(--font-body);
 }
-.md-document-sidebar::backdrop { background: #0005; }
+.md-document-sidebar::backdrop { background: transparent; }
 @media (prefers-reduced-motion: no-preference) {
-  .md-document-sidebar[open] {
-    transition: translate 220ms cubic-bezier(0.32, 0.72, 0, 1);
+  .md-document-sidebar:modal {
+    transition: translate 250ms cubic-bezier(0.32, 0.72, 0, 1);
     @starting-style { translate: 100% 0; }
   }
   .md-document-sidebar [role="tab"] { transition: flex-grow 180ms ease-out; }
@@ -1461,7 +1467,8 @@ body:has(.md-mobile [data-table-focus]) {
 }
 .md-document-sidebar button svg { width: 20px; height: 20px; }
 .md-document-sidebar [role="tabpanel"] {
-  grid-column: 1 / -1;
+  grid-area: 2 / 1 / 3 / -1;
+  min-width: 0;
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -1478,7 +1485,6 @@ body:has(.md-mobile [data-table-focus]) {
   background: transparent;
   border: none;
 }
-.md-mobile .md-document-sidebar .md-metadata[hidden] { display: none; }
 .md-mobile .md-document-sidebar .md-docs {
   position: static;
   width: auto;

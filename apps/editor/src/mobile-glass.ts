@@ -78,7 +78,7 @@ export function installGlassButtons() {
     // UIKit sits above WebKit. Track the gesture and its settling animation
     // rather than swapping in the web fallback for the duration of a swipe.
     const moving = document.querySelector(
-      ".md-mobile[data-swiping] > .md-home",
+      ".md-mobile[data-swiping] > .md-home, .md-document-sidebar[data-swiping]",
     );
     const overlay = moving && !moving.hasAttribute("data-rail");
     const progress = overlay ? Number(getComputedStyle(moving).opacity) : 0;
@@ -108,7 +108,7 @@ export function installGlassButtons() {
           if (
             x + width <= 0 ||
             x >= innerWidth ||
-            document.querySelector("dialog:modal")
+            document.querySelector("dialog:modal:not(.md-document-sidebar[data-swiping])")
           )
             continue;
         } else if (
@@ -185,7 +185,8 @@ export function installGlassButtons() {
       if (
         !button?.isConnected ||
         button.disabled ||
-        button.closest("[inert], [data-swiping]")
+        button.closest("[inert], [data-swiping]") ||
+        document.querySelector(".md-document-sidebar[data-swiping]")
       )
         return;
       if (frame) cancelAnimationFrame(frame);
