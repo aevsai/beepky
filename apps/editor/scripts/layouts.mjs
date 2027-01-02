@@ -135,8 +135,30 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
             });
           return { entries };
         }
+        if (cmd === "plugin:dialog|message") return "Remove";
         if (cmd === "mobile_location") {
-          const { action, path } = args.request;
+          const { action, path, kind } = args.request;
+          const revision = new URLSearchParams(location.search).get("revision");
+          if (revision) {
+            if (action === "locations") return { entries: [{ id: "github", name: "org/docs", branch: "main" }] };
+            (window.githubRequests ??= []).push([action, args.request.version]);
+            if (action === "head") return { version: revision };
+            if (action === "remove") return { entries: [] };
+            if (action === "tree") return { entries: [{ name: "Trip.md" }], version: revision, truncated: false };
+            if (action === "title") return { title: revision, checkIcon: true };
+            if (action === "icon") return { content: `---\nbeepky-icon: "${revision === "first" ? "🚋" : "🚲"}"\n---\nPrivate text` };
+            throw Error(action);
+          }
+          if (action === "attach") {
+            if (kind === "camera") return {}; // Cancel
+            if (kind === "library") return { photo: document.createElement("canvas").toDataURL("image/jpeg").split(",")[1] };
+            if (kind === "text") return { text: "Receipt <b>total</b>\n$15.75" };
+            return { file: crypto.randomUUID(), name: kind === "documents" ? "Scan.pdf" : "Notes.pdf" };
+          }
+          if (action === "previewAttachment") {
+            window.previewed = args.request.id;
+            return {};
+          }
           if (action === "pdf") {
             window.pdfName = path[0];
             return;
@@ -718,6 +740,24 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await page.getByLabel("Unsaved changes").waitFor();
       await page.setViewportSize({ width: 320, height: 568 });
       await browse.waitFor();
+      const tools = page.locator(".md-document-sidebar");
+      const tab = name => tools.getByRole("tab", { name });
+      await button("Document sidebar").click();
+      await tools.getByRole("button", { name: "Second" }).waitFor();
+      assert.equal(await tab("Outline").getAttribute("aria-selected"), "true");
+      await tab("Outline").press("ArrowRight");
+      await tools.getByText("Add property").click();
+      await tools.getByLabel("Property name 1").fill("author");
+      await tab("Book").click();
+      await tools.getByText(/four Markdown pages/).waitFor();
+      await tab("Metadata").click();
+      assert.equal(await tools.getByLabel("Property name 1").inputValue(), "author");
+      assert.ok(await tools.evaluate(el => [...el.querySelectorAll('[role=tab], [role=tabpanel]')].every(item => item.scrollWidth <= item.clientWidth + 1)));
+      await tools.getByRole("button", { name: "Cancel" }).click();
+      assert.ok(await button("Document sidebar").evaluate(el => el === document.activeElement));
+      await button("Document sidebar").click();
+      await tools.getByRole("button", { name: "Second" }).click();
+      await tools.waitFor({ state: "detached" });
       await button("File actions").click();
       assert.equal(await button("File").getAttribute("aria-pressed"), "true");
       assert.ok(await button("Find in document").isVisible());
@@ -748,6 +788,9 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         await page.setViewportSize({ width, height: 300 });
         await menu("Source", "Edit");
         await field.fill(draft + "\nPage text\n".repeat(60));
+        await button("Document sidebar").click();
+        await tools.getByRole("button", { name: "Third" }).click();
+        assert.equal(await field.evaluate(el => document.activeElement === el && el.selectionStart), draft.indexOf("## Third"));
         for (const panel of [field, page.locator(".md-prose")]) {
           if (panel !== field) await menu("Editor", "Edit");
           const header = page.locator(".md-page > header");
@@ -795,7 +838,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
                   ...bar.querySelectorAll(":scope > .md-bubble"),
                 ];
                 if (
-                  bubbles.length !== 3 ||
+                  bubbles.length !== 4 ||
                   bubbles.some((el) => {
                     const style = getComputedStyle(el);
                     return (
@@ -831,15 +874,11 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
         const list = goTo.locator(".md-go-list");
         await staysPut(goTo.getByRole("button", { name: "Search notes" }), list);
         await staysPut(button("New note"), list);
-        assert.ok(await list.evaluate((panel) => {
-          const header = panel.querySelector(".md-home-group summary");
-          panel.scrollTop = 50;
-          const top = header.getBoundingClientRect().top;
-          const search = panel.parentElement.querySelector(".md-home-search");
-          const fade = getComputedStyle(header, "::before");
-          return panel.scrollTop > 0 && Math.abs(top - search.getBoundingClientRect().bottom) < 1 &&
-            fade.height === "16px" && fade.pointerEvents === "none";
-        }), "Recents sticks flush below Search with the same fade as the document");
+        const compose = await button("New note").boundingBox();
+        const homeBar = await goTo.locator(".md-home-bar").boundingBox();
+        assert.ok(compose.x + compose.width < homeBar.x);
+        assert.equal(compose.y, homeBar.y);
+        assert.equal(compose.y + compose.height, 294);
         assert.equal(await page.locator(".md-library, .md-divider").count(), 0);
         await button("New note").click();
         await goTo.waitFor({ state: "detached" });
@@ -864,7 +903,8 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
           await button(split ? "Show sidebar" : "Home").click();
         await goTo.waitFor();
         const frame = page.locator(".md-mobile-frame");
-        assert.equal(await frame.isVisible(), split);
+        assert.equal(await frame.evaluate((el) => el.inert), !split);
+        if (!split) assert.equal(await frame.evaluate((el) => getComputedStyle(el).filter), "blur(16px)");
         assert.equal(await goTo.locator(".md-go-preview").count(), 0);
         if (split)
           assert.ok(
@@ -887,7 +927,7 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
                   b.scrollWidth <= b.clientWidth &&
                   (b.tagName === "H3" ||
                     (b.ariaLabel &&
-                      (!b.innerText.trim() || b.matches('.md-home-search')) &&
+                      (!b.innerText.trim() || b.matches('.md-home-search, .md-home-compose')) &&
                       b.querySelector("svg,img") &&
                       b.offsetHeight >= 44 &&
                       b.offsetWidth >= 44)),
@@ -937,6 +977,12 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       }
       await browse.click();
       const notes = goTo.getByRole("button", { name: "Notes", exact: true });
+      await notes.hover();
+      assert.ok(await notes.evaluate(el => {
+        const row = el.closest(".md-go-branch");
+        return getComputedStyle(row).backgroundColor !== "rgba(0, 0, 0, 0)" &&
+          [...row.children].every(child => getComputedStyle(child).backgroundColor === "rgba(0, 0, 0, 0)");
+      }), "Location hover spans the icon, name and creation action");
       await button("Browse Notes").click();
       const home = goTo.getByLabel("Location overview");
       await home.getByText("Continue working").waitFor();
@@ -1198,12 +1244,19 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       );
       await move("touchEnd");
       assert.equal((await paragraph.boundingBox()).x, original.x);
+      await move("touchStart", 380, 320);
+      await move("touchMove", 255, 320);
+      await move("touchEnd");
+      await tab("Outline").waitFor();
+      await page.keyboard.press("Escape");
+      await tools.waitFor({ state: "detached" });
       const sliding = page.locator(".md-mobile[data-swiping]");
       const editorPanel = page.locator(".md-mobile-frame");
       await move("touchStart", 14, 320);
       await move("touchMove", 54, 320);
       await sliding.waitFor();
-      assert.equal((await editorPanel.boundingBox()).x, 40);
+      assert.equal((await editorPanel.boundingBox()).x, 0);
+      assert.equal((await sliding.locator(".md-go-list").boundingBox()).x, 40 - 390);
       await move("touchEnd");
       await sliding.waitFor({ state: "detached" });
       assert.equal((await editorPanel.boundingBox()).x, 0);
@@ -1211,15 +1264,23 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await move("touchStart", 14, 320);
       await move("touchMove", 130, 320);
       await sliding.waitFor();
-      assert.equal((await editorPanel.boundingBox()).x, 116);
-      assert.ok((await sliding.locator(".md-home").boundingBox()).x < 0);
+      assert.equal((await editorPanel.boundingBox()).x, 0);
+      const blur = () => editorPanel.evaluate(el => getComputedStyle(el).filter);
+      assert.match(await blur(), /^blur\(4\./);
+      const homeTools = await sliding.locator(".md-home-bar").boundingBox();
+      assert.equal((await sliding.locator(".md-go-list").boundingBox()).x, 116 - 390);
       await move("touchEnd");
       await sliding.waitFor({ state: "detached" });
       await goTo.waitFor();
+      await touch.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] });
+      assert.equal(await blur(), "none");
+      await touch.send("Emulation.setEmulatedMedia", { features: [] });
       await move("touchStart", 250, 320);
       await move("touchMove", 90, 318);
       await sliding.waitFor();
-      assert.equal((await editorPanel.boundingBox()).x, 230);
+      assert.equal((await editorPanel.boundingBox()).x, 0);
+      assert.deepEqual(await sliding.locator(".md-home-bar").boundingBox(), homeTools);
+      assert.equal((await sliding.locator(".md-go-list").boundingBox()).x, -160);
       await move("touchEnd");
       await goTo.waitFor({ state: "detached" });
       await page.setViewportSize({ width: 951, height: 669 });
@@ -1247,13 +1308,31 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await button("New note").click();
       await page.locator(".rich-editor-surface:focus").waitFor();
       const dock = page.getByRole("toolbar", { name: "Note tools" });
+      const writingPositions = () => page.locator(
+        ".md-mobile-bar > button, .rich-editor-surface p.is-editor-empty[data-placeholder]",
+      ).evaluateAll(nodes => nodes.map(node => {
+        const { x, y } = node.getBoundingClientRect();
+        return [node.getAttribute("data-placeholder") ?? node.ariaLabel, x, y];
+      }));
+      const beforeKeyboard = await writingPositions();
+      assert.ok(beforeKeyboard.some(([label]) => label === "Start writing…"));
+      assert.ok(beforeKeyboard.some(([label]) => label === "Document sidebar"));
       const idle = await dock.boundingBox();
       assert.ok(idle.x <= 20 && idle.width < 150);
+      assert.equal(idle.y + idle.height, 844 - 6);
+      await page.evaluate(() => document.body.style.setProperty("--bottom", "32px"));
+      const indicator = await dock.boundingBox();
+      assert.equal(indicator.y + indicator.height, 844 - 24);
+      await page.evaluate(() => document.body.style.removeProperty("--bottom"));
+      await page.evaluate(() => document.documentElement.style.setProperty("--visual-bottom", "34px"));
+      const safe = await dock.boundingBox();
+      assert.equal(safe.y + safe.height, 844 - 34);
       await page.evaluate(() => {
         document.documentElement.setAttribute("data-keyboard", "");
         document.documentElement.style.setProperty("--visual-bottom", "320px");
       });
       const typing = await dock.boundingBox();
+      assert.deepEqual(await writingPositions(), beforeKeyboard, "Keyboard keeps buttons and placeholder stationary");
       assert.ok(typing.width >= 360 && Math.abs(typing.y + typing.height - (844 - 320)) < 12);
       await button("Start checklist").click();
       await page.keyboard.type("First task");
@@ -1267,11 +1346,36 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await boxes.first().click();
       await page.locator(".task-item:first-child strong", { hasText: "Second task" }).waitFor();
       await button("Attach").click();
-      await page.getByLabel("Web address").fill("https://example.org/");
-      await button("Add link").click();
-      await page.locator('.md-prose a[href="https://example.org/"]').waitFor();
-      await page.getByLabel("Choose photo", { exact: true }).setInputFiles("src-tauri/icons/icon.png");
+      const attachmentMenu = page.locator(".md-attach:popover-open");
+      assert.deepEqual((await attachmentMenu.locator("button").allTextContents()).map(s => s.trim()), [
+        "Attach File", "Choose Photo or Video", "Take Photo or Video", "Scan Documents", "Scan Text",
+      ]);
+      assert.equal(await attachmentMenu.locator("input").count(), 0);
+      const before = await page.locator(".rich-editor-surface").innerText();
+      await button("Take Photo or Video").click();
+      assert.equal(await page.locator(".rich-editor-surface").innerText(), before);
+      await button("Attach").click();
+      await button("Scan Text").click();
+      await page.getByText("Receipt <b>total</b>", { exact: false }).first().waitFor();
+      const attached = new Map();
+      for (const [label, name] of [["Attach File", "Notes.pdf"], ["Scan Documents", "Scan.pdf"]]) {
+        await button("Attach").click();
+        await button(label).click();
+        const href = await page.getByRole("link", { name }).getAttribute("href");
+        attached.set(name, href);
+      }
+      await button("Attach").click();
+      await button("Choose Photo or Video").click();
       await page.locator('.md-prose img[src^="data:image/jpeg;base64,"]').waitFor();
+      await menu("Source", "Edit");
+      const markdown = await page.getByLabel("Markdown source").inputValue();
+      assert.match(markdown, /\$15\.75/);
+      await menu("Editor", "Edit");
+      for (const [name, href] of attached) {
+        assert.ok(markdown.includes(`[${name}](${href})`));
+        await page.getByRole("link", { name }).click();
+        await page.waitForFunction(value => `beepky-attachments/${window.previewed}` === value, href);
+      }
 
       // The preceding runs have no UIKit bridge (older iOS). Exercise layout
       // handoff, action routing and stale taps with a replying WebKit handler.
@@ -1312,9 +1416,10 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       };
       await page.locator(".rich-editor-surface:focus").waitFor();
       await tapGlass(await glassId("paperclip"));
-      await page.getByLabel("Web address").waitFor();
-      await button("Attach").click();
+      await button("Attach File").waitFor();
       await glassId("checklist");
+      await tapGlass(await glassId("paperclip"));
+      await attachmentMenu.waitFor({ state: "hidden" });
       await page.evaluate(() => document.documentElement.setAttribute("data-keyboard", ""));
       await page.locator("html[data-native-keyboard]").waitFor({ state: "attached" });
       assert.equal(await dock.isVisible(), false, "No second row above the keyboard accessory");
@@ -1338,7 +1443,11 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await move("touchStart", 14, 320);
       await move("touchMove", 130, 320);
       await sliding.waitFor();
-      await page.waitForFunction(() => window.glassLayout.length === 0);
+      await page.waitForFunction(() => {
+        const tools = window.glassLayout.filter((b) => b.grouped);
+        return tools.length === 2 && tools.every((b) => b.opacity > 0 && b.opacity < 1) &&
+          window.glassLayout.some((b) => b.symbol === "chevron.left" && b.opacity > 0);
+      });
       await move("touchCancel");
       await sliding.waitFor({ state: "detached" });
       await glassId("chevron.left");
@@ -1350,6 +1459,18 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await touch.detach();
       await page.emulateMedia({ reducedMotion: "no-preference" });
       const compose = await glassId("square.and.pencil", true);
+      await tapGlass(await glassId("gearshape"));
+      const preferences = page.getByRole("dialog", { name: "Settings" });
+      await preferences.waitFor();
+      assert.equal((await preferences.boundingBox()).width, 390);
+      assert.ok(await preferences.locator("nav").evaluate(el => el.scrollWidth <= el.clientWidth));
+      await button("App theme").click();
+      await button("Dark").waitFor();
+      await tapGlass(await glassId("chevron.left"));
+      await button("Page layout").waitFor();
+      await glassId("arrow.counterclockwise");
+      await tapGlass(await glassId("xmark"));
+      await preferences.waitFor({ state: "detached" });
       await button("Browse options").click();
       await button("Stickies").click();
       await glassId("plus", true);
@@ -1362,6 +1483,39 @@ test("drafts and controls survive desktop, phone, fold and tablet resizing", asy
       await tapGlass(await glassId("ellipsis"));
       await page.getByLabel("File actions menu", { exact: true }).waitFor();
       await page.waitForFunction(() => window.glassLayout.length === 0);
+
+      // Real IndexedDB across WebView reloads; no network beyond the revision check on a hit.
+      await page.evaluate(() => localStorage.clear());
+      await page.setViewportSize({ width: 1110, height: 780 });
+      for (const [revision, hit] of [["first", false], ["first", true], ["second", false]]) {
+        await page.goto(`https://${host}/?revision=${revision}`);
+        const root = page.locator(".md-go-root");
+        await root.click();
+        await page.locator(".md-go-children").getByText(revision === "first" ? "🚋" : "🚲").waitFor();
+        const calls = await page.evaluate(() => window.githubRequests);
+        assert.deepEqual(calls.map(([action]) => action), hit ? ["head"] : ["head", "tree", "title", "icon"]);
+        assert.ok(calls.slice(1).every(([, version]) => version === revision));
+      }
+      const cachedRows = () => page.evaluate(() => new Promise((resolve, reject) => {
+        const open = indexedDB.open("beepky.github");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const rows = open.result.transaction("metadata").objectStore("metadata").getAll();
+          rows.onsuccess = () => resolve(rows.result);
+          rows.onerror = () => reject(rows.error);
+          open.result.close();
+        };
+      }));
+      const rows = await cachedRows();
+      assert.equal(rows.length, 3, "Only the current revision remains");
+      assert.ok(!JSON.stringify(rows).includes("Private text"));
+      await button("Browse org/docs · main").click();
+      await button("Browse options").click();
+      await button("Location settings for org/docs · main").click();
+      await button("Disconnect org/docs · main").click();
+      await button("Browse org/docs · main").waitFor({ state: "detached" });
+      await page.waitForFunction(() => window.githubRequests.some(([action]) => action === "remove"));
+      assert.deepEqual(await cachedRows(), []);
     } else {
       const fits = async (control) =>
         assert.ok(

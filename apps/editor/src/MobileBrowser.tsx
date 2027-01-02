@@ -42,6 +42,7 @@ import {
   writingStyle,
   type Workspace,
   type LibrarySource,
+  type Listing,
   type Location,
   type OpenTarget,
   type Target,
@@ -620,14 +621,28 @@ export function FolderContents({
     source.cachedList?.(root.id, path, docs, hideEmpty),
   );
   const [error, setError] = useState("");
+  const [direct, setDirect] = useState<Listing["entries"]>();
   const panel = useRef<HTMLDivElement>(null);
   const restored = useRef(false);
   useEffect(() => {
     let active = true;
     setError("");
+    // Both listings share the directory read. Show files while iCloud checks subfolders.
+    if (hideEmpty && !root.branch && source.browse &&
+        !source.cachedList?.(root.id, path, docs, true)) {
+      source.browse(root.id, path, docs, false).then(
+        ({ entries }) => {
+          if (active) setDirect(entries.filter((entry) => !entry.directory));
+        },
+        () => {}, // The filtered listing reports provider errors below.
+      );
+    }
     (source.browse ?? source.list)(root.id, path, docs, hideEmpty).then(
       (result) => {
-        if (active) setListing(result);
+        if (active) {
+          setDirect(undefined);
+          setListing(result);
+        }
       },
       (cause) => {
         if (active) setError(String(cause));
@@ -636,7 +651,7 @@ export function FolderContents({
     return () => {
       active = false;
     };
-  }, [source, root.id, path, docs, hideEmpty]);
+  }, [source, root.id, root.branch, path, docs, hideEmpty]);
   useLayoutEffect(() => {
     if (!branch && listing && !restored.current) {
       // Restore only the drill-in view. Expanding inline must never scroll Home.
@@ -658,14 +673,12 @@ export function FolderContents({
         <p role="alert">
           {error} <button onClick={refresh}>Retry</button>
         </p>
-      ) : !listing ? (
-        <p role="status">Loading…</p>
       ) : (
         <>
-          {listing.entries.map((entry) => {
+          {(listing?.entries ?? direct)?.map((entry) => {
             const path = entry.compactPath ?? entry.path;
             const target = { root, path };
-            const name = path.slice(folder.path ? folder.path.length + 1 : 0);
+            const name = basename(path);
             if (entry.directory && branch) return branch(target, name);
             return (
               <button
@@ -713,8 +726,9 @@ export function FolderContents({
               </button>
             );
           })}
-          {!listing.entries.length && <p>No Markdown, MDX, CSV or Canvas files</p>}
-          {listing.truncated && <p>Partial results</p>}
+          {!listing && <p role="status">Loading…</p>}
+          {listing && !listing.entries.length && <p>No Markdown, MDX, CSV or Canvas files</p>}
+          {listing?.truncated && <p>Partial results</p>}
         </>
       )}
     </div>

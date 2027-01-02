@@ -209,10 +209,23 @@ enum GitHub {
         guard let branch = root.branch else { throw LocationError("Choose a GitHub branch.") }
         let token = root.account == nil ? "" : try await credentials.token(root.id)
         let endpoint = "repos/\(root.name)/contents"
+        if request.action == .head {
+            let tip = try await api(Branch.self, "repos/\(root.name)/branches", token: token, path: [branch])
+            return Reply(version: tip.commit.sha)
+        }
+        // Pin cached metadata to the checked commit, even if the branch moves mid-load.
+        var ref = branch
+        if request.action == .snapshot || (request.version != nil &&
+            [.match, .list, .tree, .history, .title, .icon].contains(request.action)) {
+            guard let hash = request.version, hash.count == 40, hash.allSatisfy(\.isHexDigit) else {
+                throw LocationError("Select a version from file history.")
+            }
+            ref = hash
+        }
         if request.action == .history {
             let file = path.joined(separator: "/")
             var query = [
-                URLQueryItem(name: "sha", value: branch),
+                URLQueryItem(name: "sha", value: ref),
                 URLQueryItem(name: "per_page", value: request.latestOnly == true ? "1" : "80"),
             ]
             if !file.isEmpty { query.append(URLQueryItem(name: "path", value: file)) }
@@ -230,12 +243,12 @@ enum GitHub {
                 })
         }
         if [.tree, .changes, .blame, .publish, .merge].contains(request.action) {
-            return try await work(root, branch: branch, token: token, path: path, request: request)
+            return try await work(root, branch: ref, token: token, path: path, request: request)
         }
         if request.action == .title || request.action == .icon || request.action == .image {
             let image = request.action == .image
             let limit = image ? maxImageBytes + 1 : request.prefixBytes
-            var query = makeRequest(endpoint, token: token, path: path, ref: branch)
+            var query = makeRequest(endpoint, token: token, path: path, ref: ref)
             query.setValue("application/vnd.github.raw+json", forHTTPHeaderField: "Accept")
             query.setValue("bytes=0-\(limit - 1)", forHTTPHeaderField: "Range")
             let (bytes, response) = try await session.bytes(for: query, delegate: NoRedirect())
@@ -253,7 +266,7 @@ enum GitHub {
             return Reply(content: String(decoding: data, as: UTF8.self))
         }
         if request.listing {
-            let items = try await api([Item].self, endpoint, token: token, path: path, ref: branch)
+            let items = try await api([Item].self, endpoint, token: token, path: path, ref: ref)
             guard items.count < 1000 else {
                 throw LocationError("This folder exceeds GitHub’s directory listing limit.")
             }
@@ -280,13 +293,6 @@ enum GitHub {
                     "content": Data(content.utf8).base64EncodedString(),
                 ])
             return Reply(version: commit.content.sha)
-        }
-        var ref = branch
-        if request.action == .snapshot || (request.action == .match && request.version != nil) {
-            guard let hash = request.version, hash.count == 40, hash.allSatisfy(\.isHexDigit) else {
-                throw LocationError("Select a version from file history.")
-            }
-            ref = hash
         }
         let item = try await api(Item.self, endpoint, token: token, path: path, ref: ref)
         guard item.type == "file", item.encoding == "base64", item.size <= maxBytes,

@@ -14,7 +14,8 @@ export function installGlassButtons() {
   const ids = new WeakMap<HTMLButtonElement, number>();
   let next = 1;
   let last = "";
-  let acknowledged = "";
+  let sent = 0;
+  let acknowledged = 0;
   let frame = 0;
   let displayed = new Map<number, HTMLButtonElement>();
   const viewport = window.visualViewport;
@@ -74,10 +75,17 @@ export function installGlassButtons() {
     if (!bridge) return;
     const buttons = new Map<number, HTMLButtonElement>();
     const items = [];
-    // Let WebKit move its own buttons while the two panels slide.
+    // UIKit sits above WebKit. Track the gesture and its settling animation
+    // rather than swapping in the web fallback for the duration of a swipe.
+    const moving = document.querySelector(
+      ".md-mobile[data-swiping] > .md-home",
+    );
+    const overlay = moving && !moving.hasAttribute("data-rail");
+    const progress = overlay ? Number(getComputedStyle(moving).opacity) : 0;
+    if (moving) schedule();
     if (
       !document.hidden &&
-      !document.querySelector(":popover-open, .md-key-hints, .md-mobile[data-swiping]")
+      !document.querySelector(":popover-open:not(.md-attach), .md-key-hints")
     ) {
       for (const button of document.querySelectorAll<HTMLButtonElement>(
         ".md-mobile button[data-glass]",
@@ -88,17 +96,28 @@ export function installGlassButtons() {
         if (
           !width ||
           !height ||
+          y < -1 ||
+          y + height > (viewport?.height ?? innerHeight) + 1
+        )
+          continue;
+        const inHome = moving?.contains(button);
+        const sliding =
+          moving && (inHome || button.closest(".md-mobile-frame"));
+        if (sliding) {
+          // Both sides of the transition are visible, even the inert preview.
+          if (
+            x + width <= 0 ||
+            x >= innerWidth ||
+            document.querySelector("dialog:modal")
+          )
+            continue;
+        } else if (
+          x < -1 ||
+          x + width > innerWidth + 1 ||
           button.closest("[inert]") ||
           !button.contains(
             document.elementFromPoint(x + width / 2, y + height / 2),
           )
-        )
-          continue;
-        if (
-          x < -1 ||
-          y < -1 ||
-          x + width > innerWidth + 1 ||
-          y + height > (viewport?.height ?? innerHeight) + 1
         )
           continue;
         const style = getComputedStyle(button);
@@ -114,6 +133,15 @@ export function installGlassButtons() {
           width,
           height,
           symbol: button.dataset.glass,
+          grouped:
+            button.parentElement?.matches(".md-home-bar.md-bubble") ?? false,
+          // The two docks share coordinates. Shorten their overlap so the
+          // checklist glyph doesn't show through New during most of a drag.
+          opacity: !overlay
+            ? 1
+            : inHome
+              ? progress
+              : Math.max(0, 1 - progress * 2),
           title: button.textContent?.trim().slice(0, 256) ?? "",
           accent: button.matches(
             ".md-primary, .md-pending, .md-publish-confirm",
@@ -126,11 +154,14 @@ export function installGlassButtons() {
     const json = JSON.stringify(items);
     if (json === last) return;
     last = json;
+    const revision = ++sent;
     bridge
       .postMessage(json)
       .then(() => {
-        if (last !== json) return;
-        acknowledged = json;
+        // During a drag there can always be a newer layout in flight. Accept
+        // each installed frame, but never let a late reply undo a newer one.
+        if (signal.aborted || revision <= acknowledged) return;
+        acknowledged = revision;
         for (const [id, button] of displayed)
           if (!buttons.has(id)) button.removeAttribute("data-native-glass");
         for (const button of buttons.values())
@@ -138,7 +169,7 @@ export function installGlassButtons() {
         displayed = buttons;
       })
       .catch(() => {
-        if (last === json) stop();
+        if (sent === revision) stop();
       });
   }
   function schedule() {
@@ -151,10 +182,21 @@ export function installGlassButtons() {
     (event) => {
       const button = displayed.get((event as CustomEvent<number>).detail);
       // Recheck the live DOM in case a sheet opened or a button moved mid-tap.
-      if (!button?.isConnected || button.disabled) return;
+      if (
+        !button?.isConnected ||
+        button.disabled ||
+        button.closest("[inert], [data-swiping]")
+      )
+        return;
       if (frame) cancelAnimationFrame(frame);
       layout();
-      if (acknowledged === last) button.click();
+      if (acknowledged !== sent) return;
+      // A UIKit tap outside the attachment menu bypasses WebKit light dismiss.
+      const menu = document.querySelector<HTMLElement>(
+        ".md-attach:popover-open",
+      );
+      if (menu && button.popoverTargetElement !== menu) menu.hidePopover();
+      button.click();
     },
     { signal },
   );

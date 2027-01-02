@@ -14,7 +14,7 @@ Some Files providers only allow individual documents. Use **Open file**. If the 
 
 ## How do I read a folder as a book?
 
-Put at least four Markdown pages directly in one folder. Give each a heading. Open a page, then look for **Book pages** on Home. Use **Documentation view** in the list menu beside Locations to show page titles. Use **⋯ → Show outline** on a page with several headings to jump between sections.
+Put at least four Markdown pages directly in one folder. Give each a heading. Open a page, swipe left from the right edge and tap **Book**. Tap **Outline** to jump between headings. Use **Documentation view** in the list menu beside Locations to show page titles.
 
 ## How do I stop sharing?
 

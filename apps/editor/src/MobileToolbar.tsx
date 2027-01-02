@@ -1,43 +1,34 @@
 import { useId, useRef } from "react";
 import {
-  ImagePlus,
-  Link2,
+  Camera,
+  File,
+  Images,
   ListChecks,
   Paperclip,
   Redo2,
+  ScanLine,
+  ScanText,
   Table2,
   Undo2,
 } from "lucide-react";
 import { FormattingButtons } from "@beepky/ui/editor-selection-menu";
 import { imageAttrs, type RichEditorInstance } from "@beepky/ui/rich-editor";
+import { location } from "./mobile-library";
 
-// A self-contained Markdown image works in unsaved drafts and single-file grants.
-// Downsample camera photos and strip location metadata before saving the copy.
-async function photo(file: File, markdown: string) {
-  // Match the iOS file limit and leave room for the Markdown wrapper and typing.
-  const available =
-    512 * 1024 - new TextEncoder().encode(markdown).length - 4096;
-  const bitmap = await createImageBitmap(file);
-  try {
-    const canvas = document.createElement("canvas");
-    const scale = Math.min(1, 1440 / Math.max(bitmap.width, bitmap.height));
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "white";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    let data = canvas.toDataURL("image/jpeg", 0.8);
-    if (data.length > available) data = canvas.toDataURL("image/jpeg", 0.55);
-    if (!data.startsWith("data:image/jpeg;base64,") || data.length > available)
-      throw new Error(
-        "This photo won’t fit in the 512 KB note. Choose a smaller photo.",
-      );
-    return imageAttrs(`![Photo](${data})`);
-  } finally {
-    bitmap.close();
-  }
-}
+const attachments = [
+  ["file", "Attach File", File],
+  ["library", "Choose Photo or Video", Images],
+  ["camera", "Take Photo or Video", Camera],
+  ["documents", "Scan Documents", ScanLine],
+  ["text", "Scan Text", ScanText],
+] as const;
+
+type Attachment = {
+  photo?: string;
+  text?: string;
+  name?: string;
+  file?: string;
+};
 
 export function MobileToolbar({
   editor,
@@ -52,33 +43,53 @@ export function MobileToolbar({
 }) {
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
   const { selection } = editor.state;
   const task = editor.isActive("taskList");
   const literal =
     selection.$from.parent.type.spec.code ||
     editor.isActive("inlineMath") ||
     editor.isActive("blockMath");
-  async function attach(file: File) {
+  async function attach(kind: (typeof attachments)[number][0]) {
+    menu.current?.hidePopover();
     const { doc, selection } = editor.state;
     try {
-      const attrs = await photo(file, markdown);
-      if (editor.isDestroyed) return;
-      if (
-        !attrs ||
-        editor.state.doc !== doc ||
-        !editor.isEditable ||
-        !editor.commands.insertContentAt(selection.to, {
-          type: "fileEmbed",
-          attrs,
-        })
-      )
-        throw new Error("Couldn't insert the photo. Try again.");
+      const remaining = 512 * 1024 - new TextEncoder().encode(markdown).length;
+      if (remaining < 512)
+        throw Error("This note is too close to the 512 KB limit.");
+      const { photo, text, file, name } = await location<Attachment>({
+        action: "attach",
+        kind,
+        remaining,
+      });
+      if (editor.isDestroyed || (!photo && !text && !file)) return;
+      if (!editor.isEditable || editor.state.doc !== doc)
+        throw Error("The note changed. Please attach again.");
+      let content;
+      if (photo) {
+        const attrs = imageAttrs(`![Photo](data:image/jpeg;base64,${photo})`);
+        if (!attrs) throw Error("Couldn’t insert the photo.");
+        content = { type: "fileEmbed", attrs };
+      } else if (text) {
+        // OCR output is plain text, never HTML.
+        content = text
+          .split("\n")
+          .flatMap((line, i) => [
+            ...(i ? [{ type: "hardBreak" }] : []),
+            ...(line ? [{ type: "text", text: line }] : []),
+          ]);
+      } else if (file && name) {
+        content = {
+          type: "text",
+          text: name,
+          marks: [
+            { type: "link", attrs: { href: `beepky-attachments/${file}` } },
+          ],
+        };
+      }
+      if (!content || !editor.commands.insertContentAt(selection.to, content))
+        throw Error("Couldn’t insert this attachment here.");
     } catch (error) {
-      if (!editor.isDestroyed)
-        window.alert(
-          error instanceof Error ? error.message : "Couldn’t read this photo.",
-        );
+      window.alert(error instanceof Error ? error.message : String(error));
     }
   }
   return (
@@ -131,18 +142,6 @@ export function MobileToolbar({
           <Redo2 />
         </button>
       </div>
-      <input
-        ref={picker}
-        hidden
-        type="file"
-        accept="image/*"
-        aria-label="Choose photo"
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = "";
-          if (file) void attach(file);
-        }}
-      />
       <div
         id={id}
         popover="auto"
@@ -152,52 +151,16 @@ export function MobileToolbar({
         onBeforeToggle={(event) => {
           if (event.newState !== "open") return;
           const dock = event.currentTarget.parentElement
-            ?.querySelector(".md-note-tools")?.getBoundingClientRect();
+            ?.querySelector(".md-note-tools")
+            ?.getBoundingClientRect();
           event.currentTarget.style.left = dock?.width ? `${dock.left}px` : "";
         }}
       >
-        <button
-          onClick={() => {
-            menu.current?.hidePopover();
-            picker.current?.click();
-          }}
-        >
-          <ImagePlus /> Choose photo…
-        </button>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const address = String(
-              new FormData(event.currentTarget).get("url"),
-            );
-            if (!/^https?:\/\//i.test(address) || !URL.canParse(address))
-              return;
-            const href = new URL(address).href;
-            const chain = editor.chain().focus();
-            if (selection.empty)
-              chain.insertContent({
-                type: "text",
-                text: href,
-                marks: [{ type: "link", attrs: { href } }],
-              });
-            else chain.setLink({ href });
-            chain.run();
-            event.currentTarget.reset();
-            menu.current?.hidePopover();
-          }}
-        >
-          <input
-            type="url"
-            name="url"
-            aria-label="Web address"
-            placeholder="https://…"
-            required
-            pattern="https?://.+"
-          />
-          <button>
-            <Link2 /> Add link
+        {attachments.map(([kind, label, Icon]) => (
+          <button key={kind} onClick={() => attach(kind)}>
+            <Icon /> {label}
           </button>
-        </form>
+        ))}
       </div>
     </>
   );

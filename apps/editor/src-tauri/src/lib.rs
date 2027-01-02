@@ -150,7 +150,14 @@ async fn mobile_location(
         // Use the desktop title rules without passing the document prefix to the WebView.
         let prefix = reply["content"].as_str().unwrap_or_default();
         let (title, date, icon) = beepky_folders::document_preview(&filename, prefix.as_bytes());
-        return Ok(serde_json::json!({"title": title, "date": date, "icon": icon}));
+        // Only fetch a larger icon header when the preview could contain one.
+        let mut lines = prefix.trim_start_matches('\u{feff}').trim_start().lines();
+        let check_icon = lines.next().is_some_and(|line| line.trim_end() == "---")
+            && (prefix.contains("beepky-icon:")
+                || (prefix.len() >= 4096 && !lines.any(|l| matches!(l.trim_end(), "---" | "..."))));
+        return Ok(serde_json::json!({
+            "title": title, "date": date, "icon": icon, "checkIcon": check_icon
+        }));
     }
     if let Some((query, titles)) = query {
         let body = reply["content"].as_str().ok_or("Missing file content")?;

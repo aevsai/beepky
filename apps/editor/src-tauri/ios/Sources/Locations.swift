@@ -34,9 +34,11 @@ struct Location: Codable {
 struct Request: Decodable {
     enum Action: String, Decodable {
         case locations, open, add, icloud, github, remove, list, images, title, read, save, match, image, create, version, history,
-            snapshot, share, pdf, tree, changes, blame, publish, merge, icon
+            snapshot, share, pdf, head, tree, changes, blame, publish, merge, icon, attach, previewAttachment
     }
     let action: Action
+    var kind: String?
+    var remaining: Int?
     let id: String?
     let path: [String]?
     let version: String?
@@ -62,7 +64,7 @@ struct Request: Decodable {
     }
 
     func validatedPath() throws -> [String] {
-        if [.history, .tree, .changes, .publish, .merge].contains(action), path == [] { return [] }
+        if [.history, .head, .tree, .changes, .publish, .merge].contains(action), path == [] { return [] }
         guard let path, path.count <= 100,
             path.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") && !$0.contains("/") && !$0.contains("\0") }),
             listing || !path.isEmpty
@@ -274,6 +276,7 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
         }
     }
 
+    @MainActor private lazy var attachments = AttachmentPicker()
     private var pickerCall: Invoke?
     // An OS handoff can reach the queue before the editor restores its session.
     private var openedFiles = Set<String>()
@@ -385,6 +388,15 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
 
     @objc func location(_ call: Invoke) throws {
         let request = try call.parseArgs(Request.self)
+        if request.action == .attach || request.action == .previewAttachment {
+            DispatchQueue.main.async {
+                guard let controller = self.manager.viewController, controller.presentedViewController == nil,
+                    self.pickerCall == nil
+                else { return call.reject("Close the current dialog first.") }
+                self.attachments.present(request, from: controller, call: call)
+            }
+            return
+        }
         if request.action == .share || request.action == .pdf {
             let path = try request.validatedPath()
             guard path.count == 1, request.action == .pdf || request.content?.contains("\0") == false else {
@@ -480,7 +492,7 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
                 if root.branch != nil {
                     let path = try request.validatedPath()
                     guard [.list, .images, .read, .title, .image, .save, .history, .snapshot, .match, .icon,
-                           .tree, .changes, .blame, .publish, .merge].contains(request.action)
+                           .head, .tree, .changes, .blame, .publish, .merge].contains(request.action)
                     else {
                         throw LocationError("This operation requires a Files location.")
                     }
@@ -491,7 +503,7 @@ final class Locations: Plugin, UIDocumentPickerDelegate {
                     }
                     return
                 }
-                guard ![.history, .snapshot, .tree, .changes, .blame, .publish, .merge].contains(request.action) else {
+                guard ![.history, .snapshot, .head, .tree, .changes, .blame, .publish, .merge].contains(request.action) else {
                     throw LocationError("Select a GitHub file.")
                 }
                 var stale = false

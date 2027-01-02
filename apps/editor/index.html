@@ -5,6 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="format-detection" content="telephone=no" />
     <title>Beepky</title>
+    <style>
+      @supports (-webkit-touch-callout: none) {
+        html:not(:has(#root > *)) { background: #151514; color-scheme: dark; }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>

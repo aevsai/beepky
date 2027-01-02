@@ -60,16 +60,18 @@ extension GitHub {
             return Reply(truncated: detail.files.count == 100, changes: detail.files)
         }
         if request.action == .tree {
-            let tip = try await api(Branch.self, "\(repo)/branches", token: token, path: [branch])
+            let revision: String
+            if let version = request.version { revision = version }
+            else { revision = try await api(Branch.self, "\(repo)/branches", token: token, path: [branch]).commit.sha }
             let tree = try await api(
-                Tree.self, "\(repo)/git/trees", token: token, path: [tip.commit.sha],
+                Tree.self, "\(repo)/git/trees", token: token, path: [revision],
                 query: [URLQueryItem(name: "recursive", value: "1")])
             let files = tree.tree.filter { item in
                 ["100644", "100755"].contains(item.mode) && isDocument(item.path)
                     && !item.path.split(separator: "/").contains { $0.hasPrefix(".") }
             }
             return Reply(
-                entries: files.prefix(10000).map { Entry(name: $0.path) }, version: tip.commit.sha,
+                entries: files.prefix(10000).map { Entry(name: $0.path) }, version: revision,
                 truncated: tree.truncated || files.count > 10000)
         }
         guard !token.isEmpty else { throw LocationError("Sign in to GitHub first.") }

@@ -12,7 +12,7 @@ Disconnect a location to remove its access from Beepky. This does not erase the 
 
 ## GitHub
 
-If you connect a repository, Beepky requests files, version history and related information directly from GitHub. It may load contributor images. If you authorize access, Beepky stores credentials in the device Keychain. Private repository authorization can cover more repositories than the one you open. Content you push and comments or reviews you submit go to GitHub and may be public.
+If you connect a repository, Beepky requests files, version history and related information directly from GitHub. It may load contributor images. Beepky caches folder and file names, page titles, dates, icons and commit summaries on your device. It checks the branch revision before reusing this cache after a refresh or restart. Disconnecting the branch clears its cache. If you authorize access, Beepky stores credentials in the device Keychain. Private repository authorization can cover more repositories than the one you open. Content you push and comments or reviews you submit go to GitHub and may be public.
 
 Text search downloads documents in batches and matches your query on this device. Disconnecting a branch removes its local credentials, not private notes or unsaved recovery copies. Revoke the app authorization or a personal access token on GitHub separately. Disconnecting does not remove published content. See the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 

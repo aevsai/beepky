@@ -1,7 +1,7 @@
 .md-mobile .md-go-locations-heading {
   position: static;
   padding: 0;
-  margin: 10px 0 0;
+  margin: 0;
   border: 0;
   background: transparent;
 }
@@ -15,7 +15,7 @@
 }
 .md-mobile .md-go-list .md-go-locations-heading h3 button {
   justify-content: flex-start;
-  padding-inline-start: 10px;
+  padding-inline-start: 11px;
   font-size: 14px;
   font-weight: 500;
 }
@@ -26,9 +26,23 @@
 .md-go-branch {
   display: flex;
   align-items: center;
+  border-radius: 12px;
+}
+@media (hover: hover) {
+  .md-go-branch:hover {
+    background: var(--hover);
+  }
+}
+.md-mobile .md-go-branch:has(> [aria-current="location"], > button:enabled:active) {
+  background: var(--sidebar-item-selected);
+  color: var(--sidebar-item-selected-foreground);
+}
+.md-mobile .md-go-branch > button:not(.md-pending):enabled:is(:hover, :active, [aria-current]) {
+  background: transparent;
 }
 .md-mobile .md-go-branch button.md-location-icon {
   flex: 0 0 44px;
+  padding: 0 1px 0 0;
   color: inherit;
 }
 .md-mobile .md-go-branch .md-go-create {
@@ -38,7 +52,7 @@
 .md-mobile .md-go-children > button {
   justify-content: flex-start;
   min-width: 0;
-  min-height: max(44px, 46px + var(--row-gap));
+  min-height: max(44px, 44px + var(--row-gap));
   height: auto;
   padding: 4px 0;
   text-align: start;
@@ -68,13 +82,13 @@
 }
 .md-go-children {
   position: relative;
-  padding-inline-start: clamp(18px, 5.6vw, 22px);
+  padding-inline-start: 16px;
 }
 .md-go-children::before {
   content: "";
   position: absolute;
   inset-block: 0 9px;
-  inset-inline-start: 20px;
+  inset-inline-start: 21.5px;
   width: 1px;
   background: color-mix(in srgb, var(--foreground) 13%, transparent);
   pointer-events: none;
@@ -102,8 +116,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.md-mobile .md-go-children > button > svg,
-.md-mobile .md-go-branch .md-location-icon > svg {
+.md-mobile .md-go-list .md-go-children > button > svg,
+.md-mobile .md-go-list .md-go-branch .md-location-icon > svg {
   width: 21px;
   height: 19px;
 }

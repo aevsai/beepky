@@ -43,9 +43,11 @@ Beepky highlights the code without running it.
 
 Beepky opens a blank note at launch. Start typing to keep a note on this device. The first line suggests a filename: `# Trip plans` becomes `Trip plans.md`. Before you type, you can resume your last note, search, start a checklist or jot down a sticky.
 
-Use the checklist and paperclip at the bottom left to start a list, add a web link or embed a resized photo. Swipe along the bar above the keyboard for more formatting tools. On a canvas, pinch to zoom or move two fingers together to pan.
+Tap the checklist at the bottom left to start a list. Tap the paperclip to attach a file, choose or capture a photo or video, scan documents into a PDF, or scan text into your note. Photos are resized and embedded in the note. Scanned text is editable. Files, videos and PDFs stay on this device. Tap their links to open them. Sharing or syncing the Markdown alone won’t transfer those attachments.
 
-Swipe right from the left edge of a note or tap the top left button for **Home**. Swipe left on Home to return to the note. Find your notes in **Recents** or **Pinned**, or tap the yellow pencil for a new one. To start a CSV or canvas, open a daily file, or find your stickies, tap **Browse options** beside Locations on full-screen Home. With a sidebar, use **⋯ → File** in the editor. On a blank note, tap **More actions…** first.
+Swipe along the bar above the keyboard for more formatting tools. On a canvas, pinch to zoom or move two fingers together to pan.
+
+Swipe right from the left edge of a note or tap the top left button for **Home**. Swipe left on Home to return to the note. Find your notes in **Recents** or **Pinned**. On a phone, tap **New** at the bottom left to write a note. Search and Settings are at the bottom right. To start a CSV or canvas, open a daily file, or find your stickies, tap **Browse options** beside Locations on full-screen Home. With a sidebar, use **⋯ → File** in the editor. On a blank note, tap **More actions…** first.
 
 On a wide screen, the top left button toggles the sidebar. Tap **×** or press **⌘W** to close the page without losing your draft. Pick it again in Recents or Pinned. To discard a draft instead, choose **⋯ → File → Forget page…**.
 
@@ -68,7 +70,9 @@ Search from Home for notes and paths, or switch to **Text** for saved text in Fi
 
 Tap a location’s icon for **Continue working**, **Changes** and its files. Tap the location title to set a colored icon, emoji or logo. Choose **⋯ → Edit → Page icon…** for a document icon.
 
-Open the list menu beside **Locations** for **Documentation view** and **Reorder locations**. Folders with four or more Markdown pages get a chapter list under **Book pages**.
+Open the list menu beside **Locations** for **Documentation view**, **Hide empty folders** and **Reorder locations**. With empty folders hidden, Beepky skips folders that only lead to one other folder. Turn this off to see the full path or create a note in an empty folder.
+
+Swipe left from the right edge of a Markdown page or tap **Document sidebar** beside **⋯**. Choose **Outline** to jump to a heading, **Metadata** to edit properties or **Book** to switch chapters. A folder becomes a book when it contains at least four Markdown pages. You can resume other books from Home.
 
 With a keyboard, use **⌘N** for a new page, **⌘O** to open files, **⌘E** or **⌘L** for Home, **⇧Esc** for zen mode, **⌘F** to find text and **⌘P** to find a file. **⌘S** saves a linked Files document. It never pushes to GitHub.
 

@@ -1,6 +1,6 @@
 {
   "app": {
-    "windows": [{ "title": "Beepky" }],
+    "windows": [{ "title": "Beepky", "backgroundColor": "#151514" }],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost wss://mcp.beepky.app; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; media-src blob:; frame-src https://www.youtube-nocookie.com/embed/ https://beepky.app/youtube/ https://player.vimeo.com/video/ https://www.loom.com/embed/ https://embed.figma.com https://open.spotify.com/embed/ https://w.soundcloud.com/player/ https://www.google.com/maps https://www.google.com/maps/embed https://codepen.io https://codesandbox.io/embed/ https://codesandbox.io/p/embed/; base-uri 'none'",
       "devCsp": "default-src 'self'; connect-src ipc: http://ipc.localhost wss://mcp.beepky.app ws://127.0.0.1:18787; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; media-src blob:; frame-src https://www.youtube-nocookie.com/embed/ https://beepky.app/youtube/ https://player.vimeo.com/video/ https://www.loom.com/embed/ https://embed.figma.com https://open.spotify.com/embed/ https://w.soundcloud.com/player/ https://www.google.com/maps https://www.google.com/maps/embed https://codepen.io https://codesandbox.io/embed/ https://codesandbox.io/p/embed/; base-uri 'none'",

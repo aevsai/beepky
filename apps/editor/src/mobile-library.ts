@@ -8,6 +8,7 @@ import {
 } from "./Workspace";
 import { hasMultipleAuthors, type Commit } from "./Versions";
 import { readPageIcon } from "./Metadata";
+import { githubCache } from "./github-cache";
 
 export type MobileRoot = {
   id: string;
@@ -34,18 +35,27 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
   sharedAuthors: (id: string) => Promise<boolean>;
   foldersChanged: () => Promise<boolean>;
 } {
+  const remote = new Set(roots.filter((root) => root.branch).map((root) => root.id));
+  const cached = githubCache(async (id) => {
+    const { version } = await location<{ version: string }>({ action: "head", id, path: [] });
+    if (!version) throw Error("GitHub did not return a branch revision.");
+    return version;
+  });
+  function metadata<T>(id: string, key: string, load: (version?: string) => Promise<T>) {
+    return remote.has(id) ? cached(id, key, load) : load();
+  }
   const branches = new Map<string, Promise<Commit[]>>();
   const authors = new Map<string, Promise<Commit | undefined>>();
   function activity(id: string) {
     const cached = branches.get(id);
     if (cached) return cached;
-    if (!roots.some((root) => root.id === id && root.branch))
-      return Promise.resolve([]);
-    const result = location<{ history: Commit[] }>({
-      action: "history",
-      id,
-      path: [],
-    }).then(({ history }) => history);
+    if (!remote.has(id)) return Promise.resolve([]);
+    const result = metadata(id, "activity", async (version) => {
+      const { history } = await location<{ history: Commit[] }>({
+        action: "history", id, path: [], version,
+      });
+      return history;
+    });
     branches.set(id, result);
     return result;
   }
@@ -60,17 +70,17 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
       id: string;
       path: string[];
       names: string;
-      view?: { docs: boolean; hideEmpty: boolean; listing: Listing };
     }
   >();
-  // Keep the last sorted view with its local folder, under the same eviction and refresh rules.
+  // Keep the last sorted view for quick back navigation until the next refresh.
+  const views = new Map<string, { docs: boolean; hideEmpty: boolean; listing: Listing }>();
   function cachedList(
     id: string,
     path: string,
     docs: boolean,
     hideEmpty: boolean,
   ) {
-    const view = watched.get(`${id}/${path}`)?.view;
+    const view = views.get(`${id}/${path}`);
     if (view?.docs === docs && view.hideEmpty === hideEmpty)
       return view.listing;
   }
@@ -80,12 +90,11 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
     );
   const folders = folderLibrary(roots, {
     async entries(id, path, images) {
-      const result = await location<{ entries: Entry[] }>({
-        action: images ? "images" : "list",
-        id,
-        path: path ? path.split("/") : [],
+      const load = (version?: string) => location<{ entries: Entry[] }>({
+        action: images ? "images" : "list", id, path: path ? path.split("/") : [], version,
       });
-      if (!images && !roots.find((root) => root.id === id)?.branch) {
+      const result = images ? await load() : await metadata(id, `list:${path}`, load);
+      if (!images && !remote.has(id)) {
         if (watched.size >= 100) watched.delete(watched.keys().next().value!);
         watched.set(`${id}/${path}`, {
           id,
@@ -95,8 +104,8 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
       }
       return result.entries;
     },
-    preview: (id, path) =>
-      location({ action: "title", id, path: path.split("/") }),
+    preview: (id, path) => metadata(id, `title:${path}`, (version) =>
+      location<PagePreview>({ action: "title", id, path: path.split("/"), version })),
     match: (id, path, query, titles) =>
       location({
         action: "match",
@@ -108,17 +117,59 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
   });
   type Tree = { entries: Entry[]; version: string; truncated: boolean };
   const trees = new Map<string, Promise<Tree>>();
+  function treeFor(id: string) {
+    const cached = trees.get(id);
+    if (cached) return cached;
+    const pending = metadata(id, "tree", (version) =>
+      location<Tree>({ action: "tree", id, path: [], version })).catch((error) => {
+      trees.delete(id);
+      throw error;
+    });
+    trees.set(id, pending);
+    return pending;
+  }
+  const list: LibrarySource["list"] = async (id, path, docs, hideEmpty) => {
+    if (!hideEmpty || !remote.has(id))
+      return folders.list(id, path, docs, hideEmpty);
+    // GitHub's recursive tree contains document paths, not file bodies. Share
+    // it with search instead of probing every subfolder over the network.
+    const tree = await treeFor(id).catch(() => undefined);
+    if (!tree?.version || tree.truncated) {
+      // An incomplete index cannot prove that a directory is empty.
+      const listing = await folders.list(id, path, docs, false);
+      return { ...listing, truncated: true };
+    }
+    const prefix = path ? path + "/" : "";
+    const entries = new Map<string, Listing["entries"][number]>();
+    for (const { name } of tree.entries) {
+      if (!name.startsWith(prefix)) continue;
+      const slash = name.indexOf("/", prefix.length);
+      if (slash < 0) {
+        entries.set(name, { path: name, directory: false });
+        continue;
+      }
+      // Compact only the common parent chain of all pages in this branch.
+      const child = name.slice(0, slash);
+      let parent = entries.get(child)?.compactPath ?? name.slice(0, name.lastIndexOf("/"));
+      while (!name.startsWith(parent + "/")) parent = parent.slice(0, parent.lastIndexOf("/"));
+      entries.set(child, { path: child, directory: true, compactPath: parent });
+    }
+    for (const entry of entries.values())
+      if (entry.compactPath === entry.path) delete entry.compactPath;
+    return { entries: Array.from(entries.values()), truncated: false };
+  };
   const icons = new Map<string, Promise<string | undefined>>();
   return {
     ...folders,
+    list,
     cachedList,
     async browse(id, path, docs, hideEmpty) {
       const cached = cachedList(id, path, docs, hideEmpty);
       if (cached && !cached.truncated) return cached;
-      const result = await folders.list(id, path, docs, hideEmpty);
+      const result = await list(id, path, docs, hideEmpty);
       const listing = { ...result, entries: orderedEntries(result, docs) };
-      const folder = watched.get(`${id}/${path}`);
-      if (folder) folder.view = { docs, hideEmpty, listing };
+      if (views.size >= 100) views.delete(views.keys().next().value!);
+      views.set(`${id}/${path}`, { docs, hideEmpty, listing });
       return listing;
     },
     async foldersChanged() {
@@ -141,36 +192,27 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
       return false;
     },
     async pageIcon(id, path) {
+      const preview: PagePreview & { checkIcon?: boolean } =
+        await folders.preview!(id, path);
+      if (!preview.checkIcon) return;
       const key = `${id}/${path}`;
       if (!icons.has(key))
         icons.set(
           key,
-          location<{ content: string }>({
-            action: "icon",
-            id,
-            path: path.split("/"),
-          })
-            .then(({ content }) => readPageIcon(content))
-            .catch(() => undefined),
+          metadata(id, `icon:${path}`, async (version) => {
+            const { content } = await location<{ content: string }>({
+              action: "icon", id, path: path.split("/"), version,
+            });
+            return readPageIcon(content) ?? "";
+          }).catch(() => undefined),
         );
-      return icons.get(key);
+      return (await icons.get(key)) || undefined;
     },
     async search(options) {
       const { id, query, files, titles, signal, wikiFrom } = options;
-      if (
-        wikiFrom !== undefined ||
-        !roots.find((root) => root.id === id)?.branch
-      )
+      if (wikiFrom !== undefined || !remote.has(id))
         return folders.search(options);
-      if (!trees.has(id))
-        trees.set(
-          id,
-          location<Tree>({ action: "tree", id, path: [] }).catch((error) => {
-            trees.delete(id);
-            throw error;
-          }),
-        );
-      const tree = await trees.get(id)!;
+      const tree = await treeFor(id);
       signal?.throwIfAborted();
       const needle = query.trim().toLowerCase();
       const paths = tree.entries
@@ -216,14 +258,11 @@ export function mobileLibrary(roots: MobileRoot[]): LibrarySource & {
       const key = `${id}/${path}`;
       const cached = authors.get(key);
       if (cached) return cached;
-      const result = location<{ history: Commit[] }>({
-        action: "history",
-        id,
-        path: path.split("/"),
-        latestOnly: true,
-      })
-        .then(({ history }) => history[0])
-        .catch(() => undefined);
+      const result = metadata(id, `author:${path}`, (version) =>
+        location<{ history: Commit[] }>({
+          action: "history", id, path: path.split("/"), latestOnly: true, version,
+        }),
+      ).then(({ history }) => history[0]).catch(() => undefined);
       authors.set(key, result);
       return result;
     },

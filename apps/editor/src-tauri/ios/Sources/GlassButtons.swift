@@ -10,9 +10,11 @@ final class GlassButtons: NSObject, WKScriptMessageHandlerWithReply {
         let id: Int
         let x, y, width, height: CGFloat
         let symbol, title: String
-        let accent, dark, disabled: Bool
+        let accent, dark, disabled, grouped: Bool
+        let opacity: CGFloat
     }
 
+    private let homeTools = UIVisualEffectView(effect: UIGlassEffect())
     private var buttons: [Int: UIButton] = [:]
     private var previous: [Int: Item] = [:]
     private let yellow = UIColor(red: 1, green: 218 / 255, blue: 84 / 255, alpha: 1)
@@ -25,18 +27,31 @@ final class GlassButtons: NSObject, WKScriptMessageHandlerWithReply {
               let json = message.body as? String, json.utf8.count <= 32768,
               let items = try? JSONDecoder().decode([Item].self, from: Data(json.utf8)),
               items.count <= 32, items.allSatisfy({
-                  $0.width > 0 && $0.width <= 600 && $0.height > 0 && $0.height <= 100 &&
+                  (0...1).contains($0.opacity) && $0.width > 0 && $0.width <= 600 && $0.height > 0 && $0.height <= 100 &&
                   abs($0.x) < 10000 && abs($0.y) < 10000 && $0.symbol.utf8.count <= 64
               }) else {
             replyHandler(nil, "Invalid button layout")
             return
+        }
+        // Search and Settings share a single glass surface, not overlapping lenses.
+        let tools = items.filter(\.grouped)
+        if let first = tools.first {
+            homeTools.frame = tools.reduce(CGRect.null) { rect, item in
+                rect.union(CGRect(x: item.x, y: item.y, width: item.width, height: item.height))
+            }.insetBy(dx: -6, dy: -2)
+            homeTools.cornerConfiguration = .capsule()
+            homeTools.overrideUserInterfaceStyle = first.dark ? .dark : .light
+            homeTools.alpha = first.opacity
+            if homeTools.superview == nil { webview.addSubview(homeTools) }
+        } else {
+            homeTools.removeFromSuperview()
         }
         let active = Set(items.map(\.id))
         for id in buttons.keys where !active.contains(id) {
             buttons.removeValue(forKey: id)?.removeFromSuperview()
             previous[id] = nil
         }
-        for item in items where previous[item.id] != item {
+        for item in items {
             let id = item.id
             let button: UIButton
             if let existing = buttons[id] {
@@ -50,14 +65,22 @@ final class GlassButtons: NSObject, WKScriptMessageHandlerWithReply {
                     webview?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('beepky-glass', {detail:\(id)}))")
                 }, for: .primaryActionTriggered)
                 buttons[id] = button
-                webview.addSubview(button)
             }
+            let parent = item.grouped ? homeTools.contentView : webview
+            if button.superview !== parent { parent.addSubview(button) }
+            let rect = CGRect(x: item.x, y: item.y, width: item.width, height: item.height)
+            button.frame = parent.convert(rect, from: webview)
+            button.alpha = item.grouped ? 1 : item.opacity
+            // Moving a button must not rebuild its glass material on every frame.
+            let old = previous.updateValue(item, forKey: id)
+            if let old, old.symbol == item.symbol, old.title == item.title, old.dark == item.dark,
+               old.accent == item.accent, old.disabled == item.disabled, old.grouped == item.grouped,
+               old.height == item.height { continue }
             button.overrideUserInterfaceStyle = item.dark ? .dark : .light
-            button.frame = CGRect(x: item.x, y: item.y, width: item.width, height: item.height)
             button.isEnabled = !item.disabled
             // An opaque tint hides the glass when content scrolls behind the button.
             button.tintColor = item.accent ? yellow.withAlphaComponent(item.dark ? 0.24 : 0.4) : .label
-            var style: UIButton.Configuration = item.accent ? .prominentGlass() : .glass()
+            var style: UIButton.Configuration = item.grouped ? .plain() : item.accent ? .prominentGlass() : .glass()
             style.cornerStyle = .capsule
             let ink = item.dark ? yellow : UIColor(red: 49 / 255, green: 39 / 255, blue: 27 / 255, alpha: 1)
             style.baseForegroundColor = item.accent ? ink : .label
@@ -83,7 +106,6 @@ final class GlassButtons: NSObject, WKScriptMessageHandlerWithReply {
                 if !item.accent { button.contentHorizontalAlignment = .leading }
             }
             button.configuration = style
-            previous[id] = item
         }
         replyHandler(true, nil)
     }

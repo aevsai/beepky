@@ -75,6 +75,8 @@ import {
   CalendarArrowDown,
   CalendarArrowUp,
   Check,
+  ChevronLeft,
+  ChevronRight,
   FolderSearch,
   ImageIcon,
   MessageSquare,
@@ -702,9 +704,11 @@ export function Settings({
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
+  const mobile = !updater;
   const [category, setCategory] = useState<string>(
-    openTo?.section ?? "App theme",
+    openTo?.section ?? (mobile ? "" : "App theme"),
   );
+  const detail = mobile && !!category;
   const finder = mac && !!updater;
   function show(name: string) {
     setQuery("");
@@ -830,6 +834,7 @@ export function Settings({
     {
       section: "Editor",
       name: "App theme",
+      summary: workspace.scheme,
       Icon: Palette,
       keywords:
         "appearance mode auto light dark palette sepia nord dimmed dracula tokyo night catppuccin latte mocha",
@@ -885,6 +890,7 @@ export function Settings({
     {
       section: "Editor",
       name: "Page layout",
+      summary: workspace.size,
       Icon: PanelTop,
       keywords:
         "text size font small standard large page width narrow wide writing focus dim others hide previous",
@@ -921,6 +927,7 @@ export function Settings({
     {
       section: "Editor",
       name: "Writing space",
+      summary: writingStyle(workspace, locationPath, documentPath).typeface,
       Icon: PenLine,
       keywords:
         "edit for location document app defaults writing style typeface font spacing accent color links editorial technical handwritten",
@@ -1031,11 +1038,11 @@ export function Settings({
   const term = query.trim().toLowerCase();
   const words = term.split(/\s+/);
   const visible = groups.filter(({ section, name, keywords }) => {
-    if (!term) return category === name;
+    if (!term) return !category || category === name;
     const text = `${section} ${name} ${keywords}`.toLowerCase();
     return words.every((word) => text.includes(word));
   });
-  const title = term ? "Search results" : category;
+  const title = mobile ? category || "Settings" : term ? "Search results" : category;
   return (
     <dialog
       ref={dialog}
@@ -1064,7 +1071,7 @@ export function Settings({
         }
       }}
     >
-      <nav aria-label="Settings section">
+      <nav aria-label="Settings section" hidden={detail}>
         <div className="md-settings-search">
           <Search />
           <input
@@ -1079,7 +1086,7 @@ export function Settings({
           {!query && <kbd>/</kbd>}
         </div>
         {(["Editor", "System"] as const).map((section) => {
-          const links = groups.filter((group) => group.section === section);
+          const links = (mobile ? visible : groups).filter((group) => group.section === section);
           if (!links.length) return null;
           return (
             <div
@@ -1089,36 +1096,46 @@ export function Settings({
               aria-label={section}
             >
               <span>{section}</span>
-              {links.map(({ name, Icon }) => (
+              {links.map(({ name, Icon, summary }) => (
                 <button
                   key={name}
-                  aria-pressed={title === name}
+                  aria-pressed={mobile ? undefined : title === name}
                   onClick={() => show(name)}
                 >
                   <Icon />
                   {name}
+                  {mobile && <><span aria-hidden="true">{summary}</span><ChevronRight /></>}
                 </button>
               ))}
             </div>
           );
         })}
-        <img src={icon} width="26" height="26" alt="" />
+        {mobile && !visible.length && <p role="status">No matching settings.</p>}
+        {!mobile && <img src={icon} width="26" height="26" alt="" />}
       </nav>
       <header>
+        {detail && (
+          <button className="md-bubble" data-glass="chevron.left" aria-label="Back to settings" onClick={() => show("")}>
+            <ChevronLeft />
+          </button>
+        )}
         <h2>
-          <span>Settings</span> <span>/</span> {title}
+          {!mobile && <><span>Settings</span> <span>/</span></>} {title}
         </h2>
-        <button
-          className="md-restore"
+        {!detail && <button
+          className={mobile ? "md-restore md-bubble" : "md-restore"}
+          data-glass={mobile ? "arrow.counterclockwise" : undefined}
           aria-label="Restore device defaults"
           title="Restore device defaults"
           disabled={updater?.busy}
           onClick={restore}
         >
           <RotateCcw />
-          <span>Restore device defaults</span>
-        </button>
+          {!mobile && <span>Restore device defaults</span>}
+        </button>}
         <button
+          className={mobile ? "md-bubble" : undefined}
+          data-glass={mobile ? "xmark" : undefined}
           aria-label="Close settings"
           title="Close settings"
           onClick={() => dialog.current?.close()}
@@ -1126,7 +1143,7 @@ export function Settings({
           <X />
         </button>
       </header>
-      <div className="md-preference-body" key={title}>
+      {(!mobile || detail) && <div className="md-preference-body" key={title}>
         {visible.map(({ name, controls }) => (
           <section key={name}>
             {term && <h3>{name}</h3>}
@@ -1134,7 +1151,7 @@ export function Settings({
           </section>
         ))}
         {!visible.length && <p role="status">No matching settings.</p>}
-      </div>
+      </div>}
     </dialog>
   );
 }

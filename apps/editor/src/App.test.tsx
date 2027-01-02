@@ -24,6 +24,7 @@ import { App } from "./App";
 import { FloatingNote } from "./Sticky";
 import { MobileEditor } from "./MobileEditor";
 import { mobileLibrary } from "./mobile-library";
+import { FolderContents } from "./MobileBrowser";
 import { ConflictReview } from "./GitDialog";
 import { selectedLines, teamTree } from "./Versions";
 import { patchLines } from "./GitHub";
@@ -142,6 +143,11 @@ function overview() {
   if (!screen.queryByRole("complementary", { name: "Home" }))
     fireEvent.click(screen.getByRole("button", { name: "Home" }));
   return within(screen.getByRole("complementary", { name: "Home" }));
+}
+async function openMobileBook() {
+  fireEvent.click(screen.getByLabelText("Document sidebar"));
+  fireEvent.click(screen.getByRole("tab", { name: "Book" }));
+  return within(await screen.findByLabelText("Documentation"));
 }
 function renderOverview() {
   const view = render(<MobileEditor />);
@@ -825,11 +831,16 @@ test("mobile reuses location icons, writing settings and Markdown actions withou
   fireEvent.click(screen.getByLabelText("Settings"));
   expect(screen.queryByText("Finder")).toBeNull();
   expect(screen.queryByText("Updates")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "App theme" }));
   fireEvent.click(screen.getByRole("button", { name: "Dark" }));
+  fireEvent.click(screen.getByLabelText("Back to settings"));
   fireEvent.click(screen.getByRole("button", { name: "Page layout" }));
   choose("Page width", "Wide");
   choose("Text size", "Large");
   choose("Writing focus", "Dim others");
+  fireEvent.click(screen.getByLabelText("Back to settings"));
+  fireEvent.change(screen.getByLabelText("Search settings"), { target: { value: "typeface" } });
+  expect(screen.queryByRole("button", { name: "App theme" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Writing space" }));
   choose("Writing style", "Handwritten");
   fireEvent.click(screen.getByLabelText("Close settings"));
@@ -866,15 +877,17 @@ test("mobile reuses location icons, writing settings and Markdown actions withou
 test("phone location cards browse only the selected repository for an icon", async () => {
   vi.stubGlobal("innerWidth", 390);
   const root = { id: "repo", name: "org/docs", branch: "main" };
-  vi.mocked(invoke)
-    .mockResolvedValueOnce({ entries: [root] })
-    .mockResolvedValueOnce(noIncoming)
-    .mockResolvedValueOnce({ entries: [] })
-    .mockResolvedValueOnce({ entries: [{ name: "assets", directory: true }] })
-    .mockResolvedValueOnce({
-      entries: [{ name: "logo.PNG", directory: false }],
-    })
-    .mockResolvedValueOnce({ content: "AA==" });
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "incoming_documents") return noIncoming;
+    const { action, path } = (args as { request: { action: string; path: string[] } }).request;
+    if (action === "locations") return { entries: [root] };
+    if (action === "tree") return { entries: [], version: "tip", truncated: false };
+    if (action === "images") return {
+      entries: path.length ? [{ name: "logo.PNG", directory: false }] : [{ name: "assets", directory: true }],
+    };
+    if (action === "image") return { content: "AA==" };
+    throw Error(action);
+  });
   vi.stubGlobal("atob", () => "\0");
   vi.stubGlobal("createImageBitmap", async () => ({
     width: 20,
@@ -1063,8 +1076,7 @@ test("mobile GitHub review publishes only on confirmation and keeps conflicting 
     .mockResolvedValueOnce(noIncoming)
     .mockRejectedValueOnce("GitHub rejected the token.")
     .mockResolvedValueOnce({ entries: [root], added: root.id })
-    .mockResolvedValueOnce({ entries: [{ name: "notes", directory: true }] })
-    .mockResolvedValueOnce({ entries: [entry] })
+    .mockResolvedValueOnce({ entries: [{ name: path.join("/") }], version: "tip", truncated: false })
     .mockImplementation(async (_, args) => {
       switch ((args as { request: { action: string } }).request.action) {
         case "icon": return { content: "Original" };
@@ -1325,14 +1337,13 @@ test.each([390, 1024])(
     );
     fireEvent.click((await tree.findByAltText("jo")).closest("button")!);
     await screen.findByRole("heading", { name: "Today" });
-    fireEvent.click(await overview().findByText("Book pages"));
-    const nav = within(await screen.findByLabelText("Documentation"));
+    const nav = await openMobileBook();
     expect((await nav.findByAltText("jo")).getAttribute("src")).toBe(
       "https://avatars.githubusercontent.com/u/123?s=48",
     );
     expect(nav.getAllByText("S").length).toBeGreaterThan(0);
     expect(latest.filter((name) => name === "Article.md")).toHaveLength(1);
-    fireEvent.click(screen.getByText("Return to editor"));
+    fireEvent.click(screen.getByLabelText("Close document sidebar"));
     fireEvent.click(screen.getByText("Version history…"));
     const dialog = within(
       screen.getByRole("dialog", { name: "Version history" }),
@@ -1868,6 +1879,7 @@ test("iOS remembers the approved iCloud folder for new files and linked copies",
 });
 
 test("the phone location bar browses, creates siblings, and returns to a draft without saving it", async () => {
+  localStorage.workspace = JSON.stringify({ hideEmpty: false }); // Create inside an empty folder.
   vi.stubGlobal("innerWidth", 390);
   vi.mocked(invoke).mockImplementation(async (cmd, args) => {
     if (cmd === "incoming_documents") return noIncoming;
@@ -2061,6 +2073,7 @@ test("mobile creates a linked copy without overwriting or retargeting the draft 
 });
 
 test("mobile shares the documentation tree, compact folders and book resume without losing drafts", async () => {
+  localStorage.workspace = JSON.stringify({ hideEmpty: false });
   const root = { id: "native", name: "Notes" };
   const tree: Record<string, string[]> = {
     "": ["shelf", "empty", "loose.md"],
@@ -2120,7 +2133,7 @@ test("mobile shares the documentation tree, compact folders and book resume with
   fireEvent.click(locations().getByText("Refresh folder"));
   await locations().findByTitle("Notes/new.md");
   fireEvent.click(screen.getByText("Hide empty folders"));
-  await locations().findByTitle("Notes/shelf/manual");
+  expect((await locations().findByTitle("Notes/shelf/manual")).textContent).toBe("manual");
   expect(locations().queryByText("empty")).toBeNull();
   fireEvent.click(screen.getByText("Documentation view"));
   fireEvent.click(locations().getByTitle("Notes/shelf/manual"));
@@ -2128,17 +2141,20 @@ test("mobile shares the documentation tree, compact folders and book resume with
   expect(reads).toEqual([]);
   fireEvent.click(first);
   await screen.findByText("Reading shelf/manual/01-start.md");
-  const book = async () => {
-    const nav = overview();
-    fireEvent.click(await nav.findByText("Book pages"));
-    return within(await nav.findByLabelText("Documentation"));
-  };
+  const book = openMobileBook;
+  fireEvent.click(await (await book()).findByText("setup"));
+  await screen.findByText("Reading shelf/manual/02-setup.md");
+  expect(screen.queryByLabelText("Close document sidebar")).toBeNull();
+  fireEvent.click(await (await book()).findByText("Welcome aboard"));
+  await screen.findByText("Reading shelf/manual/01-start.md");
   expect(
     (await book())
       .getAllByRole("button")
       .filter((b) => b.hasAttribute("data-nav-item"))
       .map((b) => b.textContent),
   ).toEqual(["index", "Welcome aboard", "setup", "end", "examples"]);
+  fireEvent.click(screen.getByLabelText("Close document sidebar"));
+  expect(overview().queryByText("Book pages")).toBeNull();
   fireEvent.click(screen.getByText("Return to editor"));
   fireEvent.click(screen.getByText("Source"));
   fireEvent.change(screen.getByLabelText("Markdown source"), {
@@ -2166,7 +2182,11 @@ test("mobile shares the documentation tree, compact folders and book resume with
   fireEvent.scroll(panel);
   fireEvent.click(await (await book()).findByText("Welcome aboard"));
   await screen.findByText("Still editing");
-  expect(reads).toHaveLength(2);
+  expect(reads).toEqual([
+    "shelf/manual/01-start.md",
+    "shelf/manual/02-setup.md",
+    "shelf/manual/examples/sample.md",
+  ]);
   fireEvent.click(await (await book()).findByText("sample"));
   await screen.findByText("Reading shelf/manual/examples/sample.md");
   expect(localStorage.workspace).not.toContain("Still editing");
@@ -2193,9 +2213,8 @@ test("mobile shares the documentation tree, compact folders and book resume with
     ((await book()).getByLabelText("Sort book pages") as HTMLSelectElement)
       .value,
   ).toBe("newest");
-  fireEvent.click(
-    screen.getByLabelText("Browse Notes"),
-  );
+  fireEvent.click(screen.getByLabelText("Close document sidebar"));
+  fireEvent.click(overview().getByLabelText("Browse Notes"));
   fireEvent.click(screen.getByLabelText("Location settings for Notes"));
   vi.mocked(confirm).mockResolvedValueOnce(true);
   fireEvent.click(screen.getByLabelText("Disconnect Notes"));
@@ -2210,7 +2229,30 @@ test("mobile shares the documentation tree, compact folders and book resume with
   ).toBeTruthy();
 });
 
-test("mobile Library limits GitHub scans and isolates cached titles by location", async () => {
+test("mobile shows local files before a slow subfolder finishes filtering", async () => {
+  const root = { id: "local", path: "Notes" };
+  const source = mobileLibrary([{ id: root.id, name: root.path }]);
+  let finish!: () => void;
+  const slow = new Promise<void>((resolve) => { finish = resolve; });
+  vi.mocked(invoke).mockImplementation(async (_, args) => {
+    const { path } = (args as { request: { path: string[] } }).request;
+    if (path.length) {
+      await slow;
+      return { entries: [] };
+    }
+    return { entries: [{ name: "Draft.csv" }, { name: "Slow", directory: true }] };
+  });
+  render(<FolderContents folder={{ root, path: "" }} source={source} docs={false} hideEmpty
+    branch={vi.fn()} browse={vi.fn()} open={vi.fn()} refresh={vi.fn()} />);
+  await screen.findByText("Draft.csv");
+  expect(screen.getByRole("status").textContent).toBe("Loading…");
+  finish();
+  await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  expect(screen.queryByText("Slow")).toBeNull();
+  expect(invoke).toHaveBeenCalledTimes(2);
+});
+
+test("mobile compacts GitHub paths from one shared tree, never hiding unknown branches", async () => {
   const roots = ["main", "draft"].map((branch) => ({
     id: branch,
     name: "org/docs",
@@ -2226,23 +2268,35 @@ test("mobile Library limits GitHub scans and isolates cached titles by location"
     const { action, id, path } = (
       args as { request: { action: string; id: string; path: string[] } }
     ).request;
-    if (action === "title") return { title: id };
+    if (action === "title") return { title: id, checkIcon: path[0] === "custom.md" };
+    if (action === "icon") return { content: '---\nbeepky-icon: "🚋"\n---\n' };
+    if (action === "tree") return {
+      version: "tip", truncated: id === "draft",
+      entries: ["src/content/blog/Post.md", "src/content/drafts/Draft.md", "docs/guide/Intro.md"].map(name => ({ name })),
+    };
     if (action !== "list") throw Error(action);
     return { entries: path.length ? [] : folders };
   });
   expect((await source.list("main", "", true, false)).entries).toHaveLength(10);
   expect(invoke).toHaveBeenCalledTimes(1);
   const filtered = await source.list("main", "", true, true);
-  expect(invoke).toHaveBeenCalledTimes(9);
-  expect(filtered.truncated).toBe(true);
-  expect(filtered.entries.map((entry) => entry.path)).toEqual([
-    "folder8",
-    "folder9",
-  ]);
+  expect(filtered.entries.map(entry => entry.compactPath)).toEqual(["src/content", "docs/guide"]);
+  const nested = await source.browse("main", "src/content", true, true);
+  expect(nested.entries.map(entry => entry.path)).toEqual(["src/content/blog", "src/content/drafts"]);
+  expect(source.cachedList("main", "src/content", true, true)).toBe(nested);
+  expect(invoke).toHaveBeenCalledTimes(2);
+  const partial = await source.list("draft", "", false, true);
+  expect(partial.truncated).toBe(true);
+  expect(partial.entries).toHaveLength(10);
+  expect(invoke).toHaveBeenCalledTimes(4);
   expect(await source.title("main", "note.md")).toBe("main");
   expect(await source.title("draft", "note.md")).toBe("draft");
   expect(await source.title("main", "note.md")).toBe("main");
-  expect(invoke).toHaveBeenCalledTimes(11);
+  expect(await source.pageIcon!("main", "note.md")).toBeUndefined();
+  expect(invoke).toHaveBeenCalledTimes(6);
+  expect(await source.pageIcon!("main", "custom.md")).toBe("🚋");
+  expect(await source.title("main", "custom.md")).toBe("main");
+  expect(invoke).toHaveBeenCalledTimes(8);
 });
 
 test("iPhone browses GitHub folders without reopening README or writing to the branch", async () => {

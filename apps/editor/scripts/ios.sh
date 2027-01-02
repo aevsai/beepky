@@ -7,6 +7,8 @@ apple=src-tauri/gen/apple
 if [[ ! -d $apple/markdown-editor.xcodeproj ]]; then
   pnpm tauri ios init --ci
 fi
+# Match the initial WKWebView even when Beepky is dark and iOS is light.
+sed -i '' 's/systemColor="systemBackgroundColor"/red="0.08235" green="0.08235" blue="0.07843" alpha="1" colorSpace="custom" customColorSpace="sRGB"/' "$apple/LaunchScreen.storyboard"
 # Include the manifest at the app root. Don't copy previously built Rust archives as resources.
 if ! grep -q 'PrivacyInfo.xcprivacy in Resources' "$apple/markdown-editor.xcodeproj/project.pbxproj"; then
   sed 's|- path: Externals$|- path: ../../ios/PrivacyInfo.xcprivacy|' "$apple/project.yml" > "$apple/beepky.yml"

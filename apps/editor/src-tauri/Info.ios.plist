@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>NSCameraUsageDescription</key>
+  <string>Take photos and videos or scan documents and text into your note.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Include sound when you record a video for a note.</string>
   <key>ITSAppUsesNonExemptEncryption</key>
   <false/>
   <key>LSSupportsOpeningDocumentsInPlace</key>

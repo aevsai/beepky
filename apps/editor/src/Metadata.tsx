@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { locationEmoji } from "@beepky/ui/location-icon";
 import { glyph } from "./page-icons";
 import { isCanvas, serializeCanvas, type Board } from "./canvas";
@@ -254,7 +254,6 @@ export function Metadata({
   close: () => void;
   compact: boolean;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const nextId = useRef(-1);
   const current = useMemo(() => metadata(value), [value]);
   const [draft, setDraft] = useState<{
@@ -268,9 +267,6 @@ export function Metadata({
   const [raw, setRaw] = useState(false);
   const yaml = raw || !rows;
   const [error, setError] = useState("");
-  useEffect(() => {
-    if (compact) ref.current?.showModal();
-  }, [compact]);
   function edit(next: string, rows?: Property[]) {
     setError("");
     setDraft({ base: draft?.base ?? current.yaml, text: next, rows });
@@ -316,19 +312,15 @@ export function Metadata({
   const body = (
     <>
       <header>
-        <h2>
-          <FileSliders /> Metadata
-        </h2>
+        {!compact && <h2><FileSliders /> Metadata</h2>}
         <button onClick={() => submit(true)}>
           {yaml ? "Fields" : "Edit YAML"}
         </button>
-        <button
-          aria-label="Close metadata"
-          title="Close metadata"
-          onClick={close}
-        >
-          <X />
-        </button>
+        {!compact && (
+          <button aria-label="Close metadata" title="Close metadata" onClick={close}>
+            <X />
+          </button>
+        )}
       </header>
       <div className="md-properties">
         {yaml ? (
@@ -429,16 +421,7 @@ export function Metadata({
     </>
   );
   const className = "md-settings md-inspector md-island md-metadata";
-  return compact ? (
-    <dialog
-      ref={ref}
-      className={className}
-      aria-label="Metadata"
-      onClose={close}
-    >
-      {body}
-    </dialog>
-  ) : (
+  return compact ? body : (
     <aside
       className={className}
       role="dialog"

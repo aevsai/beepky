@@ -1,6 +1,7 @@
 import {
   useEffect,
   useEffectEvent,
+  type ReactNode,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -20,6 +21,7 @@ import {
   pageKey,
   type MobileRoot as Location,
 } from "./mobile-library";
+import { forgetGitHub } from "./github-cache";
 import appIcon from "../src-tauri/icons/icon.png";
 import {
   BookOpen,
@@ -210,7 +212,7 @@ export function MobileEditor() {
     readingPosition,
     isPinned,
     togglePin,
-  } = useWorkspace(pageKey, { hideEmpty: false });
+  } = useWorkspace(pageKey);
   const [settings, setSettings] = useState(false);
   const [styling, setStyling] = useState<LocationRef>();
   const [search, setSearch] = useState<SearchMode>();
@@ -838,6 +840,11 @@ export function MobileEditor() {
       }
       if (typeof action === "object") {
         if (action.action === "link") {
+          const attachment = /^beepky-attachments\/([a-f0-9-]{36})$/i.exec(action.href);
+          if (attachment && !action.wiki) {
+            await location({ action: "previewAttachment", id: attachment[1] });
+            return;
+          }
           const link = await resolveLink(
             action.href,
             action.wiki,
@@ -989,6 +996,7 @@ export function MobileEditor() {
             action: "remove",
             id: root.id,
           });
+          if (root.branch) await forgetGitHub(root.id).catch(console.error);
           setRoots(result.entries);
           preferences(withoutLocation(workspace, root.id));
           if (browsing?.root.id === id) setBrowsing(undefined);
@@ -1638,6 +1646,7 @@ export function MobileEditor() {
   }
   const [swiping, setSwiping] = useState(false);
   const sidebar = useRef<HTMLElement>(null);
+  const homeList = useRef<HTMLDivElement>(null);
   const swipe = useRef<{
     x: number;
     y: number;
@@ -1648,20 +1657,34 @@ export function MobileEditor() {
   function resetSwipe() {
     swipe.current?.settling?.forEach((a) => a.cancel());
     swipe.current = null;
-    if (frame.current) frame.current.style.translate = "";
-    if (sidebar.current) sidebar.current.style.translate = "";
+    if (frame.current) {
+      frame.current.style.translate = "";
+      frame.current.style.filter = "";
+    }
+    if (sidebar.current) {
+      sidebar.current.style.translate = "";
+      sidebar.current.style.opacity = "";
+    }
+    if (homeList.current) homeList.current.style.translate = "";
     setSwiping(false);
   }
   // Rotation can replace full-screen Home with a rail mid-gesture.
   useLayoutEffect(() => resetSwipe, [home, rail]);
   function swipePanels(width: number, distance: number) {
     const revealed = home ? width - distance : distance;
-    // A visible rail already occupies its width in the flex layout.
-    const editorX = revealed - (rail && home ? width : 0);
-    const sidebarX = (revealed - width) * (rail ? 1 : 0.25);
+    // On phones the list slides, but the glass dock and editor stay put.
+    if (!rail) {
+      const progress = revealed / width;
+      return [
+        [frame.current!, "filter", `blur(${16 * progress}px)`],
+        [sidebar.current!, "opacity", String(progress)],
+        [homeList.current!, "translate", `${revealed - width}px`],
+      ] as const;
+    }
+    // An open iPad rail already occupies its width in the flex layout.
     return [
-      [frame.current!, `${editorX}px`],
-      [sidebar.current!, `${sidebarX}px`],
+      [frame.current!, "translate", `${revealed - (home ? width : 0)}px`],
+      [sidebar.current!, "translate", `${revealed - width}px`],
     ] as const;
   }
   function beginSwipe(event: React.TouchEvent<HTMLElement>) {
@@ -1698,8 +1721,8 @@ export function MobileEditor() {
       start.width = (rail ? sidebar : frame).current!.offsetWidth;
     }
     const distance = Math.min(start.width, start.distance);
-    for (const [node, x] of swipePanels(start.width, distance))
-      node.style.translate = x;
+    for (const [node, property, value] of swipePanels(start.width, distance))
+      node.style[property] = value;
   }
   async function endSwipe(released: boolean) {
     const start = swipe.current;
@@ -1711,8 +1734,8 @@ export function MobileEditor() {
       return;
     }
     const panels = swipePanels(start.width, commit ? start.width : 0);
-    start.settling = panels.map(([node, translate]) =>
-      node.animate([{ translate: node.style.translate }, { translate }], {
+    start.settling = panels.map(([node, property, value]) =>
+      node.animate([{ [property]: node.style[property] }, { [property]: value }], {
         duration: 250,
         easing: "cubic-bezier(0.32, 0.72, 0, 1)",
         fill: "forwards",
@@ -1732,7 +1755,7 @@ export function MobileEditor() {
     setCreating(saveFolder);
   }
   const canSaveInPlace = !!saveFolder || (!!file && !github);
-  function bar(menuId: string) {
+  function bar(menuId: string, sidebarButton?: ReactNode) {
     return (
       <nav className="md-mobile-bar" aria-label="Document navigation">
         <button
@@ -1766,6 +1789,7 @@ export function MobileEditor() {
             <Save />
           </button>
         )}
+        {sidebarButton}
         <button
           className="md-bubble"
           data-glass="ellipsis"
@@ -2045,19 +2069,19 @@ export function MobileEditor() {
               closeOverview();
           }}
         >
-          <header className="md-home-bar">
+          <div className={rail ? "md-home-bar" : "md-home-bar md-bubble"}>
             <button
-              className="md-bubble md-home-search"
+              className={rail ? "md-bubble md-home-search" : "md-home-search"}
               data-glass="magnifyingglass"
               aria-label="Search notes"
               aria-haspopup="dialog"
               aria-keyshortcuts="Meta+P"
               onClick={() => setSearch("files")}
             >
-              <Search /> Search
+              <Search />{rail && " Search"}
             </button>
             <button
-              className="md-bubble"
+              className={rail ? "md-bubble" : undefined}
               data-glass="gearshape"
               aria-label="Settings"
               aria-keyshortcuts="Meta+,"
@@ -2065,10 +2089,11 @@ export function MobileEditor() {
             >
               <SettingsIcon />
             </button>
-          </header>
+          </div>
           <div
             className="md-go-list"
             ref={(node) => {
+              homeList.current = node;
               if (node && browsing?.top && !node.scrollTop)
                 node.scrollTop = browsing.top;
             }}
@@ -2172,17 +2197,6 @@ export function MobileEditor() {
             {!browsing && (
               <>
                 {collection("Pinned")}
-                {book && (
-                  <details>
-                    <summary>Book pages</summary>
-                    <PageNavigation
-                      book={book}
-                      currentIcon={pageIcon}
-                      disclosure={disclosure}
-                      open={openTarget}
-                    />
-                  </details>
-                )}
                 {workspace.books.map((bookmark) => {
                   if (
                     bookmark.id === book?.root.id &&
@@ -2222,7 +2236,7 @@ export function MobileEditor() {
               newDraft(browsing && !browsing.root.branch ? browsing : undefined)
             }
           >
-            <SquarePen />
+            <SquarePen />{!rail && <span>New</span>}
           </button>
         </aside>
       )}
@@ -2582,6 +2596,9 @@ export function MobileEditor() {
               </>
             }
             breadcrumbs={bar}
+            navigation={book && (
+              <PageNavigation book={book} currentIcon={pageIcon} disclosure={disclosure} open={openTarget} />
+            )}
             quickActions={
               capture && (
                 <>

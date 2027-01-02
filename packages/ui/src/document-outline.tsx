@@ -72,6 +72,7 @@ export const OutlineSlot = React.createContext<{
   register?: React.RefCallback<HTMLElement>;
   visible: boolean;
   onNavigate?: (anchor: string) => void;
+  minimum?: number;
 } | null>(null);
 
 export interface DocumentOutlineProps {
@@ -248,7 +249,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
       ?.scrollIntoView?.({ block: "nearest" });
   }, [activeIndex, items, slot?.container, slot?.visible]);
 
-  if (!slot?.container || items.length < MIN_OUTLINE_ITEMS) return null;
+  if (!slot?.container || items.length < (slot.minimum ?? MIN_OUTLINE_ITEMS)) return null;
   const minLevel = Math.min(...items.map((item) => item.level));
 
   return createPortal(
