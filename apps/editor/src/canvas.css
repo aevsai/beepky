@@ -88,6 +88,7 @@
   border: 1px solid var(--card-color, var(--border));
   border-radius: 12px;
   --card-paper: color-mix(in srgb, var(--card-color, var(--surface-1)) 12%, var(--surface-1));
+  --canvas-text-width: 60ch;
   background: var(--card-paper);
   box-shadow:
     0 1px 2px #0001,
@@ -110,6 +111,11 @@
   border-style: dashed;
   border-color: var(--card-color, color-mix(in srgb, var(--foreground) 36%, transparent));
   background: color-mix(in srgb, var(--card-color, var(--muted-foreground)) 8%, transparent);
+  box-shadow: none;
+}
+.canvas-card[data-unfilled] {
+  --card-paper: transparent;
+  background: transparent;
   box-shadow: none;
 }
 .canvas-editor .canvas-card[data-sketch] {
@@ -169,7 +175,7 @@
   min-height: max-content;
 }
 .canvas-card[data-shape="text"][data-auto] .canvas-caption:not(:has(.canvas-inline)) {
-  max-width: 42ch;
+  max-width: var(--canvas-text-width);
   overflow: visible;
 }
 .canvas-measure {
@@ -177,8 +183,9 @@
   visibility: hidden;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  box-sizing: content-box;
   width: max-content;
-  max-width: 42ch;
+  max-width: var(--canvas-text-width);
   padding: inherit;
   border: inherit;
 }
@@ -275,9 +282,9 @@
   min-width: 0;
 }
 .canvas-card[data-auto] .rich-editor {
-  flex: none;
+  flex: 0 1 auto;
   width: max-content;
-  max-width: 42ch;
+  max-width: var(--canvas-text-width);
 }
 .md-page .canvas-editor .canvas-card .rich-editor-surface {
   --foreground: currentColor;

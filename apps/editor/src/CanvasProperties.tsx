@@ -7,12 +7,14 @@ import {
   ArrowUp,
   ArrowUpToLine,
   ArrowUpRight,
+  Ban,
   Check,
   Copy,
   Link2,
   Pencil,
   SlidersHorizontal,
   Spline,
+  Square,
   Trash2,
   Waypoints,
   X,
@@ -103,6 +105,7 @@ export function CanvasProperties({
   line,
   arrow,
   outline,
+  fill,
   sketch,
   layer,
   duplicate,
@@ -120,6 +123,7 @@ export function CanvasProperties({
   line: boolean;
   arrow: boolean;
   outline: boolean;
+  fill?: boolean | "mixed";
   sketch: boolean;
   layer: (direction: Layer) => void;
   duplicate: () => void;
@@ -171,6 +175,16 @@ export function CanvasProperties({
               onChange={(event) => change({ color: event.target.value })}
             />
           </Row>
+          {fill !== undefined && (
+            <Row label="Fill">
+              <IconButton label="No fill" pressed={fill === false} action={() => change({ beepkyFill: false })}>
+                <Ban />
+              </IconButton>
+              <IconButton label="Filled" pressed={fill === true} action={() => change({ beepkyFill: undefined })}>
+                <Square fill="currentColor" />
+              </IconButton>
+            </Row>
+          )}
           {outline && (
             <>
               <Row label="Stroke width">

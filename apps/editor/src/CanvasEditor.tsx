@@ -20,6 +20,7 @@ import {
   fields,
   framePath,
   isCanvas,
+  parseCanvas,
   reorder,
   route,
   serializeCanvas,
@@ -54,6 +55,9 @@ const CardText = memo(function CardText({
   );
 });
 
+function fillable(n: Card) {
+  return !n.beepkyPoints && n.beepkyShape !== "text" && n.beepkyShape !== "note";
+}
 function linePath(n: Card) {
   const points = n.beepkyPoints!;
   return route(n, points[0], points[points.length - 1]);
@@ -193,6 +197,14 @@ export default function CanvasEditor({
   const style = item ?? preset ?? {};
   const shape = node?.beepkyShape ?? drawingTool;
   const line = !!edge || shape === "line" || shape === "arrow";
+  const fills = new Set<boolean>();
+  if (selection.size) {
+    for (const n of board.nodes) {
+      if (selection.has(`n:${n.id}`) && fillable(n)) fills.add(n.beepkyFill !== false);
+    }
+  } else if (shape === "rectangle" || shape === "diamond" || shape === "ellipse") {
+    fills.add(style.beepkyFill !== false);
+  }
   const bending = !!single && bendId === single;
   const adjusted = bendPreview ? { ...style, beepkyBend: bendPreview } : style;
   const bend = !bending
@@ -289,8 +301,13 @@ export default function CanvasEditor({
     const n = cards.get(card.dataset.canvasId!.slice(2));
     if (!n) return;
     const caption = rich.closest<HTMLElement>(".canvas-caption")!;
-    const width = Math.max(24, rich.scrollWidth + card.offsetWidth - caption.clientWidth + 2);
-    const height = rich.scrollHeight + 2 * caption.offsetTop + (card.offsetHeight - card.clientHeight) + 1;
+    // Measure independently of the old card width, then wrap to the saved bounds on display.
+    caption.style.width = "max-content";
+    // Padding is uniform. The top offset also includes vertical centering in rectangles.
+    const frame = 2 * caption.offsetLeft + card.offsetWidth - card.clientWidth;
+    const width = Math.max(24, rich.offsetWidth + frame + 2);
+    const height = rich.scrollHeight + frame + 1;
+    caption.style.width = "";
     if (n.width !== width || n.height !== height)
       save({ nodes: board.nodes.map((item) => (item === n ? { ...n, width, height } : item)) }, true);
   }, [editing]);
@@ -333,10 +350,15 @@ export default function CanvasEditor({
       box.textContent = patch.text + "\u200b";
       Object.assign(patch, { width: Math.max(24, box.offsetWidth + 2), height: box.offsetHeight + 1 });
     }
+    const fill = "beepkyFill" in patch;
     save(
       {
-        nodes: board.nodes.map((n) => (selection.has(`n:${n.id}`) ? { ...n, ...patch } : n)),
-        edges: board.edges.map((e) => (selection.has(`e:${e.id}`) ? { ...e, ...patch } : e)),
+        nodes: board.nodes.map((n) =>
+          selection.has(`n:${n.id}`) && (!fill || fillable(n)) ? { ...n, ...patch } : n,
+        ),
+        edges: fill
+          ? board.edges
+          : board.edges.map((e) => (selection.has(`e:${e.id}`) ? { ...e, ...patch } : e)),
       },
       combine || editing === "changed",
     );
@@ -375,25 +397,52 @@ export default function CanvasEditor({
     });
     clear();
   }
-  function duplicate() {
+  function selectedItems(): Board {
+    return {
+      nodes: board.nodes.filter((n) => selection.has(`n:${n.id}`)),
+      edges: board.edges.filter(
+        (e) =>
+          selection.has(`e:${e.id}`) || (selection.has(`n:${e.fromNode}`) && selection.has(`n:${e.toNode}`)),
+      ),
+    };
+  }
+  function duplicate(items = selectedItems()) {
     const ids = new Map<string, string>();
-    const copies = board.nodes
-      .filter((n) => selection.has(`n:${n.id}`))
-      .map((n) => {
-        const copy = { ...n, id: id(), x: n.x + 16, y: n.y + 16 };
-        ids.set(n.id, copy.id);
-        return copy;
-      });
-    const edges = board.edges
-      .filter((e) => selection.has(`e:${e.id}`) || (ids.has(e.fromNode) && ids.has(e.toNode)))
-      .map((e) => ({
-        ...e,
-        id: id(),
-        fromNode: ids.get(e.fromNode) ?? e.fromNode,
-        toNode: ids.get(e.toNode) ?? e.toNode,
-        ...(ids.size ? {} : { beepkyBend: [16, 16] as Point }),
-      }));
+    const first = items.nodes[0];
+    let dx = 16,
+      dy = 16;
+    if (first) {
+      const { clientWidth, clientHeight } = stage.current!;
+      const x = view.x + first.x * view.scale,
+        y = view.y + first.y * view.scale;
+      if (
+        x + first.width * view.scale < 0 || x > clientWidth ||
+        y + first.height * view.scale < 0 || y > clientHeight
+      ) {
+        dx = Math.round((clientWidth / 2 - x) / view.scale - first.width / 2);
+        dy = Math.round((centerY() - y) / view.scale - first.height / 2);
+      }
+      const occupied = new Set(board.nodes.map((n) => `${n.x},${n.y}`));
+      while (occupied.has(`${first.x + dx},${first.y + dy}`)) {
+        dx += 16;
+        dy += 16;
+      }
+    }
+    const copies = items.nodes.map((n) => {
+      const copy = { ...n, id: id(), x: n.x + dx, y: n.y + dy };
+      ids.set(n.id, copy.id);
+      return copy;
+    });
+    if (copies.some((n) => !Number.isSafeInteger(n.x) || !Number.isSafeInteger(n.y))) return;
+    const edges = items.edges.map((e) => ({
+      ...e,
+      id: id(),
+      fromNode: ids.get(e.fromNode) ?? e.fromNode,
+      toNode: ids.get(e.toNode) ?? e.toNode,
+      ...(ids.size || e.beepkyBend ? {} : { beepkyBend: [16, 16] as Point }),
+    }));
     save({ nodes: [...board.nodes, ...copies], edges: [...board.edges, ...edges] });
+    activate("selection");
     setSelection(new Set([...copies.map((n) => `n:${n.id}`), ...edges.map((e) => `e:${e.id}`)]));
   }
   function link(fromNode: string, toNode: string) {
@@ -611,22 +660,38 @@ export default function CanvasEditor({
     }
   }
 
-  const keyDown = useEffectEvent((event: KeyboardEvent) => {
+  function ignore(event: Event) {
     const el = stage.current;
-    if (
+    return (
       !el ||
       editing ||
       event.defaultPrevented ||
-      event.isComposing ||
-      event.altKey ||
       el.closest("[inert], [hidden]") ||
       document.querySelector("dialog[open]") ||
       ("showPopover" in HTMLElement.prototype && document.querySelector(":popover-open")) ||
       (event.target instanceof Element &&
         (event.target.closest("input, textarea, select, [contenteditable=true]") ||
           (event.target !== document.body && !el.closest(".canvas-editor")?.contains(event.target))))
-    )
-      return;
+    );
+  }
+  const clipboard = useEffectEvent((event: Event) => {
+    if (drag.current || ignore(event) || (event.type.endsWith("copy") && !selection.size)) return;
+    // WebKit checks whether Edit menu commands are enabled before dispatching copy/paste.
+    if (event.type === "beforecopy" || event.type === "beforepaste") return event.preventDefault();
+    const data = (event as ClipboardEvent).clipboardData;
+    if (!data) return;
+    if (event.type === "copy") {
+      data.setData("text/plain", JSON.stringify(selectedItems()));
+    } else {
+      const items = parseCanvas(data.getData("text/plain"), cards);
+      if (!items || (!items.nodes.length && !items.edges.length)) return;
+      duplicate(items);
+    }
+    event.preventDefault();
+  });
+  const keyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.isComposing || event.altKey || ignore(event)) return;
+    const el = stage.current;
     const key = event.key.toLowerCase();
     const mod = event.metaKey || event.ctrlKey;
     if (key === "escape") {
@@ -682,10 +747,13 @@ export default function CanvasEditor({
       holdSpace(false);
       cancelDrag();
     };
+    const clipboardEvents = ["beforecopy", "beforepaste", "copy", "paste"];
+    for (const type of clipboardEvents) window.addEventListener(type, clipboard);
     window.addEventListener("keydown", keyDown);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", blur);
     return () => {
+      for (const type of clipboardEvents) window.removeEventListener(type, clipboard);
       window.removeEventListener("keydown", keyDown);
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", blur);
@@ -820,6 +888,7 @@ export default function CanvasEditor({
                   data-sketch={!!sketch || undefined}
                   data-canvas-id={`n:${n.id}`}
                   data-shape={shape}
+                  data-unfilled={n.beepkyFill === false || undefined}
                   data-auto={n.beepkyAutoSize || undefined}
                   data-snap={n === source || n === target || undefined}
                   data-erasing={erasing.has(`n:${n.id}`) || undefined}
@@ -911,7 +980,7 @@ export default function CanvasEditor({
                             height={n.height}
                             d={path}
                             roughness={n.beepkyRoughness}
-                            hatch={!group || !!color(n.color)}
+                            hatch={n.beepkyFill !== false && (!group || !!color(n.color))}
                           />
                         )}
                       </>
@@ -1126,9 +1195,10 @@ export default function CanvasEditor({
           line={line}
           arrow={!!edge || shape === "arrow"}
           outline={shape !== "note" && shape !== "text"}
+          fill={fills.size > 1 ? "mixed" : fills.values().next().value}
           sketch={!!theme?.sketch}
           layer={(direction) => save(reorder(board, selection, direction))}
-          duplicate={duplicate}
+          duplicate={() => duplicate()}
           remove={() => remove()}
           edit={item && !node?.beepkyPoints ? () => edit("start") : undefined}
           connect={node && !node.beepkyPoints ? () => setTool("arrow") : undefined}

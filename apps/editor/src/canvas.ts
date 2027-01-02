@@ -9,6 +9,7 @@ export type Shape = "rectangle" | "diamond" | "ellipse" | "arrow" | "line" | "dr
 export type Point = [number, number];
 export type Stroke = {
   color?: string;
+  beepkyFill?: boolean;
   beepkyStrokeWidth?: 1 | 2 | 4;
   beepkyStrokeStyle?: "solid" | "dashed" | "dotted";
   beepkyRoughness?: 0 | 1 | 2;
@@ -61,6 +62,7 @@ export function serializeCanvas(value: string, board: Board) {
 
 function validStroke(s: Stroke) {
   return (
+    (s.beepkyFill === undefined || typeof s.beepkyFill === "boolean") &&
     (s.beepkyStrokeWidth === undefined || [1, 2, 4].includes(s.beepkyStrokeWidth)) &&
     (s.beepkyStrokeStyle === undefined || ["solid", "dashed", "dotted"].includes(s.beepkyStrokeStyle)) &&
     (s.beepkyRoughness === undefined || [0, 1, 2].includes(s.beepkyRoughness)) &&
@@ -76,7 +78,7 @@ function validStroke(s: Stroke) {
 }
 
 // Keep the original objects, including extension fields, for round-tripping.
-export function parseCanvas(value: string): Board | undefined {
+export function parseCanvas(value: string, existing?: ReadonlyMap<string, Card>): Board | undefined {
   try {
     const board = JSON.parse(value.replace(/^\uFEFF/, ""));
     if (!board || typeof board !== "object" || Array.isArray(board)) return;
@@ -108,6 +110,8 @@ export function parseCanvas(value: string): Board | undefined {
         return;
       ids.add(n.id);
     }
+    // A clipboard fragment can connect to unselected cards on the destination board.
+    const hasNode = (id: string) => ids.has(id) || existing?.has(id);
     const edgeIds = new Set<string>();
     for (const edge of edges) {
       if (
@@ -116,8 +120,8 @@ export function parseCanvas(value: string): Board | undefined {
         (edge.beepkyLayer !== undefined && !Number.isSafeInteger(edge.beepkyLayer)) ||
         typeof edge.id !== "string" ||
         edgeIds.has(edge.id) ||
-        !ids.has(edge.fromNode) ||
-        !ids.has(edge.toNode) ||
+        !hasNode(edge.fromNode) ||
+        !hasNode(edge.toNode) ||
         (edge.label !== undefined && typeof edge.label !== "string")
       )
         return;
@@ -208,7 +212,14 @@ export function drawing(
     else if (shape !== "draw") {
       if (shape === "text") return { ...card, width: 24, height: 32, beepkyAutoSize: true };
       const [width, height] = shape === "note" ? [180, 180] : [180, 120];
-      return { ...card, width, height, x: card.x - width / 2, y: card.y - height / 2 };
+      return {
+        ...card,
+        width,
+        height,
+        x: card.x - width / 2,
+        y: card.y - height / 2,
+        beepkyAutoSize: shape === "rectangle" || undefined,
+      };
     }
   } else if (shift && shape !== "draw") {
     if (line) {
